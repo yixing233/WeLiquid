@@ -17,6 +17,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <provider android:authorities="dev.mindlink.XposedService" android:directBootAware="true" android:exported="true" android:name="dev.mindlink.xposed.XposedProvider"/>
         <uses-library android:name="androidx.window.extensions" android:required="false"/>
         <uses-library android:name="androidx.window.sidecar" android:required="false"/>
         <provider android:authorities="dev.mindlink.androidx-startup" android:exported="false" android:name="androidx.startup.InitializationProvider">

@@ -60,8 +60,14 @@ final class SettingsPanelModel {
             NativeTopBarCards.refresh();
         });
         flag(HomeTopBarCards.KEY_HIDE_TITLE, true, HomeTopBarCards::refresh);
-        flag(HomeTopBarCards.KEY_OVERLAY, true, HomeTopBarCards::refresh);
-        flag(HomeTopBarCards.KEY_PROGRESSIVE, true, HomeTopBarCards::refresh);
+        flag(HomeTopBarCards.KEY_OVERLAY, true, () -> {
+            HomeTopBarCards.refresh();
+            NativeTopBarCards.refresh();
+        });
+        flag(HomeTopBarCards.KEY_PROGRESSIVE, true, () -> {
+            HomeTopBarCards.refresh();
+            NativeTopBarCards.refresh();
+        });
         flag(MomentsTopBarCards.KEY_ENABLED, true, MomentsTopBarCards::refresh);
         flag(MomentsTopBarCards.KEY_PROGRESSIVE, true, MomentsTopBarCards::refresh);
         text("top_title", "");
@@ -175,7 +181,7 @@ final class SettingsPanelModel {
 
         // ---------- 关于 ----------
         flag("log_enabled", true);
-        actions.put("restart", () -> SettingsShell.confirmRestart(activity));
+        actions.put("restart", () -> SettingsShell.performRestart(activity));
         actions.put("copyDiagnostic", this::copyDiagnostic);
 
         // ---------- 动态列表 ----------

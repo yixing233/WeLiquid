@@ -8,7 +8,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -65,7 +64,7 @@ final class HomeSidePanelData {
             request(requestKey, "天气", false,
                     () -> fetchWeather(card.id, configuredCity, fingerprint));
         }
-        return state("天气", cached, requestKey, consent, valid ? null : WeatherLocation.CURRENT.equals(card.weatherCity)
+        return state("天气", cached, requestKey, consent, valid ? null : WeatherLocation.usesCurrent(card.weatherCity)
                 ? "请在天气设置中获取当前位置" : "请选择城市或区县");
     }
 
@@ -150,17 +149,14 @@ final class HomeSidePanelData {
     }
 
     static String weatherEndpoint(JSONObject city) throws Exception {
-        String code = city.getString("cityNum");
-        return code.isEmpty()
-                ? weatherEndpoint(String.valueOf(city.getDouble("latitude")), String.valueOf(city.getDouble("longitude")))
-                : weatherEndpoint("0", "0") + "&locationKey=" + encode("weathercn:" + code);
+        // Coordinates are the only identity: a location code would override them with a guessed city.
+        return weatherEndpoint(String.valueOf(city.getDouble("latitude")), String.valueOf(city.getDouble("longitude")));
     }
 
     static String weatherFingerprint(String configuredCity) {
         try {
             JSONObject city = city(configuredCity);
-            // Keep legacy cache identity, but ignore fix time and accuracy for coordinate places.
-            if (!city.getString("cityNum").isEmpty()) return configuredCity;
+            // The place is the cache identity; the fix time and accuracy of a current place are not.
             city.remove("accuracy");
             city.remove("locatedAt");
             return city.toString();
@@ -336,23 +332,22 @@ final class HomeSidePanelData {
         WexStore.INSTANCE.putString(key(type, id), value.toString());
     }
 
-    /** A city number alone is not evidence of a city name, country or a location coordinate. */
+    /** Weather places are JSON with coordinates; a bare location code is never accepted as a place. */
     static JSONObject city(String configured) throws Exception {
         String value = safe(configured).trim();
-        return normalizeCity(value.startsWith("{") ? new JSONObject(value)
-                : new JSONObject().put("cityNum", value));
+        if (!value.startsWith("{")) throw new IllegalArgumentException("Invalid weather place");
+        return normalizeCity(new JSONObject(value));
     }
 
     static String resolvedCity(String configured) {
-        return WeatherLocation.CURRENT.equals(configured) ? WeatherLocation.saved() : safe(configured).trim();
+        return WeatherLocation.usesCurrent(configured) ? WeatherLocation.saved() : safe(configured).trim();
     }
 
     private static JSONObject normalizeCity(JSONObject source) throws Exception {
-        String cityNum = source.optString("cityNum", "").trim();
         boolean coordinates = !source.isNull("latitude") && !source.isNull("longitude");
-        if ((!cityNum.isEmpty() && !cityNum.matches("[0-9]{9}")) || cityNum.isEmpty() && !coordinates
-                || source.isNull("latitude") != source.isNull("longitude")) throw new IllegalArgumentException("Invalid weather place");
-        JSONObject result = new JSONObject().put("cityNum", cityNum);
+        if (!coordinates) throw new IllegalArgumentException("Invalid weather place");
+        // A numeric location code never identifies or labels a place; any stored one is dropped here.
+        JSONObject result = new JSONObject().put("cityNum", "");
         for (String name : new String[]{"countryCode", "province", "city", "district"}) {
             Object value = source.opt(name);
             if (value != null && value != JSONObject.NULL && !(value instanceof String))
@@ -454,7 +449,6 @@ final class HomeSidePanelData {
     private static boolean stale(Cache cache, long ttl) { return cache == null || cache.snapshot == null || expired(cache.fetchedAt, ttl); }
     private static boolean expired(long at, long ttl) { long now = System.currentTimeMillis(); return at <= 0 || at > now || now - at >= ttl; }
     private static String key(String type, String id) { return "home_side_panel_" + type + "_cache_" + safe(id).replaceAll("[^A-Za-z0-9_-]", ""); }
-    private static String encode(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
     private static String safe(String value) { return value == null ? "" : value; }
     private static void requireConsent() { if (!LocationPrivacy.isEnabled()) throw new SecurityException("Network consent revoked"); }
     private static String weatherName(String code) {

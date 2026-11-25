@@ -29,6 +29,8 @@ public final class ChatFooterOverlayChecks {
         resizedImeDoesNotReserveTwice();
         linearPanelExpansion();
         resizedWindowKeepsAnimationOrigin();
+        voiceInputKeepsUnderlay();
+        multiSelectFloatingButtons();
         System.out.println("GREEN phone footer integration: " + assertions + " assertions");
     }
 
@@ -511,6 +513,348 @@ public final class ChatFooterOverlayChecks {
         wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", false);
         FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
         wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_panel_above", true);
+    }
+
+    private static void voiceInputKeepsUnderlay() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", true);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+
+        // 1. Toggle text -> voice -> text with shared row container (EditText hidden, voice button shown).
+        Tree tree = new Tree();
+        RecyclerView list = messageList(tree);
+        View voiceButton = new View(tree.footer.getContext());
+        tree.row.addView(voiceButton, new ViewGroup.LayoutParams(400, 60));
+        voiceButton.layout(0, 40, 400, 100);
+        voiceButton.setVisibility(View.GONE);
+        dev.mindlink.xposed.XposedBridge.constructed(tree.footer);
+        for (int i = 0; i < 5; i++) tree.footer.getViewTreeObserver().draw();
+        tree.footer.layout(0, 876, 400, 1348);
+        tree.row.layout(0, 0, 400, 106);
+        tree.row.getChildAt(0).layout(0, 40, 400, 100);
+        for (int i = 0; i < 6; i++) { list.layoutItems(); tree.footer.getViewTreeObserver().draw(); }
+        java.lang.reflect.Method existing = FloatingChatFooterFeature.class.getDeclaredMethod("existing", View.class);
+        existing.setAccessible(true); Object state = existing.invoke(null, tree.footer);
+        java.lang.reflect.Field overlayField = state.getClass().getDeclaredField("overlay"); overlayField.setAccessible(true);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
+        check(overlayField.get(state) instanceof ChatFooterOverlay, "text mode activates overlay");
+        check(tree.footer.getHeight() + lp.topMargin + lp.bottomMargin == 0, "text mode keeps zero layout slot");
+
+        // Switch to voice input mode: hide EditText, show sibling hold-to-talk button.
+        tree.row.getChildAt(0).setVisibility(View.GONE);
+        voiceButton.setVisibility(View.VISIBLE);
+        for (int i = 0; i < 6; i++) { list.layoutItems(); tree.footer.getViewTreeObserver().draw(); }
+        check(overlayField.get(state) instanceof ChatFooterOverlay, "switching to voice input retains overlay");
+        check(lp.topMargin == -124 && tree.footer.getHeight() + lp.topMargin + lp.bottomMargin == 0,
+                "voice input keeps negative top margin and zero layout slot");
+        check(list.getHeight() == 1000 && list.getPaddingBottom() == 0 && list.tailHeight == 124,
+                "voice input preserves full-height message underlay and tail obstruction");
+
+        // Opening and closing panels while in voice mode preserves the zero-slot overlay.
+        dev.mindlink.xposed.XposedBridge.invoke(tree.footer, "switchHost",
+                new Class<?>[]{int.class, boolean.class, int.class}, 2, false, 0);
+        tree.panel.layout(0, 116, 400, 472); tree.app.layout(0, 0, 400, 356);
+        for (int i = 0; i < 8; i++) tree.footer.getViewTreeObserver().draw();
+        check(overlayField.get(state) instanceof ChatFooterOverlay
+                && tree.footer.getHeight() + lp.topMargin + lp.bottomMargin == 0,
+                "opening panel in voice mode preserves zero layout slot");
+        dev.mindlink.xposed.XposedBridge.invoke(tree.footer, "switchHost",
+                new Class<?>[]{int.class, boolean.class, int.class}, 0, false, 0);
+        tree.panel.setVisibility(View.GONE);
+        for (int i = 0; i < 8; i++) tree.footer.getViewTreeObserver().draw();
+        check(overlayField.get(state) instanceof ChatFooterOverlay && lp.topMargin == -124
+                && tree.footer.getHeight() + lp.topMargin + lp.bottomMargin == 0,
+                "closing panel in voice mode keeps zero layout slot");
+
+        // Toggle back to text input.
+        voiceButton.setVisibility(View.GONE);
+        tree.row.getChildAt(0).setVisibility(View.VISIBLE);
+        for (int i = 0; i < 4; i++) tree.footer.getViewTreeObserver().draw();
+        check(overlayField.get(state) instanceof ChatFooterOverlay && lp.topMargin == -124,
+                "toggling back to text input keeps overlay and margins");
+
+        // 2. Sibling textRow (GONE) and voiceRow (VISIBLE) under a shared container that also holds panel.
+        android.content.Context context = new android.content.Context();
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout sibRoot = new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(context);
+        ChatFooter sibFooter = new ChatFooter(context);
+        ViewGroup sharedContainer = new ViewGroup(context);
+        ViewGroup textRow = new ViewGroup(context);
+        ViewGroup voiceRow = new ViewGroup(context);
+        ChatFooterBottom sibPanel = new ChatFooterBottom(context);
+        sibRoot.addView(sibFooter, new ViewGroup.MarginLayoutParams(400, 472));
+        sibFooter.addView(sharedContainer, new ViewGroup.LayoutParams(400, 472));
+        sharedContainer.addView(textRow, new ViewGroup.LayoutParams(400, 106));
+        textRow.addView(new EditText(context), new ViewGroup.LayoutParams(400, 60));
+        sharedContainer.addView(voiceRow, new ViewGroup.LayoutParams(400, 106));
+        voiceRow.addView(new View(context), new ViewGroup.LayoutParams(400, 60));
+        sharedContainer.addView(sibPanel, new ViewGroup.LayoutParams(400, 356));
+        textRow.setVisibility(View.GONE);
+        sibPanel.setVisibility(View.GONE);
+        sibRoot.layout(0, 0, 400, 1000); sibFooter.layout(0, 0, 400, 472);
+        sharedContainer.layout(0, 0, 400, 472);
+        voiceRow.layout(0, 0, 400, 106); voiceRow.getChildAt(0).layout(0, 40, 400, 100);
+        sibPanel.layout(0, 116, 400, 472);
+        sibRoot.attach();
+        check(ChatFooterOverlay.input(sibFooter) != null, "sibling GONE textRow still resolves EditText");
+        ChatFooterOverlay sibOverlay = new ChatFooterOverlay(sibFooter);
+        check(sibOverlay.inputHeight(sibPanel) == 116, "sibling voiceRow measures visible input band height");
+        for (int i = 0; i < 4; i++) sibOverlay.apply(0, 0, 356, 10, 12, true);
+        ViewGroup.MarginLayoutParams sibLp = (ViewGroup.MarginLayoutParams) sibFooter.getLayoutParams();
+        check(sibLp.topMargin == -126 && sibFooter.getHeight() + sibLp.topMargin + sibLp.bottomMargin == 0,
+                "sibling voiceRow commits zero-slot margins");
+        sibOverlay.restore();
+
+        // 3. Cold start directly in voice mode (EditText GONE 0x0, panel collapsed 0x0, footer height == row height).
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout coldRoot = new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(context);
+        ChatFooter coldFooter = new ChatFooter(context);
+        ViewGroup coldRow = new ViewGroup(context);
+        EditText coldEdit = new EditText(context);
+        View coldVoice = new View(context);
+        ChatFooterBottom coldPanel = new ChatFooterBottom(context);
+        coldRoot.addView(coldFooter, new ViewGroup.MarginLayoutParams(400, 106));
+        coldFooter.addView(coldRow, new ViewGroup.LayoutParams(400, 106));
+        coldRow.addView(coldEdit, new ViewGroup.LayoutParams(400, 60));
+        coldRow.addView(coldVoice, new ViewGroup.LayoutParams(400, 60));
+        coldFooter.addView(coldPanel, new ViewGroup.LayoutParams(400, 0));
+        coldEdit.setVisibility(View.GONE);
+        coldPanel.setVisibility(View.GONE);
+        coldRoot.layout(0, 0, 400, 1000); coldFooter.layout(0, 0, 400, 106);
+        coldRow.layout(0, 0, 400, 106);
+        coldEdit.layout(0, 0, 0, 0);
+        coldVoice.layout(0, 40, 400, 100);
+        coldPanel.layout(0, 106, 400, 106);
+        coldRoot.attach();
+        dev.mindlink.xposed.XposedBridge.constructed(coldFooter);
+        for (int i = 0; i < 5; i++) coldFooter.getViewTreeObserver().draw();
+        Object coldState = existing.invoke(null, coldFooter);
+        ViewGroup.MarginLayoutParams coldLp = (ViewGroup.MarginLayoutParams) coldFooter.getLayoutParams();
+        check(overlayField.get(coldState) instanceof ChatFooterOverlay, "cold start in voice mode activates overlay");
+        check(coldLp.topMargin == -114 && coldFooter.getHeight() + coldLp.topMargin + coldLp.bottomMargin == 0,
+                "cold start with collapsed panel keeps collapsed card height and zero layout slot");
+
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", false);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        wex.ui.core.WexStore.INSTANCE.flags.clear();
+        HostTargetResolver.fail = true;
+    }
+
+    private static void multiSelectFloatingButtons() throws Throwable {
+        HostTargetResolver.fail = false;
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", true);
+        ChatGlassSurface.forced = ChatGlassSurface.LIQUID;
+        FloatingChatFooterFeature.init(ChatFooterOverlayChecks.class.getClassLoader());
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+
+        // 1. Direct ChattingFooterMoreBtnBar hook inside ChattingScrollLayout with sibling RecyclerView & hidden ChatFooter.
+        android.content.Context context = new android.content.Context();
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout root = new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(context);
+        root.insets = new android.view.WindowInsets();
+        root.insets.nav = 24;
+        RecyclerView list = new RecyclerView(context);
+        root.addView(list, new ViewGroup.LayoutParams(400, 1000));
+
+        ChatFooter footer = new ChatFooter(context);
+        root.addView(footer, new ViewGroup.MarginLayoutParams(400, 106));
+        footer.setVisibility(View.GONE);
+
+        com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar bar = new com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar(context);
+        ColorDrawable originalBg = new ColorDrawable(0xFFF7F7F7);
+        bar.setBackground(originalBg);
+        ColorDrawable itemBg = new ColorDrawable(0xFFFFFFFF);
+        View divider = new View(context);
+        ViewGroup row = new android.widget.LinearLayout(context);
+        ((android.widget.LinearLayout) row).setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        ViewGroup.LayoutParams rowLp = new ViewGroup.LayoutParams(376, 54);
+        bar.addView(divider, new ViewGroup.LayoutParams(376, 1));
+        bar.addView(row, rowLp);
+        ViewGroup.MarginLayoutParams barLp = new ViewGroup.MarginLayoutParams(376, 56);
+        root.addView(bar, barLp);
+
+        android.widget.ImageView[] icons = new android.widget.ImageView[4];
+        for (int i = 0; i < 4; i++) {
+            android.widget.ImageView btn = new android.widget.ImageView(context);
+            btn.clickable = true;
+            btn.setImageDrawable(new ColorDrawable(0xFF111111));
+            btn.setBackground(itemBg);
+            row.addView(btn, new ViewGroup.LayoutParams(94, 54));
+            icons[i] = btn;
+        }
+
+        root.layout(0, 0, 400, 1000);
+        list.layout(0, 0, 400, 1000);
+        list.contentHeight = 2000; list.scrollOffset = 1000;
+        bar.layout(12, 912, 388, 968);
+        divider.layout(0, 0, 376, 1);
+        row.layout(0, 1, 376, 55);
+        for (int i = 0; i < 4; i++) {
+            icons[i].layout(i * 94, 0, (i + 1) * 94, 54);
+        }
+        root.attach();
+        dev.mindlink.xposed.XposedBridge.constructed(bar);
+        for (int i = 0; i < 5; i++) { list.layoutItems(); bar.getViewTreeObserver().draw(); }
+
+        check(bar.getBackground() instanceof FloatingChatMultiSelectBar.ButtonsDrawable,
+                "multi-select bar receives separated ButtonsDrawable background");
+        check(divider.getVisibility() == View.GONE, "hairline divider is hidden inside multi-select bar");
+        check(((ColorDrawable) icons[0].getBackground()).getColor() == 0,
+                "opaque button item background becomes transparent");
+        check(barLp.leftMargin == 12 && barLp.rightMargin == 12,
+                "multi-select bar applies side margins");
+        check(barLp.bottomMargin == 32 && barLp.topMargin == -(56 + 32)
+                && bar.getHeight() + barLp.topMargin + barLp.bottomMargin == 0,
+                "multi-select bar clears gesture band with zero vertical layout slot");
+        check(list.getHeight() == 1000 && list.getPaddingBottom() == 0 && list.tailHeight == 88,
+                "multi-select bar preserves full-height message underlay and tail obstruction");
+
+        // Verify separated circular glass drawing across LIQUID, FROSTED, and PLAIN modes.
+        for (int glassMode : new int[]{ChatGlassSurface.LIQUID, ChatGlassSurface.FROSTED, ChatGlassSurface.PLAIN}) {
+            ChatGlassSurface.forced = glassMode;
+            FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+            ChatGlassSurface.draws = 0;
+            ChatGlassSurface.drawnBounds.clear();
+            ChatGlassSurface.drawnRadii.clear();
+            ChatGlassSurface.drawnModes.clear();
+            LiquidGlassDecoration.shadowsDrawn = 0;
+            android.graphics.Canvas canvas = new android.graphics.Canvas();
+            bar.getBackground().draw(canvas);
+            check(ChatGlassSurface.draws == 4 && LiquidGlassDecoration.shadowsDrawn == 4,
+                    "multi-select bar draws 4 separated glass buttons and drop shadows for mode=" + glassMode);
+            for (int i = 0; i < 4; i++) {
+                Rect r = ChatGlassSurface.drawnBounds.get(i);
+                check(r.width() == r.height() && r.width() >= 40,
+                        "icon multi-select button renders as a circle");
+                check(Math.abs(ChatGlassSurface.drawnRadii.get(i) - r.height() / 2f) < 1f,
+                        "circle corner radius matches half height");
+                check(ChatGlassSurface.drawnModes.get(i) == glassMode,
+                        "drawn button carries configured glass mode=" + glassMode);
+                if (i > 0) {
+                    Rect prev = ChatGlassSurface.drawnBounds.get(i - 1);
+                    check(r.left - prev.right >= 8, "adjacent separated buttons keep >=8dp gap");
+                }
+            }
+        }
+
+        // 2. Buttons with visible TextView labels become non-overlapping capsule pills.
+        com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar textBar = new com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar(context);
+        ViewGroup.MarginLayoutParams textLp = new ViewGroup.MarginLayoutParams(376, 56);
+        root.addView(textBar, textLp);
+        android.widget.TextView[] labels = new android.widget.TextView[3];
+        for (int i = 0; i < 3; i++) {
+            android.widget.TextView tv = new android.widget.TextView(context);
+            tv.clickable = true;
+            tv.setText("Action");
+            textBar.addView(tv, new ViewGroup.LayoutParams(125, 56));
+            labels[i] = tv;
+        }
+        textBar.layout(12, 912, 388, 968);
+        for (int i = 0; i < 3; i++) labels[i].layout(i * 125, 0, (i + 1) * 125, 56);
+        dev.mindlink.xposed.XposedBridge.constructed(textBar);
+        textBar.getViewTreeObserver().draw();
+        ChatGlassSurface.draws = 0;
+        ChatGlassSurface.drawnBounds.clear();
+        ChatGlassSurface.drawnRadii.clear();
+        textBar.getBackground().draw(new android.graphics.Canvas());
+        check(ChatGlassSurface.draws == 3, "labeled multi-select bar draws 3 capsule buttons");
+        for (int i = 0; i < 3; i++) {
+            Rect r = ChatGlassSurface.drawnBounds.get(i);
+            check(r.width() >= r.height(), "labeled button forms capsule with width >= height");
+            if (i > 0) {
+                check(r.left >= ChatGlassSurface.drawnBounds.get(i - 1).right + 8,
+                        "capsule buttons remain separated without overlap");
+            }
+        }
+        root.removeView(textBar);
+
+        // 3. RelativeLayout parent applies side margins and bottom gap without negative topMargin.
+        android.widget.RelativeLayout relRoot = new android.widget.RelativeLayout(context);
+        com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar relBar = new com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar(context);
+        ViewGroup.MarginLayoutParams relLp = new android.widget.RelativeLayout.LayoutParams(376, 56);
+        relRoot.addView(relBar, relLp);
+        for (int i = 0; i < 3; i++) {
+            android.widget.ImageView btn = new android.widget.ImageView(context);
+            btn.clickable = true;
+            btn.setImageDrawable(new ColorDrawable(0xFF222222));
+            relBar.addView(btn, new ViewGroup.LayoutParams(125, 56));
+        }
+        relRoot.layout(0, 0, 400, 1000);
+        relBar.layout(12, 936, 388, 992);
+        for (int i = 0; i < 3; i++) relBar.getChildAt(i).layout(i * 125, 0, (i + 1) * 125, 56);
+        relRoot.attach();
+        dev.mindlink.xposed.XposedBridge.constructed(relBar);
+        relBar.getViewTreeObserver().draw();
+        check(relLp.leftMargin == 12 && relLp.rightMargin == 12 && relLp.bottomMargin == 8 && relLp.topMargin == 0,
+                "RelativeLayout multi-select bar avoids negative topMargin");
+
+        // 4. Structural fallback discovery when ChatFooter is GONE (ignoring EditText/ChatFooterCustom rows).
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout fbRoot = new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(context);
+        ChatFooter fbFooter = new ChatFooter(context);
+        ViewGroup fbRow = new ViewGroup(context);
+        fbFooter.addView(fbRow, new ViewGroup.LayoutParams(400, 106));
+        fbRow.addView(new EditText(context), new ViewGroup.LayoutParams(400, 60));
+        fbFooter.addView(new ChatFooterBottom(context), new ViewGroup.LayoutParams(400, 0));
+        fbRoot.addView(fbFooter, new ViewGroup.MarginLayoutParams(400, 106));
+        fbRoot.layout(0, 0, 400, 1000);
+        fbFooter.layout(0, 894, 400, 1000);
+        fbRow.layout(0, 0, 400, 106);
+        fbRow.getChildAt(0).layout(0, 20, 400, 80);
+        fbRoot.attach();
+        dev.mindlink.xposed.XposedBridge.constructed(fbFooter);
+        fbFooter.getViewTreeObserver().draw();
+        // Enter hidden footer + add an EditText-containing bar (must ignore) + horizontal fallback bar (must adopt).
+        fbFooter.setVisibility(View.GONE);
+        android.widget.LinearLayout editBar = new android.widget.LinearLayout(context);
+        editBar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        editBar.addView(new EditText(context), new ViewGroup.LayoutParams(100, 56));
+        for (int i = 0; i < 3; i++) {
+            android.widget.ImageView btn = new android.widget.ImageView(context);
+            btn.clickable = true;
+            editBar.addView(btn, new ViewGroup.LayoutParams(90, 56));
+        }
+        fbRoot.addView(editBar, new ViewGroup.MarginLayoutParams(400, 56));
+        editBar.layout(0, 944, 400, 1000);
+        for (int i = 0; i < 4; i++) editBar.getChildAt(i).layout(i * 95, 0, i * 95 + 90, 56);
+
+        android.widget.LinearLayout fallbackBar = new android.widget.LinearLayout(context);
+        fallbackBar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 4; i++) {
+            android.widget.ImageView btn = new android.widget.ImageView(context);
+            btn.clickable = true;
+            btn.setImageDrawable(new ColorDrawable(0xFF333333));
+            fallbackBar.addView(btn, new ViewGroup.LayoutParams(100, 56));
+        }
+        fbRoot.addView(fallbackBar, new ViewGroup.MarginLayoutParams(400, 56));
+        fallbackBar.layout(0, 944, 400, 1000);
+        for (int i = 0; i < 4; i++) fallbackBar.getChildAt(i).layout(i * 100, 0, (i + 1) * 100, 56);
+        fbFooter.getViewTreeObserver().draw();
+        check(!(editBar.getBackground() instanceof FloatingChatMultiSelectBar.ButtonsDrawable),
+                "structural fallback ignores EditText container");
+        check(fallbackBar.getBackground() instanceof FloatingChatMultiSelectBar.ButtonsDrawable,
+                "structural fallback discovers and styles visible multi-select bar when footer is GONE");
+
+        // 5. Handoff back to ChatFooter keeps tail active and releases cleanly on disable.
+        bar.setVisibility(View.GONE);
+        footer.setVisibility(View.VISIBLE);
+        bar.getViewTreeObserver().draw();
+        footer.getViewTreeObserver().draw();
+        check(bar.getBackground() == originalBg, "hiding multi-select bar restores its original background");
+        check(divider.getVisibility() == View.VISIBLE, "hiding multi-select bar restores divider visibility");
+
+        bar.setVisibility(View.VISIBLE);
+        footer.setVisibility(View.GONE);
+        for (int i = 0; i < 5; i++) { list.layoutItems(); bar.getViewTreeObserver().draw(); }
+        check(list.tailHeight == 88, "re-entering multi-select restores tail obstruction");
+
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", false);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        list.layoutItems();
+        check(bar.getBackground() == originalBg && divider.getVisibility() == View.VISIBLE
+                && icons[0].getBackground() == itemBg && barLp.leftMargin == 0 && barLp.topMargin == 0
+                && barLp.bottomMargin == 0 && root.getClipChildren() && root.getClipToPadding()
+                && list.tailHeight == 0,
+                "disabling floating footer fully restores multi-select bar, clips, and tail spacing");
+
+        ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
+        wex.ui.core.WexStore.INSTANCE.flags.clear();
+        HostTargetResolver.fail = true;
     }
 
     private static final class Tree {

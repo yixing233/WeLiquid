@@ -87,7 +87,10 @@ public final class FloatingChatFooterFeature {
         } catch (Throwable error) { unavailable("constructor", error); }
         optionalHook(footer, "onAttachedToWindow", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof View) observe((View) param.thisObject);
+                if (param.thisObject instanceof View) {
+                    observe((View) param.thisObject);
+                    FloatingChatMultiSelectBar.onAttached((View) param.thisObject);
+                }
             }
         });
         hookActivity(Activity.class);
@@ -96,6 +99,7 @@ public final class FloatingChatFooterFeature {
             catch (Throwable error) { unavailable("activity-class", error); }
         }
         log("stage=baseline registered enabled=" + config.enabled);
+        FloatingChatMultiSelectBar.init(loader);
         optionalHook(footer, "getYFromBottom", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable()) return;
@@ -198,8 +202,12 @@ public final class FloatingChatFooterFeature {
 
     private static boolean chatActivity(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
-        String name = activity.getClass().getName();
-        return LAUNCHER_ACTIVITY.equals(name) || CHAT_ACTIVITY.equals(name);
+        if (LAUNCHER_ACTIVITY.equals(activity.getClass().getName())) return true;
+        for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+            String name = type.getName();
+            if (CHAT_ACTIVITY.equals(name) || name.endsWith(".ChattingMainUI")) return true;
+        }
+        return false;
     }
 
     private static void unavailable(String stage, Throwable error) {
@@ -229,6 +237,7 @@ public final class FloatingChatFooterFeature {
                 State state = reference.get();
                 if (state != null) { state.watch(); state.apply(); }
             }
+            FloatingChatMultiSelectBar.refresh();
             Activity activity = resumedActivity.get();
             if (!config.enabled || !chatActivity(activity)) { cancelDiscovery(); return; }
             if (discovery == null) {
@@ -596,7 +605,7 @@ public final class FloatingChatFooterFeature {
         ViewGroup.MarginLayoutParams footerParams;
         int baseLeft, baseRight, baseTop, baseBottom, appliedLeft, appliedRight, appliedTop, appliedBottom;
         int bottomInputApplied = Integer.MIN_VALUE, bottomInputLast = Integer.MIN_VALUE;
-        int panelFitFailures;
+        int panelFitFailures, preDrawSkips;
         boolean preDrawPass;
         FitState fitState = FitState.NOT_READY;
         Padding recyclerPadding;
@@ -629,14 +638,25 @@ public final class FloatingChatFooterFeature {
             try { apply(); }
             finally { preDrawPass = false; }
             tracePreDraw();
-            return overlay == null || !overlay.changed;
+            boolean wantSkip = overlay != null && overlay.changed;
+            if (wantSkip && preDrawSkips < 2) { preDrawSkips++; return false; }
+            preDrawSkips = 0;
+            return true;
         }
 
         void apply() {
             View footer = footerRef.get();
             if (footer == null || applying) return;
             if (!config.enabled || !footer.isAttachedToWindow()) { restore(); return; }
-            if (!footer.isShown()) return;
+            if (!footer.isShown()) {
+                FloatingChatMultiSelectBar.discoverFromHiddenFooter(footer,
+                        scroll != null ? scroll : ancestor(footer, SCROLL),
+                        layout != null ? layout : ancestor(footer, LAYOUT));
+                return;
+            }
+            FloatingChatMultiSelectBar.onFooterShown(footer,
+                    scroll != null ? scroll : ancestor(footer, SCROLL),
+                    layout != null ? layout : ancestor(footer, LAYOUT));
             applying = true;
             try {
                 capture(footer);
@@ -774,9 +794,10 @@ public final class FloatingChatFooterFeature {
             if (visible.width() < Math.round(160 * density) + side * 2) return FitState.TOO_SMALL;
             // Ignore the panel: it is compressed independently. Never use footer height
             // here because it can still include the panel that is about to collapse.
-            int card = ChatFooterOverlay.input(footer) == null ? FloatingFooterLayout.measuredSiblingsHeight(panel)
-                    : new ChatFooterOverlay(footer).inputHeight(panel);
-            if (card < 0) return FitState.NOT_READY;
+            boolean hasInput = ChatFooterOverlay.input(footer) != null;
+            int card = hasInput ? new ChatFooterOverlay(footer).inputHeight(panel)
+                    : FloatingFooterLayout.measuredSiblingsHeight(panel);
+            if (hasInput ? card <= 0 : card < 0) return FitState.NOT_READY;
             int remaining = Math.max(0, FloatingFooterLayout.remainingBottom(host));
             remaining = Math.max(remaining, FloatingFooterLayout.pillClearance(host));
             return card + gap + remaining <= available ? FitState.INPUT_FITS : FitState.TOO_SMALL;
@@ -1330,11 +1351,25 @@ public final class FloatingChatFooterFeature {
             if(current.getPaddingBottom()!=target){boolean atBottom=!current.canScrollVertically(1);int old=current.getPaddingBottom();current.setPadding(current.getPaddingLeft(),current.getPaddingTop(),current.getPaddingRight(),target);if(current instanceof ViewGroup)((ViewGroup)current).setClipToPadding(false);if(atBottom&&target>old)current.scrollBy(0,target-old);}
         }
 
-        void restore() {
+        void restore() { restore(false); }
+        void restore(boolean detaching) {
+            preDrawSkips = 0;
             View footer = footerRef.get();
             if (overlay != null) releaseOverlay();
             restoreRecycler();
-            if (panelState != null && panel != null) panelState.restore(panel);
+            if (panelState != null && panel != null) {
+                if (detaching && panelState.moved) {
+                    final PanelState deferredState = panelState;
+                    final View deferredPanel = panel;
+                    MAIN.post(() -> {
+                        try {
+                            if (State.this.panelState != deferredState) deferredState.restore(deferredPanel);
+                        } catch (Throwable ignored) { }
+                    });
+                } else {
+                    panelState.restore(panel);
+                }
+            }
             panelState = null; panelReady = false;
             if (captured && footer != null) {
                 if (surface instanceof ChatGlassSurface) ((ChatGlassSurface) surface).stop();
@@ -1385,8 +1420,10 @@ public final class FloatingChatFooterFeature {
         }
         @Override public void onViewAttachedToWindow(View view){watch();traceLoader(view);apply();}
         @Override public void onViewDetachedFromWindow(View view){
-            unwatch(); restore();
-            if (discovery != null && discovery.activityRef.get() == ChatToolbarLifecycle.findActivity(view.getContext())) cancelDiscovery();
+            try {
+                unwatch(); restore(true);
+                if (discovery != null && discovery.activityRef.get() == ChatToolbarLifecycle.findActivity(view.getContext())) cancelDiscovery();
+            } catch (Throwable error) { unavailable("detach", error); }
             // Keep the weak map entry while the footer owns this listener. Removing it
             // here would install a second State/listener on every reattach.
         }

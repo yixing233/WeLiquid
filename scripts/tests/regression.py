@@ -578,6 +578,7 @@ def runtime_checks(jdk):
         run([jdk / "bin/java.exe", "-cp", menu_out, "wex.ui.core.feature.PlusMenuChecks"])
         run([jdk / "bin/java.exe", "-cp", menu_out, "wex.ui.core.feature.SettingsThemeChecks"])
         run([sys.executable, "-I", ROOT / "scripts/tests/desktop_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", ROOT / "scripts/tests/xposed_service_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/compose_merge_checks.py"])
         run([sys.executable, "-I", ROOT / "scripts/tests/compose_union_checks.py"])
         run([sys.executable, "-I", ROOT / "scripts/tests/compose_resource_checks.py"])

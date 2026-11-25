@@ -107,6 +107,7 @@ public static void dispose(android.view.View v){}}
     sources["wex/ui/core/feature/SettingsBack.java"] = "package wex.ui.core.feature;final class SettingsBack{static void bind(android.app.Dialog d,android.view.View v){}}"
     # The slide transition needs the platform animator; this suite only checks bars.
     sources["wex/ui/core/feature/SettingsTransition.java"] = "package wex.ui.core.feature;final class SettingsTransition{static void prepare(android.app.Dialog d,android.view.View v,int b){}}"
+    sources["wex/ui/core/feature/WechatRestartBridge.java"] = "package wex.ui.core.feature;final class WechatRestartBridge{static void requestRestart(android.app.Activity a){}}"
     sources["wex/ui/core/feature/SettingsPanelModel.java"] = """package wex.ui.core.feature;
 public class SettingsPanelModel {
 public final android.os.Bundle values=new android.os.Bundle();

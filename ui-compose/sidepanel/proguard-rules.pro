@@ -4,5 +4,10 @@
 -keep class dev.mindlink.compose.DesktopUi { public *; }
 -keep class androidx.compose.runtime.Composer { *; }
 -keep class kotlin.Unit { *; }
+-keep enum dev.mindlink.sidepanel.vendor.wekit.** { *; }
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
 -keepattributes Signature,InnerClasses,EnclosingMethod

@@ -552,7 +552,96 @@ public final class ChatHeaderToolbarChecks {
             decor.removeView(island); decor.detach();
         }
         notificationHeaderGeometry();
+        topEdgeAncestorPaddingAndMarginGeometry();
         System.out.println("GREEN separated-geometry: " + checks + " assertions (real FloatingHeaderStyle pill geometry: icon-centered circles, visible-action reserves, no title clipping, per-frame host neutralization, shadow outdent, notification parent measurement)");
+    }
+
+    private static void topEdgeAncestorPaddingAndMarginGeometry() throws Throwable {
+        Class<?> style = FloatingHeaderStyle.class;
+        Class<?> topEdgeStateClass = FloatingHeaderStyle.TopEdgeState.class;
+        Method applyTopEdge = style.getDeclaredMethod("applyTopEdgeToEdge", View.class, Activity.class, topEdgeStateClass);
+        Method restoreTopEdge = style.getDeclaredMethod("restoreTopEdge", topEdgeStateClass);
+        Method applySep = style.getDeclaredMethod("applySeparated", View.class, FloatingHeaderStyle.SeparatedState.class,
+                int.class, int.class, int.class, View.class);
+        Method restoreSepDeferred = style.getDeclaredMethod("restoreSeparated", FloatingHeaderStyle.SeparatedState.class, boolean.class);
+
+        // ChattingMainUI external notification hierarchy:
+        // decor -> #content -> LinearLayout -> FrostedContentView -> RelativeLayout(paddingTop=144) -> ChattingUILayout(topMargin=144)
+        com.tencent.mm.ui.chatting.variants.ChattingMainUI mainUi = new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        ViewGroup decor = root(mainUi); decor.attach();
+        ViewGroup content = new ViewGroup(mainUi); content.setId(android.R.id.content);
+        content.setPadding(0, 10, 0, 0);
+        LinearLayout outer = new LinearLayout(mainUi); outer.setPadding(0, 24, 0, 0);
+        ViewGroup frosted = new ViewGroup(mainUi);
+        RelativeLayout host = new RelativeLayout(mainUi); host.setPadding(0, 144, 0, 0);
+        RelativeLayout chatLayout = new RelativeLayout(mainUi);
+        ViewGroup.MarginLayoutParams chatMargin = margin(0, 144, 0, 0);
+        decor.addView(content); content.addView(outer); outer.addView(frosted);
+        frosted.addView(host); host.addView(chatLayout, chatMargin);
+        decor.layout(0, 0, 1200, 2670);
+
+        Object topState = applyTopEdge.invoke(null, chatLayout, mainUi, null);
+        check(outer.getPaddingTop() == 0 && host.getPaddingTop() == 0,
+                "applyTopEdgeToEdge zeroes intermediate ancestor paddingTop");
+        check(chatMargin.topMargin == 0, "applyTopEdgeToEdge zeroes ChattingUILayout topMargin");
+        check(content.getPaddingTop() == 10, "applyTopEdgeToEdge stops before #content");
+
+        // Host rewrites paddingTop & topMargin on next layout pass -> re-zeroed on re-apply.
+        host.setPadding(0, 144, 0, 0);
+        chatMargin.topMargin = 144;
+        topState = applyTopEdge.invoke(null, chatLayout, mainUi, topState);
+        check(host.getPaddingTop() == 0 && chatMargin.topMargin == 0,
+                "applyTopEdgeToEdge re-zeroes rewritten ancestor paddingTop and layout topMargin");
+
+        restoreTopEdge.invoke(null, topState);
+        check(outer.getPaddingTop() == 24 && host.getPaddingTop() == 144,
+                "restoreTopEdge restores intermediate ancestor paddingTop got outer="
+                        + outer.getPaddingTop() + " host=" + host.getPaddingTop());
+        check(chatMargin.topMargin == 144, "restoreTopEdge restores layout topMargin got " + chatMargin.topMargin);
+        decor.removeView(content); decor.detach();
+
+        // Deferred separated layer removal during AOSP dispatchDetachedFromWindow-style index loop.
+        LauncherUI act = new LauncherUI();
+        ViewGroup islandDecor = root(act); islandDecor.attach();
+        RelativeLayout island = new RelativeLayout(act);
+        RelativeLayout siblingChat = new RelativeLayout(act);
+        island.addView(siblingChat, new RelativeLayout.LayoutParams(-1, -1));
+        ActionBarContainer header = new ActionBarContainer(act);
+        androidx.appcompat.widget.Toolbar toolbar = new androidx.appcompat.widget.Toolbar(act);
+        RelativeLayout parts = new RelativeLayout(act);
+        toolbar.addView(parts, new ViewGroup.LayoutParams(600, 60));
+        header.addView(toolbar, new ViewGroup.LayoutParams(600, 60));
+        island.addView(header, margin(12, 3, 12, 0));
+        View left = new View(act), right = new View(act); TextView title = new TextView(act);
+        RelativeLayout.LayoutParams titleRule = new RelativeLayout.LayoutParams(-2, 60);
+        titleRule.addRule(RelativeLayout.CENTER_IN_PARENT);
+        RelativeLayout.LayoutParams rightRule = new RelativeLayout.LayoutParams(44, 60);
+        rightRule.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+        parts.addView(left, new RelativeLayout.LayoutParams(44, 60));
+        parts.addView(title, titleRule);
+        parts.addView(right, rightRule);
+        islandDecor.addView(island, new ViewGroup.LayoutParams(600, 200));
+        island.layout(0, 0, 600, 200);
+        header.layout(0, 3, 600, 63); toolbar.layout(0, 0, 600, 60); parts.layout(0, 0, 600, 60);
+        left.layout(0, 0, 44, 60); right.layout(556, 0, 600, 60); title.layout(50, 0, 550, 60);
+        FloatingHeaderStyle.SeparatedState sepState =
+                (FloatingHeaderStyle.SeparatedState) applySep.invoke(null, header, null, 24, 8, 4, null);
+        View decoration = decorationOf(sepState);
+        ViewGroup layer = (ViewGroup) decoration.getParent();
+        check(layer.getParent() == island && island.getChildCount() == 3,
+                "separated layer inserted into island alongside layout and header");
+        int count = island.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = island.getChildAt(i);
+            check(child != null, "AOSP detach loop never sees null slot at index " + i);
+            if (child == header) restoreSepDeferred.invoke(null, sepState, true);
+        }
+        check(layer.getParent() == island && island.getChildCount() == 3,
+                "deferred separated restore keeps layer attached until detach loop finishes");
+        Handler.drain();
+        check(layer.getParent() == null && island.getChildCount() == 2,
+                "Handler.drain removes separated layer cleanly after detach");
+        islandDecor.removeView(island); islandDecor.detach();
     }
 
     private static void notificationHeaderGeometry() throws Exception {
@@ -984,6 +1073,181 @@ public final class ChatHeaderToolbarChecks {
         check(again.title.getElevation() == 4f, "onStart entry alone applies the floating header");
         stop(started);
         check(Handler.pending() == 0, "onStart entry leaves no pending discovery");
+        notificationChatAndDetachGuards();
+    }
+
+    private static class DerivedChattingUI extends ChattingUI {}
+
+    private static ViewGroup wrapInContent(Activity a, Tree t, int w, int h) {
+        ViewGroup decor = root(a);
+        decor.removeView(t.island);
+        ViewGroup content = new ViewGroup(a);
+        content.setId(android.R.id.content);
+        decor.addView(content, new ViewGroup.LayoutParams(-1, -1));
+        content.addView(t.island, new ViewGroup.LayoutParams(-1, -1));
+        decor.layout(0, 0, w, h);
+        content.layout(0, 0, w, h);
+        t.island.layout(0, 0, w, h);
+        t.layout.layout(0, 0, w, h);
+        t.title.layout(0, 0, w, 60);
+        return content;
+    }
+
+    private static void notificationChatAndDetachGuards() throws Throwable {
+        // 1. Standalone ChattingMainUI (*.ChattingMainUI) and ChattingUI subclass recognition + onStart/onNewIntent.
+        Method isStandalone = FloatingChatHeaderFeature.class.getDeclaredMethod("isStandaloneChatActivity", Activity.class);
+        isStandalone.setAccessible(true);
+        com.tencent.mm.ui.chatting.variants.ChattingMainUI mainUi = new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        DerivedChattingUI subUi = new DerivedChattingUI();
+        check((Boolean) isStandalone.invoke(null, mainUi), "isStandaloneChatActivity recognizes *.ChattingMainUI");
+        check((Boolean) isStandalone.invoke(null, subUi), "isStandaloneChatActivity recognizes ChattingUI subclasses");
+        check(!(Boolean) isStandalone.invoke(null, new LauncherUI()), "isStandaloneChatActivity rejects LauncherUI");
+
+        resetEntryLogs();
+        flags(true, true);
+        Tree mainTree = tree(mainUi, true, false); wrapInContent(mainUi, mainTree, 400, 800); root(mainUi).attach();
+        XposedBridge.invoke(mainUi, "onStart", new Class<?>[0]); Handler.drain();
+        check(mainTree.footer.attachListeners.size() == 1 && countToolbar(mainTree.footer) == 1,
+                "ChattingMainUI discovered on onStart mounts input toolbar");
+        check(mainTree.title.getElevation() == 4f, "ChattingMainUI discovered on onStart applies floating header");
+        stop(mainUi);
+        check(Handler.pending() == 0, "ChattingMainUI onStart leaves no pending discovery");
+
+        flags(true, true);
+        Tree subTree = tree(subUi, true, false); wrapInContent(subUi, subTree, 400, 800); root(subUi).attach();
+        XposedBridge.invoke(subUi, "onNewIntent", new Class<?>[]{android.content.Intent.class}, new android.content.Intent());
+        Handler.drain();
+        check(subTree.footer.attachListeners.size() == 1 && countToolbar(subTree.footer) == 1,
+                "ChattingUI subclass discovered on onNewIntent mounts input toolbar");
+        check(subTree.title.getElevation() == 4f, "ChattingUI subclass discovered on onNewIntent applies floating header");
+        stop(subUi);
+        check(Handler.pending() == 0, "ChattingUI subclass leaves no pending discovery");
+
+        // 2. ChatEntrySupport.headerFallback must never hijack LauncherUI home ActionBarContainer.
+        flags(true, false);
+        LauncherUI homeOnly = new LauncherUI();
+        ViewGroup homeDecor = root(homeOnly);
+        ActionBarContainer homeHeader = new ActionBarContainer(homeOnly);
+        androidx.appcompat.widget.Toolbar homeToolbar = new androidx.appcompat.widget.Toolbar(homeOnly);
+        TextView homeTitle = new TextView(homeOnly); homeTitle.setText("WeChat");
+        homeToolbar.addView(homeTitle); homeHeader.addView(homeToolbar);
+        homeDecor.addView(homeHeader); homeDecor.attach();
+        XposedBridge.invoke(homeOnly, "onResume", new Class<?>[0]); Handler.drain();
+        check(homeHeader.getElevation() == 0f,
+                "LauncherUI home ActionBarContainer without chat tree is never treated as chat header");
+        stop(homeOnly);
+
+        // 3. HeaderParent.restore() must not re-add an unmoved header, and island detach defers reparenting.
+        Class<?> headerParentCls = Class.forName("wex.ui.core.feature.FloatingChatHeaderFeature$HeaderParent");
+        Method hpCapture = headerParentCls.getDeclaredMethod("capture", View.class);
+        hpCapture.setAccessible(true);
+        java.lang.reflect.Field hpMoved = headerParentCls.getDeclaredField("moved");
+        hpMoved.setAccessible(true);
+        Method hpRestore = null;
+        for (Method m : headerParentCls.getDeclaredMethods()) {
+            if ("restore".equals(m.getName())) {
+                m.setAccessible(true);
+                hpRestore = m;
+                if (m.getParameterCount() == 2) break;
+            }
+        }
+        check(hpRestore != null, "HeaderParent.restore method present");
+        LauncherUI hpAct = new LauncherUI();
+        RelativeLayout hpChatLayout = new RelativeLayout(hpAct);
+        ActionBarContainer hpHeader = new ActionBarContainer(hpAct);
+        hpChatLayout.addView(hpHeader, margin(0, 0, 0, 0));
+        Object unmovedHp = hpCapture.invoke(null, hpHeader);
+        check(!(Boolean) hpMoved.get(unmovedHp), "newly captured HeaderParent starts unmoved");
+        hpRestore.invoke(unmovedHp, hpRestore.getParameterCount() == 2
+                ? new Object[]{hpHeader, false} : new Object[]{hpHeader});
+        check(hpHeader.getParent() == hpChatLayout && hpChatLayout.getChildCount() == 1,
+                "HeaderParent.restore on unmoved header is a safe no-op");
+
+        // Separated island detach: attach ChattingMainUI with separated header inside a RelativeLayout island
+        // holding [ChattingUILayout, layer, reparentedHeader] and simulate AOSP dispatchDetachedFromWindow().
+        WexStore.INSTANCE.putString("floating_chat_header_layout_style", "SEPARATED");
+        flags(true, false);
+        com.tencent.mm.ui.chatting.variants.ChattingMainUI sepAct =
+                new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        Tree sepTree = tree(sepAct, true, false);
+        ViewGroup sepDecor = root(sepAct);
+        sepTree.island.removeView(sepTree.title);
+        sepTree.layout.addView(sepTree.title, margin(2, 3, 4, 5));
+        wrapInContent(sepAct, sepTree, 400, 800);
+        sepDecor.attach();
+        XposedBridge.invoke(sepAct, "onResume", new Class<?>[0]); Handler.drain();
+        sepTree.title.getViewTreeObserver().draw();
+        Handler.drain();
+        check(sepTree.title.getParent() == sepTree.island,
+                "separated scheduleReparent moves title from ChattingUILayout to island");
+        View fakeLayer = new View(sepAct);
+        sepTree.island.addView(fakeLayer, 1, new RelativeLayout.LayoutParams(-1, 132));
+        int count = sepTree.island.getChildCount();
+        check(count == 3 && sepTree.island.getChildAt(0) == sepTree.layout
+                        && sepTree.island.getChildAt(1) == fakeLayer
+                        && sepTree.island.getChildAt(2) == sepTree.title,
+                "separated island holds [ChattingUILayout, layer, reparentedHeader]");
+        for (int i = 0; i < count; i++) {
+            View child = sepTree.island.getChildAt(i);
+            check(child != null, "AOSP detach index loop sees non-null child at " + i);
+            for (View.OnAttachStateChangeListener l : new java.util.ArrayList<>(child.attachListeners)) {
+                l.onViewDetachedFromWindow(child);
+            }
+        }
+        check(sepTree.title.getParent() == sepTree.island && sepTree.island.getChildCount() == count,
+                "detach defers HeaderParent.restore so AOSP child array is not mutated mid-loop");
+        Handler.drain();
+        check(sepTree.title.getParent() == sepTree.layout,
+                "Handler.drain restores reparentedHeader back to ChattingUILayout");
+        WexStore.INSTANCE.putString("floating_chat_header_layout_style", "");
+        stop(sepAct);
+        check(Handler.pending() == 0, "separated island detach leaves no pending tasks");
+
+        // 4. ChatTipsBarGroup + list padding must not double-count when ChattingUILayout starts at y=144 below window root.
+        flags(true, false);
+        SystemBarsCoordinator.forcedTop = 144;
+        com.tencent.mm.ui.chatting.variants.ChattingMainUI y144Act =
+                new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        try {
+            Tree chat = tree(y144Act, false, false);
+            ViewGroup y144Content = wrapInContent(y144Act, chat, 400, 944);
+            chat.island.layout(0, 144, 400, 944);
+            chat.layout.layout(0, 0, 400, 800);
+            chat.title.layout(0, 0, 400, 60);
+            root(y144Act).attach();
+            View scroll = chat.layout.getChildAt(0);
+            chat.layout.removeView(scroll);
+            android.widget.FrameLayout content = new android.widget.FrameLayout(y144Act);
+            chat.layout.addView(content);
+            content.addView(scroll);
+            content.layout(0, 0, 400, 800);
+            content.setPadding(0, 0, 0, 0);
+            com.tencent.mm.ui.chatting.view.MMChattingListView messages =
+                    new com.tencent.mm.ui.chatting.view.MMChattingListView(y144Act);
+            content.addView(messages);
+            com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView list =
+                    new com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView(y144Act);
+            messages.addView(list);
+            list.setPadding(2, 20, 3, 4);
+            com.tencent.mm.ui.tipsbar.ChatTipsBarGroup tips =
+                    new com.tencent.mm.ui.tipsbar.ChatTipsBarGroup(y144Act);
+            tips.target = list;
+            content.addView(tips, margin(1, 2, 3, 4));
+            XposedBridge.constructed(chat.layout);
+            Handler.drain();
+            int[] lo = new int[2];
+            chat.layout.getLocationOnScreen(lo);
+            check(lo[1] == 144, "y144 ChattingUILayout starts 144px below window root");
+            check(((ViewGroup.MarginLayoutParams) tips.getLayoutParams()).topMargin == 72,
+                    "ChatTipsBarGroup avoids double-counting y=144 offset, got topMargin="
+                            + ((ViewGroup.MarginLayoutParams) tips.getLayoutParams()).topMargin);
+            check(list.getPaddingTop() == 92,
+                    "applyListPadding avoids double-counting y=144 offset, got paddingTop="
+                            + list.getPaddingTop());
+        } finally {
+            SystemBarsCoordinator.forcedTop = 0;
+            stop(y144Act);
+        }
     }
 
     /** Log budget is shared across the whole JVM run; reset it so this scenario can

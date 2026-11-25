@@ -277,9 +277,133 @@ public TailDecoration(java.lang.reflect.InvocationHandler c){callback=c;}
 @Override public void getItemOffsets(android.graphics.Rect r,android.view.View v,androidx.recyclerview.widget.RecyclerView p,androidx.recyclerview.widget.h3 s){
 try{callback.invoke(this,null,new Object[]{r,v,p,s});}catch(Throwable e){throw new AssertionError(e);}}}''',
 })
+SOURCES["android/graphics/Paint.java"] = r'''package android.graphics;
+public class Paint {
+ public static final int ANTI_ALIAS_FLAG=1;
+ public enum Style { FILL, STROKE }
+ private int alpha=255,color;
+ private float strokeWidth;
+ private Style style=Style.FILL;
+ public Paint(){}
+ public Paint(int flags){}
+ public int getAlpha(){return alpha;}
+ public void setAlpha(int a){alpha=a;}
+ public void setStyle(Style s){style=s;}
+ public void setStrokeWidth(float w){strokeWidth=w;}
+ public void setColor(int c){color=c;}
+ public int getColor(){return color;}
+ public Style getStyle(){return style;}
+ public float getStrokeWidth(){return strokeWidth;}
+ public float measureText(CharSequence text,int start,int end){return Math.max(0,end-start)*12f;}
+}'''
+SOURCES["android/graphics/Canvas.java"] = r'''package android.graphics;
+public class Canvas {
+ public final java.util.List<RectF> rects=new java.util.ArrayList<>();
+ public final java.util.List<Integer> colors=new java.util.ArrayList<>();
+ public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r));colors.add(p==null?0:p.getColor());}
+}'''
+SOURCES["android/graphics/Color.java"] = r'''package android.graphics;
+public class Color {
+ public static final int TRANSPARENT=0;
+ public static int alpha(int c){return (c>>>24)&0xff;}
+}'''
+SOURCES["android/graphics/ColorFilter.java"] = r'''package android.graphics;
+public class ColorFilter {}'''
+SOURCES["android/graphics/PixelFormat.java"] = r'''package android.graphics;
+public class PixelFormat { public static final int TRANSLUCENT=-3; }'''
+SOURCES["android/graphics/RectF.java"] = r'''package android.graphics;
+public class RectF {
+ public float left,top,right,bottom;
+ public RectF(){}
+ public RectF(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
+ public RectF(RectF other){left=other.left;top=other.top;right=other.right;bottom=other.bottom;}
+ public float width(){return right-left;}
+ public float height(){return bottom-top;}
+ public float centerX(){return (left+right)/2f;}
+ public float centerY(){return (top+bottom)/2f;}
+}'''
+SOURCES["android/graphics/drawable/Drawable.java"] = r'''package android.graphics.drawable;
+public class Drawable {
+ private final android.graphics.Rect bounds=new android.graphics.Rect();
+ public int invalidations;
+ public void setBounds(int l,int t,int r,int b){bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;}
+ public void setBounds(android.graphics.Rect r){if(r!=null)setBounds(r.left,r.top,r.right,r.bottom);}
+ public android.graphics.Rect getBounds(){return bounds;}
+ public void draw(android.graphics.Canvas c){}
+ public void invalidateSelf(){invalidations++;}
+ public void getOutline(android.graphics.Outline outline){}
+ public void setAlpha(int alpha){}
+ public void setColorFilter(android.graphics.ColorFilter filter){}
+ public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+}'''
+SOURCES["android/text/TextPaint.java"] = r'''package android.text;
+public class TextPaint extends android.graphics.Paint {}'''
+SOURCES["android/text/Layout.java"] = r'''package android.text;
+public class Layout {
+ public int getLineCount(){return 0;}
+ public float getLineLeft(int line){return 0f;}
+ public float getLineRight(int line){return 0f;}
+}'''
+SOURCES["android/widget/ImageView.java"] = r'''package android.widget;
+public class ImageView extends android.view.View {
+ private android.graphics.drawable.Drawable drawable;
+ public ImageView(android.content.Context c){super(c);}
+ public void setImageDrawable(android.graphics.drawable.Drawable d){drawable=d;}
+ public android.graphics.drawable.Drawable getDrawable(){return drawable;}
+}'''
+SOURCES["android/widget/TextView.java"] = r'''package android.widget;
+public class TextView extends android.view.View {
+ private CharSequence text="";
+ private final android.text.TextPaint paint=new android.text.TextPaint();
+ public TextView(android.content.Context c){super(c);}
+ public void setText(CharSequence s){text=s==null?"":s;}
+ public CharSequence getText(){return text;}
+ public android.text.Layout getLayout(){return null;}
+ public android.text.TextPaint getPaint(){return paint;}
+}'''
+SOURCES["android/widget/LinearLayout.java"] = r'''package android.widget;
+public class LinearLayout extends android.view.ViewGroup {
+ public static final int HORIZONTAL=0,VERTICAL=1;
+ private int orientation=VERTICAL;
+ public LinearLayout(android.content.Context c){super(c);}
+ public void setOrientation(int value){orientation=value;}
+ public int getOrientation(){return orientation;}
+ @Override protected void onMeasure(int width,int height){
+  if(orientation==HORIZONTAL){
+   int w=0,h=0;
+   for(android.view.View v:children)if(v.getVisibility()!=GONE){
+    android.view.ViewGroup.LayoutParams lp=v.getLayoutParams();
+    v.measure(childSpec(width,getPaddingLeft()+getPaddingRight()+leftMargin(v)+rightMargin(v),lp.width),childSpec(height,getPaddingTop()+getPaddingBottom()+topMargin(v)+bottomMargin(v),lp.height));
+    w+=v.getMeasuredWidth()+leftMargin(v)+rightMargin(v);h=Math.max(h,v.getMeasuredHeight()+topMargin(v)+bottomMargin(v));
+   }
+   setMeasuredDimension(resolveSize(w+getPaddingLeft()+getPaddingRight(),width),resolveSize(h+getPaddingTop()+getPaddingBottom(),height));
+   return;
+  }
+  int w=0,h=0;for(android.view.View v:children)if(v.getVisibility()!=GONE){android.view.ViewGroup.LayoutParams lp=v.getLayoutParams();v.measure(childSpec(width,getPaddingLeft()+getPaddingRight()+leftMargin(v)+rightMargin(v),lp.width),childSpec(height,getPaddingTop()+getPaddingBottom()+topMargin(v)+bottomMargin(v),lp.height));w=Math.max(w,v.getMeasuredWidth()+leftMargin(v)+rightMargin(v));h+=v.getMeasuredHeight()+topMargin(v)+bottomMargin(v);}setMeasuredDimension(resolveSize(w+getPaddingLeft()+getPaddingRight(),width),resolveSize(h+getPaddingTop()+getPaddingBottom(),height));
+ }
+ @Override protected void onLayout(int l,int t,int r,int b){
+  if(orientation==HORIZONTAL){
+   int x=getPaddingLeft();
+   for(android.view.View v:children)if(v.getVisibility()!=GONE){x+=leftMargin(v);int y=getPaddingTop()+topMargin(v);v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());x+=v.getMeasuredWidth()+rightMargin(v);}
+   return;
+  }
+  int y=getPaddingTop();for(android.view.View v:children)if(v.getVisibility()!=GONE){y+=topMargin(v);int x=getPaddingLeft()+leftMargin(v);v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());y+=v.getMeasuredHeight()+bottomMargin(v);}
+ }
+}'''
+SOURCES["com/tencent/mm/ui/chatting/ChattingFooterMoreBtnBar.java"] = r'''package com.tencent.mm.ui.chatting;
+public class ChattingFooterMoreBtnBar extends android.widget.LinearLayout {
+ public ChattingFooterMoreBtnBar(android.content.Context c){super(c);setOrientation(HORIZONTAL);}
+}'''
+SOURCES["wex/ui/core/feature/LiquidGlassDecoration.java"] = r'''package wex.ui.core.feature;
+final class LiquidGlassDecoration {
+ public static int shadowsDrawn,releases;
+ public void dropShadow(android.graphics.Canvas c,android.graphics.RectF rect,float radius,float density,boolean dark){shadowsDrawn++;}
+ public void release(){releases++;}
+}'''
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public int getHeight(){return b-t;}",
-    "public int getHeight(){return b-t;}public boolean layoutRequested;public int scrollY;public int getScrollY(){return scrollY;}public int getTop(){return t;}"
+    "public int getHeight(){return b-t;}public boolean layoutRequested,clickable;public int scrollY;public int getScrollY(){return scrollY;}public int getTop(){return t;}"
+    "public boolean isClickable(){return clickable;}"
     "public boolean isLayoutRequested(){return layoutRequested;}public void postInvalidateOnAnimation(){}"
     "public void getDrawingRect(Rect out){out.left=0;out.top=0;out.right=getWidth();out.bottom=getHeight();}")
 SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].replace(
@@ -356,7 +480,21 @@ def main():
             src = temp / variant / "src"
             classes = temp / variant / "classes"
             classes.mkdir(parents=True)
-            for name, value in SOURCES.items():
+            variant_sources = dict(SOURCES)
+            variant_sources["android/view/View.java"] = variant_sources["android/view/View.java"].replace(
+                "public boolean isClickable(){return clickable;}",
+                "public boolean isClickable(){return clickable;}public void invalidate(){outlines++;}"
+                "public void getLocationInWindow(int[] loc){getLocationOnScreen(loc);}")
+            variant_sources["wex/ui/core/feature/ChatGlassSurface.java"] = variant_sources[
+                "wex/ui/core/feature/ChatGlassSurface.java"].replace(
+                "public void visibleHeight(int h){visible=h;}public void stop()",
+                "public static int draws;public static final java.util.List<android.graphics.Rect> drawnBounds=new java.util.ArrayList<>();"
+                "public static final java.util.List<Float> drawnRadii=new java.util.ArrayList<>();"
+                "public static final java.util.List<Integer> drawnModes=new java.util.ArrayList<>();"
+                "public void visibleHeight(int h){visible=h;}"
+                "@Override public void draw(android.graphics.Canvas c){draws++;drawnBounds.add(new android.graphics.Rect(getBounds()));drawnRadii.add(radius);drawnModes.add(mode);}"
+                "public void stop()")
+            for name, value in variant_sources.items():
                 if variant in ("present", "pre-fix-panel", "pre-fix-pill", "pre-fix-glass"):
                     value = value.replace("// OPTIONAL_Y", "public int getYFromBottom(){return 300;}")
                     value = value.replace("// OPTIONAL_FIT", "protected boolean fitSystemWindows(android.graphics.Rect rect){if(failFit)throw new IllegalStateException(\"native fit failed\");if(!noOpFit)setPadding(getPaddingLeft(),getPaddingTop(),getPaddingRight(),rect.bottom+extraPadding);return true;}")
@@ -364,7 +502,8 @@ def main():
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(value, encoding="utf-8")
             real = args.footer_source or FEATURE / "FloatingChatFooterFeature.java"
-            production = [real, FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
+            production = [real, FEATURE / "FloatingChatMultiSelectBar.java",
+                          FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
                           FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java"]
             if variant == "pre-fix-observe":

@@ -126,14 +126,25 @@ public final class MomentsTopBarChecks {
         XposedBridge.invoke(activity, "setActionbarFrosted", new Class<?>[]{boolean.class,int.class,int.class,int.class}, true,0,0,100);
         check(!activity.frosted, "scrolled native frosted request stays off while dressed");
         XposedBridge.invoke(activity, "onPause", new Class<?>[0]);
-        check(activity.frosted && activity.frostAlpha == 100, "pause restores latest requested native frosted state");
-        check(toolbar.getViewTreeObserver().listeners.isEmpty(), "pause releases session observer");
+        check(!activity.frosted, "pause keeps Moments floating cards active across forward navigation");
+        check(!toolbar.getViewTreeObserver().listeners.isEmpty(), "pause keeps Moments session observer attached");
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+        check(activity.frosted && activity.frostAlpha == 100, "destroy restores latest requested native frosted state");
+        check(toolbar.getViewTreeObserver().listeners.isEmpty(), "destroy releases session observer");
         Activity unrelated = new Activity(); XposedBridge.invoke(unrelated, "onResume", new Class<?>[0]); Handler.drain();
         check(unrelated.getWindow().getDecorView().getViewTreeObserver().listeners.isEmpty(), "other activities are untouched");
         nativeBarsOpaque();
         nativeBarsOverlay();
+        nativeBarsPromotedOverlay();
+        nativeBarsSafeFallbacks();
+        nativeBarsFrostedAndChromePromotion();
+        nativeBarsEmbeddedCustomBarPromotion();
+        nativeBarsTransientHidePreservesCards();
+        nativeBarsEdgeToEdgeStatusBarExtension();
         homeTopBarCards();
+        homeTopBarAlignsWithGroupCard();
         homeContactsDiscoverResumeNoJump();
+        notificationChatGuards();
         System.out.println("PASS: Moments, standard, and home top bars, geometry, icon centering and restore ("+assertions+" assertions; host doubles, no GPU claim)");
     }
 
@@ -198,12 +209,18 @@ public final class MomentsTopBarChecks {
                 "disabling top_floating_cards restores native top bar");
         wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
         NativeTopBarCards.refresh(); Handler.drain();
-        check(toolbar.getBackground() instanceof NativeTopBarCards.Dressing,
-                "re-enabling top_floating_cards restores circles");
+        NativeTopBarCards.Dressing redressed = (NativeTopBarCards.Dressing) toolbar.getBackground();
+        check(redressed != null, "re-enabling top_floating_cards restores circles");
         XposedBridge.invoke(activity, "onPause", new Class<?>[0]);
+        check(toolbar.getBackground() == redressed && Math.abs(left.getTranslationX() - shiftedX) < 0.1f
+                        && !toolbar.getViewTreeObserver().listeners.isEmpty(),
+                "pause keeps native bar cards and observer across forward navigation");
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        check(toolbar.getBackground() == redressed, "post-resume reuses existing dressing without reverting");
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
         check(toolbar.getBackground() == nativeBackground && container.getBackground() == nativeBackground
                         && left.getTranslationX() == 0f && toolbar.getViewTreeObserver().listeners.isEmpty(),
-                "pause restores the native tab, icon shift and detaches its observer");
+                "destroy restores the native tab, icon shift and detaches its observer");
     }
 
     private static void nativeBarsOverlay() throws Throwable {
@@ -233,8 +250,619 @@ public final class MomentsTopBarChecks {
         check(dressing.bandBackdrop.running && dressing.band.draws > 0,
                 "the hardware band requests backdrop and draws in overlay mode");
         XposedBridge.invoke(activity, "onPause", new Class<?>[0]);
+        check(toolbar.getBackground() == dressing && dressing.overlay && dressing.bandBackdrop.running,
+                "pause preserves transparent overlay bar cards");
+        XposedBridge.invoke(activity, "onStop", new Class<?>[0]);
+        check(toolbar.getBackground() == dressing && dressing.overlay && !dressing.bandBackdrop.running,
+                "stop pauses live backdrop capture while keeping dressing");
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        dressing.draw(new Canvas());
+        check(toolbar.getBackground() == dressing && dressing.bandBackdrop.running,
+                "post-resume after stop reuses dressing and resumes backdrop");
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
         check(toolbar.getBackground() == null && container.getBackground() == null && !dressing.bandBackdrop.running,
-                "pause restores transparent overlay bar and stops backdrop capture");
+                "destroy restores transparent overlay bar and stops backdrop capture");
+    }
+
+    private static void nativeBarsPromotedOverlay() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+
+        Activity activity = new Activity();
+        activity.getWindow().setStatusBarColor(0xFFEDEDED);
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        ActionBarOverlayLayout overlayLayout = new ActionBarOverlayLayout(activity);
+        ViewGroup content = new ViewGroup(activity); content.setId(android.R.id.content);
+        android.widget.ListView list = new android.widget.ListView(activity);
+        content.addView(list);
+
+        // Include a GONE duplicate toolbar to confirm findTopBar skips hidden bars.
+        Toolbar hiddenBar = new Toolbar(activity);
+        hiddenBar.setVisibility(View.GONE);
+        decor.addView(hiddenBar);
+
+        ActionBarContainer container = new ActionBarContainer(activity);
+        Toolbar toolbar = new Toolbar(activity);
+        ViewGroup back = new ViewGroup(activity); back.setId(700); back.setClickable(true);
+        ImageView left = new ImageView(activity); left.setImageDrawable(new ColorDrawable(-1));
+        back.addView(left);
+        toolbar.addView(back);
+        container.addView(toolbar);
+        overlayLayout.addView(content);
+        overlayLayout.addView(container);
+        decor.addView(overlayLayout);
+
+        decor.layout(0, 0, 400, 800);
+        overlayLayout.layout(0, 0, 400, 800);
+        hiddenBar.layout(0, 0, 400, 64);
+        content.layout(0, 88, 400, 800);
+        list.layout(0, 0, 400, 712);
+        container.layout(0, 0, 400, 88);
+        toolbar.layout(0, 24, 400, 88);
+        back.layout(0, 0, 56, 64);
+        left.layout(12, 20, 36, 44);
+        overlayLayout.setOverlayMode(false);
+
+        Drawable nativeToolbarBg = new ColorDrawable(0xFFEDEDED);
+        Drawable nativeContainerBg = new ColorDrawable(0xFFEDEDED);
+        toolbar.setBackground(nativeToolbarBg);
+        container.setBackground(nativeContainerBg);
+        decor.attach();
+
+        check(NativeTopBarCards.findTopBar(decor) == toolbar, "findTopBar picks visible AppCompat toolbar over GONE bar");
+        check(NativeTopBarCards.iconTargets(toolbar).equals(java.util.List.of(left)),
+                "back-only subpage toolbar returns its back icon target");
+
+        NativeTopBarCards.init();
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing dressing = (NativeTopBarCards.Dressing) toolbar.getBackground();
+        check(overlayLayout.isInOverlayMode() && dressing.promoted && !dressing.overlay
+                        && container.getBackground() == nativeContainerBg,
+                "frame 1 enables overlay mode while keeping opaque container until content re-layouts (no black flash)");
+
+        android.view.ViewTreeObserver.OnPreDrawListener listener =
+                toolbar.getViewTreeObserver().listeners.get(0);
+        // Simulate ActionBarOverlayLayout re-layout under overlayMode=true.
+        content.layout(0, 0, 400, 800);
+        list.layout(0, 0, 400, 800);
+        check(!listener.onPreDraw(), "frame 2 pads primary scroller and suppresses unpadded draw");
+        check(list.getPaddingTop() == 88 && !list.getClipToPadding()
+                        && dressing.overlay && container.getBackground() == null
+                        && activity.getWindow().getStatusBarColor() == 0,
+                "frame 2 moves bar inset into list, clears container bg, and transparentizes status bar");
+
+        check(listener.onPreDraw(), "frame 3 settles and draws cleanly");
+        dressing.draw(new Canvas());
+        check(dressing.band.draws > 0 && dressing.bandBackdrop.running
+                        && dressing.top == -24 && dressing.bottom > toolbar.getHeight(),
+                "promoted subpage draws ProgressiveTopBlur band above and below bar");
+
+        // Disabling overlay reverts to non-overlay opaque floating cards without removing button circles.
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, false);
+        NativeTopBarCards.refresh(); Handler.drain();
+        check(!dressing.overlay && !dressing.promoted && !overlayLayout.isInOverlayMode()
+                        && list.getPaddingTop() == 0 && list.getClipToPadding()
+                        && container.getBackground() == nativeContainerBg
+                        && activity.getWindow().getStatusBarColor() == 0xFFEDEDED,
+                "disabling KEY_OVERLAY cleanly restores list padding, overlayMode, and status bar color");
+
+        // Re-enable, simulate re-layout, test pause/stop preservation & resume reuse, then destroy.
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        NativeTopBarCards.refresh(); Handler.drain();
+        content.layout(0, 0, 400, 800);
+        list.layout(0, 0, 400, 800);
+        listener.onPreDraw();
+        listener.onPreDraw();
+        check(dressing.overlay && list.getPaddingTop() == 88, "re-enabling KEY_OVERLAY re-promotes subpage");
+
+        XposedBridge.invoke(activity, "onPause", new Class<?>[0]);
+        check(toolbar.getBackground() == dressing && dressing.overlay && list.getPaddingTop() == 88
+                        && overlayLayout.isInOverlayMode() && container.getBackground() == null,
+                "pause preserves promoted overlay, list padding and cards when navigating forward");
+        XposedBridge.invoke(activity, "onStop", new Class<?>[0]);
+        check(!dressing.bandBackdrop.running && toolbar.getBackground() == dressing && list.getPaddingTop() == 88,
+                "stop pauses backdrop sampler while preserving promoted layout");
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        dressing.draw(new Canvas());
+        check(toolbar.getBackground() == dressing && dressing.band.draws > 1 && dressing.bandBackdrop.running,
+                "returning via post-resume reuses dressing without flickering back to native");
+
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+        check(toolbar.getBackground() == nativeToolbarBg && container.getBackground() == nativeContainerBg
+                        && !overlayLayout.isInOverlayMode() && list.getPaddingTop() == 0
+                        && list.getClipToPadding() && activity.getWindow().getStatusBarColor() == 0xFFEDEDED,
+                "destroy completely restores promoted subpage state");
+    }
+
+    private static void nativeBarsSafeFallbacks() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+
+        // (a) WebView inside content -> stays non-overlay with circular back button card.
+        Activity webAct = new Activity();
+        ViewGroup decorA = (ViewGroup) webAct.getWindow().getDecorView();
+        ActionBarOverlayLayout ovA = new ActionBarOverlayLayout(webAct);
+        ViewGroup contentA = new ViewGroup(webAct); contentA.setId(android.R.id.content);
+        android.widget.ListView listA = new android.widget.ListView(webAct);
+        android.webkit.WebView webView = new android.webkit.WebView(webAct);
+        contentA.addView(listA); contentA.addView(webView);
+        ActionBarContainer barA = new ActionBarContainer(webAct); barA.setBackground(new ColorDrawable(0xFFEDEDED));
+        Toolbar tbA = new Toolbar(webAct); tbA.setBackground(new ColorDrawable(0xFFEDEDED));
+        ViewGroup backA = new ViewGroup(webAct); backA.setId(700); backA.setClickable(true);
+        ImageView leftA = new ImageView(webAct); leftA.setImageDrawable(new ColorDrawable(-1));
+        backA.addView(leftA); tbA.addView(backA); barA.addView(tbA);
+        ovA.addView(contentA); ovA.addView(barA); decorA.addView(ovA);
+        decorA.layout(0, 0, 400, 800); ovA.layout(0, 0, 400, 800);
+        contentA.layout(0, 88, 400, 800); listA.layout(0, 0, 400, 712); webView.layout(0, 0, 400, 712);
+        barA.layout(0, 0, 400, 88); tbA.layout(0, 24, 400, 88); backA.layout(0, 0, 56, 64); leftA.layout(12, 20, 36, 44);
+        decorA.attach();
+        NativeTopBarCards.init();
+        XposedBridge.invoke(webAct, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing drA = (NativeTopBarCards.Dressing) tbA.getBackground();
+        check(!drA.overlay && !drA.promoted && drA.buttons.size() == 1 && !ovA.isInOverlayMode(),
+                "WebView page keeps non-overlay floating back card without promoting");
+        drA.draw(new Canvas());
+        check(drA.band.draws == 0, "WebView fallback never draws blur band");
+        XposedBridge.invoke(webAct, "onDestroy", new Class<?>[0]);
+
+        // (b) Saturated green bar (#07C160) with ListView -> stays non-overlay so colored bar stays intact.
+        Activity greenAct = new Activity();
+        ViewGroup decorB = (ViewGroup) greenAct.getWindow().getDecorView();
+        ActionBarOverlayLayout ovB = new ActionBarOverlayLayout(greenAct);
+        ViewGroup contentB = new ViewGroup(greenAct); contentB.setId(android.R.id.content);
+        android.widget.ListView listB = new android.widget.ListView(greenAct);
+        contentB.addView(listB);
+        ActionBarContainer barB = new ActionBarContainer(greenAct); barB.setBackground(new ColorDrawable(0xFF07C160));
+        Toolbar tbB = new Toolbar(greenAct); tbB.setBackground(new ColorDrawable(0xFF07C160));
+        ViewGroup backB = new ViewGroup(greenAct); backB.setId(700); backB.setClickable(true);
+        ImageView leftB = new ImageView(greenAct); leftB.setImageDrawable(new ColorDrawable(-1));
+        backB.addView(leftB); tbB.addView(backB); barB.addView(tbB);
+        ovB.addView(contentB); ovB.addView(barB); decorB.addView(ovB);
+        decorB.layout(0, 0, 400, 800); ovB.layout(0, 0, 400, 800);
+        contentB.layout(0, 88, 400, 800); listB.layout(0, 0, 400, 712);
+        barB.layout(0, 0, 400, 88); tbB.layout(0, 24, 400, 88); backB.layout(0, 0, 56, 64); leftB.layout(12, 20, 36, 44);
+        decorB.attach();
+        XposedBridge.invoke(greenAct, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing drB = (NativeTopBarCards.Dressing) tbB.getBackground();
+        check(!drB.overlay && !drB.promoted && drB.buttons.size() == 1,
+                "saturated colored bar stays non-overlay while still showing back circle");
+        XposedBridge.invoke(greenAct, "onDestroy", new Class<?>[0]);
+
+        // (c) Fixed sibling header above ListView -> stays non-overlay so fixed banner is not covered.
+        Activity hdrAct = new Activity();
+        ViewGroup decorC = (ViewGroup) hdrAct.getWindow().getDecorView();
+        ActionBarOverlayLayout ovC = new ActionBarOverlayLayout(hdrAct);
+        ViewGroup contentC = new ViewGroup(hdrAct); contentC.setId(android.R.id.content);
+        View banner = new View(hdrAct);
+        android.widget.ListView listC = new android.widget.ListView(hdrAct);
+        contentC.addView(banner); contentC.addView(listC);
+        ActionBarContainer barC = new ActionBarContainer(hdrAct); barC.setBackground(new ColorDrawable(0xFFEDEDED));
+        Toolbar tbC = new Toolbar(hdrAct); tbC.setBackground(new ColorDrawable(0xFFEDEDED));
+        ViewGroup backC = new ViewGroup(hdrAct); backC.setId(700); backC.setClickable(true);
+        ImageView leftC = new ImageView(hdrAct); leftC.setImageDrawable(new ColorDrawable(-1));
+        backC.addView(leftC); tbC.addView(backC); barC.addView(tbC);
+        ovC.addView(contentC); ovC.addView(barC); decorC.addView(ovC);
+        decorC.layout(0, 0, 400, 800); ovC.layout(0, 0, 400, 800);
+        contentC.layout(0, 88, 400, 800); banner.layout(0, 0, 400, 48); listC.layout(0, 48, 400, 712);
+        barC.layout(0, 0, 400, 88); tbC.layout(0, 24, 400, 88); backC.layout(0, 0, 56, 64); leftC.layout(12, 20, 36, 44);
+        decorC.attach();
+        XposedBridge.invoke(hdrAct, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing drC = (NativeTopBarCards.Dressing) tbC.getBackground();
+        check(!drC.overlay && !drC.promoted && drC.buttons.size() == 1,
+                "fixed header above scroller prevents overlay promotion safely");
+        XposedBridge.invoke(hdrAct, "onDestroy", new Class<?>[0]);
+
+        // (d) Custom top bar without AppCompat Toolbar/ActionBarOverlayLayout -> gets circular button cards safely.
+        Activity customAct = new Activity();
+        ViewGroup decorD = (ViewGroup) customAct.getWindow().getDecorView();
+        ViewGroup customBar = new ViewGroup(customAct); customBar.setBackground(new ColorDrawable(0xFFEDEDED));
+        ViewGroup customBack = new ViewGroup(customAct); customBack.setId(700); customBack.setClickable(true);
+        ImageView customLeft = new ImageView(customAct); customLeft.setImageDrawable(new ColorDrawable(-1));
+        ViewGroup customMoreBtn = new ViewGroup(customAct); customMoreBtn.setClickable(true);
+        ImageView customMore = new ImageView(customAct); customMore.setImageDrawable(new ColorDrawable(-1));
+        customBack.addView(customLeft); customMoreBtn.addView(customMore);
+        customBar.addView(customBack); customBar.addView(customMoreBtn);
+        ViewGroup contentD = new ViewGroup(customAct); contentD.setId(android.R.id.content);
+        decorD.addView(customBar); decorD.addView(contentD);
+        decorD.layout(0, 0, 400, 800); customBar.layout(0, 24, 400, 88); contentD.layout(0, 88, 400, 800);
+        customBack.layout(0, 0, 56, 64); customLeft.layout(12, 20, 36, 44);
+        customMoreBtn.layout(336, 0, 400, 64); customMore.layout(16, 20, 40, 44);
+        decorD.attach();
+        check(NativeTopBarCards.findTopBar(decorD) == customBar, "findTopBar locates custom WeChat header via back indicator");
+        XposedBridge.invoke(customAct, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing drD = (NativeTopBarCards.Dressing) customBar.getBackground();
+        check(drD != null && !drD.overlay && !drD.promoted && drD.buttons.size() == 2,
+                "custom top bar without AppCompat overlay gets non-overlay circular button cards");
+        XposedBridge.invoke(customAct, "onDestroy", new Class<?>[0]);
+    }
+
+    private static void nativeBarsFrostedAndChromePromotion() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+
+        Activity activity = new Activity();
+        activity.getResources().getDisplayMetrics().density = 3f;
+        activity.getWindow().setStatusBarColor(0xFFEDEDED);
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        android.widget.FrameLayout rootContent = new android.widget.FrameLayout(activity);
+        rootContent.setId(android.R.id.content);
+        ViewGroup swipeBack = new ViewGroup(activity);
+        ActionBarOverlayLayout overlayLayout = new ActionBarOverlayLayout(activity);
+        android.widget.FrameLayout contentFrame = new android.widget.FrameLayout(activity);
+        View statusMask = new View(activity);
+        Drawable maskBg = new ColorDrawable(0xFFEDEDED);
+        statusMask.setBackground(maskBg);
+        FrostedContentView frosted = new FrostedContentView(activity);
+        android.widget.ListView list = new android.widget.ListView(activity);
+        frosted.addView(list);
+        contentFrame.addView(statusMask);
+        contentFrame.addView(frosted);
+
+        ActionBarContainer bar = new ActionBarContainer(activity);
+        android.graphics.drawable.LayerDrawable barBg = new android.graphics.drawable.LayerDrawable();
+        bar.setBackground(barBg);
+        Toolbar toolbar = new Toolbar(activity);
+        toolbar.setBackground(null);
+        android.widget.LinearLayout chrome = new android.widget.LinearLayout(activity);
+        Drawable chromeBg = new ColorDrawable(0xFFEDEDED);
+        chrome.setBackground(chromeBg);
+        ViewGroup back = new ViewGroup(activity); back.setId(700); back.setClickable(true);
+        ImageView left = new ImageView(activity); left.setImageDrawable(new ColorDrawable(-1));
+        ViewGroup moreBtn = new ViewGroup(activity); moreBtn.setClickable(true);
+        ImageView more = new ImageView(activity); more.setImageDrawable(new ColorDrawable(-1));
+        back.addView(left);
+        moreBtn.addView(more);
+        chrome.addView(back);
+        chrome.addView(moreBtn);
+        toolbar.addView(chrome);
+        bar.addView(toolbar);
+
+        overlayLayout.addView(contentFrame);
+        overlayLayout.addView(bar);
+        swipeBack.addView(overlayLayout);
+        rootContent.addView(swipeBack);
+        decor.addView(rootContent);
+
+        decor.layout(0, 0, 1200, 2670);
+        rootContent.layout(0, 0, 1200, 2670);
+        swipeBack.layout(0, 0, 1200, 2670);
+        overlayLayout.layout(0, 0, 1200, 2670);
+        contentFrame.layout(0, 0, 1200, 2670);
+        statusMask.layout(0, 0, 1200, 134);
+        frosted.layout(0, 0, 1200, 2670);
+        frosted.setPadding(0, 278, 0, 0);
+        list.layout(0, 278, 1200, 2670);
+        bar.layout(0, 0, 1200, 278);
+        toolbar.layout(0, 134, 1200, 278);
+        chrome.layout(0, 0, 1200, 144);
+        back.layout(0, 0, 168, 144);
+        left.layout(36, 36, 108, 108);
+        moreBtn.layout(1032, 0, 1200, 144);
+        more.layout(48, 36, 120, 108);
+        overlayLayout.setOverlayMode(false);
+        decor.attach();
+
+        NativeTopBarCards.init();
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing dressing = (NativeTopBarCards.Dressing) toolbar.getBackground();
+        check(dressing != null && overlayLayout.isInOverlayMode() && dressing.promoted
+                        && frosted.getPaddingTop() == 0 && !dressing.overlay && list.getPaddingTop() == 0,
+                "frame 1 inside SwipeBackLayout lifts FrostedContentView padding and enables overlayMode");
+
+        XposedBridge.invoke(frosted, "setPadding",
+                new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 278, 0, 0);
+        XposedBridge.invoke(overlayLayout, "setOverlayMode", new Class<?>[]{boolean.class}, false);
+        check(frosted.getPaddingTop() == 0 && overlayLayout.isInOverlayMode(),
+                "shared padding and overlay guards block host writebacks on subpage");
+
+        android.view.ViewTreeObserver.OnPreDrawListener listener =
+                toolbar.getViewTreeObserver().listeners.get(0);
+        list.layout(0, 0, 1200, 2670);
+        check(!listener.onPreDraw(), "frame 2 pads primary list and suppresses unpadded draw");
+        check(list.getPaddingTop() == 278 && !list.getClipToPadding() && dressing.overlay
+                        && bar.getBackground() == null && chrome.getBackground() == null
+                        && statusMask.getBackground() == null && activity.getWindow().getStatusBarColor() == 0,
+                "frame 2 clears LayerDrawable container, inner chrome, status mask, status bar, and pads list");
+
+        check(listener.onPreDraw(), "frame 3 settles");
+        dressing.draw(new Canvas());
+        check(dressing.band.draws > 0 && dressing.bandBackdrop.running
+                        && dressing.bandBackdrop.source == contentFrame,
+                "SwipeBack FrostedContentView subpage samples sibling body and draws ProgressiveTopBlur");
+
+        XposedBridge.invoke(activity, "onPause", new Class<?>[0]);
+        XposedBridge.invoke(activity, "onStop", new Class<?>[0]);
+        check(toolbar.getBackground() == dressing && dressing.overlay && list.getPaddingTop() == 278
+                        && frosted.getPaddingTop() == 0 && !dressing.bandBackdrop.running,
+                "forward navigation pause+stop preserves cards, overlay and list padding while pausing sampler");
+
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        dressing.draw(new Canvas());
+        check(toolbar.getBackground() == dressing && dressing.bandBackdrop.running && dressing.band.draws > 1,
+                "returning via post-resume reuses exact dressing and resumes blur");
+
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+        check(frosted.getPaddingTop() == 278 && !overlayLayout.isInOverlayMode() && list.getPaddingTop() == 0
+                        && list.getClipToPadding() && bar.getBackground() == barBg
+                        && chrome.getBackground() == chromeBg && statusMask.getBackground() == maskBg
+                        && activity.getWindow().getStatusBarColor() == 0xFFEDEDED,
+                "destroy restores FrostedContentView padding, overlayMode, bar chrome, status mask, and list padding");
+        XposedBridge.invoke(frosted, "setPadding",
+                new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 300, 0, 0);
+        check(frosted.getPaddingTop() == 300, "subpage padding guard detaches cleanly on destroy");
+    }
+
+    private static void nativeBarsEmbeddedCustomBarPromotion() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+
+        // 1) Vertical LinearLayout inside #content holding customBar + MATCH_PARENT body.
+        Activity vAct = new Activity();
+        ViewGroup vDecor = (ViewGroup) vAct.getWindow().getDecorView();
+        android.widget.FrameLayout vContent = new android.widget.FrameLayout(vAct);
+        vContent.setId(android.R.id.content);
+        android.widget.LinearLayout stack = new android.widget.LinearLayout(vAct);
+        stack.setOrientation(android.widget.LinearLayout.VERTICAL);
+
+        ViewGroup customBar = new ViewGroup(vAct);
+        Drawable customBg = new ColorDrawable(0xFFEDEDED);
+        customBar.setBackground(customBg);
+        ViewGroup backBtn = new ViewGroup(vAct); backBtn.setId(700); backBtn.setClickable(true);
+        ImageView backIcon = new ImageView(vAct); backIcon.setImageDrawable(new ColorDrawable(-1));
+        ViewGroup moreBtn = new ViewGroup(vAct); moreBtn.setClickable(true);
+        ImageView moreIcon = new ImageView(vAct); moreIcon.setImageDrawable(new ColorDrawable(-1));
+        backBtn.addView(backIcon); moreBtn.addView(moreIcon);
+        customBar.addView(backBtn); customBar.addView(moreBtn);
+
+        android.widget.FrameLayout body = new android.widget.FrameLayout(vAct);
+        android.widget.ListView vList = new android.widget.ListView(vAct);
+        body.addView(vList);
+
+        stack.addView(customBar, new android.widget.LinearLayout.LayoutParams(400, 88));
+        stack.addView(body, new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        vContent.addView(stack);
+        vDecor.addView(vContent);
+
+        vDecor.layout(0, 0, 400, 800);
+        vContent.layout(0, 0, 400, 800);
+        stack.layout(0, 0, 400, 800);
+        customBar.layout(0, 0, 400, 88);
+        backBtn.layout(0, 0, 56, 88); backIcon.layout(12, 32, 36, 56);
+        moreBtn.layout(336, 0, 400, 88); moreIcon.layout(16, 32, 40, 56);
+        body.layout(0, 88, 400, 800);
+        vList.layout(0, 0, 400, 712);
+        vDecor.attach();
+
+        NativeTopBarCards.init();
+        XposedBridge.invoke(vAct, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing vDressing = (NativeTopBarCards.Dressing) customBar.getBackground();
+        ViewGroup.MarginLayoutParams bodyLp = (ViewGroup.MarginLayoutParams) body.getLayoutParams();
+        check(vDressing != null && vDressing.promoted && !vDressing.overlay
+                        && bodyLp.topMargin == -88 && customBar.getTranslationZ() > 0f,
+                "embedded vertical stack promotes body margin and raises custom top bar Z");
+
+        android.view.ViewTreeObserver.OnPreDrawListener vListener =
+                customBar.getViewTreeObserver().listeners.get(0);
+        body.layout(0, 0, 400, 800);
+        vList.layout(0, 0, 400, 800);
+        check(!vListener.onPreDraw(), "frame 2 pads vertical stack list and skips unpadded frame");
+        check(vDressing.overlay && vList.getPaddingTop() == 88 && !vList.getClipToPadding(),
+                "frame 2 activates overlay and pads list under custom embedded bar");
+        check(vListener.onPreDraw(), "frame 3 settles");
+        vDressing.draw(new Canvas());
+        check(vDressing.band.draws > 0 && vDressing.bandBackdrop.running
+                        && vDressing.bandBackdrop.source == body,
+                "vertical embedded custom bar draws ProgressiveTopBlur using sibling body");
+
+        XposedBridge.invoke(vAct, "onPause", new Class<?>[0]);
+        check(vDressing.overlay && bodyLp.topMargin == -88 && vList.getPaddingTop() == 88,
+                "pause preserves promoted embedded custom bar state");
+        XposedBridge.invoke(vAct, "onDestroy", new Class<?>[0]);
+        check(customBar.getBackground() == customBg && bodyLp.topMargin == 0
+                        && customBar.getTranslationZ() == 0f && vList.getPaddingTop() == 0,
+                "destroy restores embedded vertical stack margin, Z, list padding and bar bg");
+
+        // 2) Z-stacked FrameLayout inside #content holding FrostedContentView + customBar.
+        Activity zAct = new Activity();
+        ViewGroup zDecor = (ViewGroup) zAct.getWindow().getDecorView();
+        android.widget.FrameLayout zContent = new android.widget.FrameLayout(zAct);
+        zContent.setId(android.R.id.content);
+        android.widget.FrameLayout zHost = new android.widget.FrameLayout(zAct);
+        FrostedContentView zFrosted = new FrostedContentView(zAct);
+        android.widget.ListView zList = new android.widget.ListView(zAct);
+        zFrosted.addView(zList);
+
+        ViewGroup zBar = new ViewGroup(zAct);
+        Drawable zBg = new ColorDrawable(0xFFEDEDED);
+        zBar.setBackground(zBg);
+        ViewGroup zBack = new ViewGroup(zAct); zBack.setId(700); zBack.setClickable(true);
+        ImageView zLeft = new ImageView(zAct); zLeft.setImageDrawable(new ColorDrawable(-1));
+        zBack.addView(zLeft); zBar.addView(zBack);
+
+        zHost.addView(zFrosted);
+        zHost.addView(zBar);
+        zContent.addView(zHost);
+        zDecor.addView(zContent);
+
+        zDecor.layout(0, 0, 400, 800);
+        zContent.layout(0, 0, 400, 800);
+        zHost.layout(0, 0, 400, 800);
+        zFrosted.layout(0, 0, 400, 800);
+        zFrosted.setPadding(0, 88, 0, 0);
+        zList.layout(0, 88, 400, 800);
+        zBar.layout(0, 0, 400, 88);
+        zBack.layout(0, 0, 56, 88); zLeft.layout(12, 32, 36, 56);
+        zDecor.attach();
+
+        XposedBridge.invoke(zAct, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing zDressing = (NativeTopBarCards.Dressing) zBar.getBackground();
+        check(zDressing != null && zDressing.promoted && zFrosted.getPaddingTop() == 0 && !zDressing.overlay,
+                "Z-stacked embedded bar resolves sibling FrostedContentView and lifts padding");
+        XposedBridge.invoke(zFrosted, "setPadding",
+                new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 88, 0, 0);
+        check(zFrosted.getPaddingTop() == 0, "Z-stacked FrostedContentView padding guard blocks host rewrite");
+
+        android.view.ViewTreeObserver.OnPreDrawListener zListener =
+                zBar.getViewTreeObserver().listeners.get(0);
+        zList.layout(0, 0, 400, 800);
+        check(!zListener.onPreDraw(), "frame 2 pads Z-stacked list");
+        check(zDressing.overlay && zList.getPaddingTop() == 88,
+                "Z-stacked custom bar enters overlay mode and pads list");
+        check(zListener.onPreDraw(), "frame 3 settles");
+        zDressing.draw(new Canvas());
+        check(zDressing.band.draws > 0 && zDressing.bandBackdrop.running
+                        && zDressing.bandBackdrop.source == zFrosted,
+                "Z-stacked custom bar draws ProgressiveTopBlur over sibling FrostedContentView");
+        XposedBridge.invoke(zAct, "onDestroy", new Class<?>[0]);
+        check(zFrosted.getPaddingTop() == 88 && zList.getPaddingTop() == 0 && zBar.getBackground() == zBg,
+                "destroy restores Z-stacked FrostedContentView padding, list padding and bar bg");
+    }
+
+    private static void nativeBarsTransientHidePreservesCards() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        Activity activity = new Activity();
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        ViewGroup content = new ViewGroup(activity); content.setId(android.R.id.content);
+        ActionBarContainer container = new ActionBarContainer(activity);
+        Toolbar toolbar = new Toolbar(activity);
+        ViewGroup back = new ViewGroup(activity); back.setId(700); back.setClickable(true);
+        ImageView left = new ImageView(activity); left.setImageDrawable(new ColorDrawable(-1));
+        back.addView(left); toolbar.addView(back); container.addView(toolbar);
+        decor.addView(content); decor.addView(container);
+        decor.layout(0, 0, 400, 800); content.layout(0, 88, 400, 800);
+        container.layout(0, 0, 400, 88); toolbar.layout(0, 24, 400, 88);
+        back.layout(0, 0, 56, 64); left.layout(12, 20, 36, 44);
+        Drawable nativeBg = new ColorDrawable(0xFFEDEDED);
+        toolbar.setBackground(nativeBg); container.setBackground(nativeBg);
+        decor.attach();
+
+        NativeTopBarCards.init();
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        NativeTopBarCards.Dressing dressing = (NativeTopBarCards.Dressing) toolbar.getBackground();
+        android.view.ViewTreeObserver.OnPreDrawListener listener =
+                toolbar.getViewTreeObserver().listeners.get(0);
+        check(dressing != null && dressing.buttons.size() == 1, "cards active before transient hide");
+
+        toolbar.setVisibility(View.INVISIBLE);
+        check(listener.onPreDraw() && toolbar.getBackground() == dressing && dressing.buttons.size() == 1,
+                "transient INVISIBLE pre-draw keeps floating button cards intact");
+
+        toolbar.setVisibility(View.VISIBLE);
+        android.widget.EditText search = new android.widget.EditText(activity);
+        toolbar.addView(search); search.layout(65, 0, 265, 64);
+        check(listener.onPreDraw() && toolbar.getBackground() == nativeBg && left.getTranslationX() == 0f,
+                "visible expanded search still restores native bar cleanly");
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+    }
+
+    private static void nativeBarsEdgeToEdgeStatusBarExtension() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+        SystemBarsCoordinator.forcedTop = 134;
+        try {
+            Activity activity = new Activity();
+            activity.getResources().getDisplayMetrics().density = 3f;
+            activity.getWindow().setStatusBarColor(0xFFEDEDED);
+            ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+
+            com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout wrapper =
+                    new com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout(activity);
+            wrapper.setStatusBarStrategy(
+                    com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout.StatusBarStrategy.ALWAYS_SHOW);
+            wrapper.setStatusBarBackgroundColor(0xFFEDEDED);
+
+            ActionBarOverlayLayout overlayLayout = new ActionBarOverlayLayout(activity);
+            android.widget.FrameLayout contentFrame = new android.widget.FrameLayout(activity);
+            android.widget.ListView list = new android.widget.ListView(activity);
+            contentFrame.addView(list);
+
+            ActionBarContainer bar = new ActionBarContainer(activity);
+            Toolbar toolbar = new Toolbar(activity);
+            Drawable nativeBg = new ColorDrawable(0xFFEDEDED);
+            bar.setBackground(nativeBg);
+            toolbar.setBackground(nativeBg);
+            ViewGroup back = new ViewGroup(activity); back.setId(700); back.setClickable(true);
+            ImageView left = new ImageView(activity); left.setImageDrawable(new ColorDrawable(-1));
+            back.addView(left);
+            toolbar.addView(back);
+            bar.addView(toolbar);
+
+            overlayLayout.addView(contentFrame);
+            overlayLayout.addView(bar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            wrapper.addView(overlayLayout);
+            decor.addView(wrapper);
+
+            decor.layout(0, 0, 1200, 2670);
+            wrapper.layout(0, 0, 1200, 2670);
+            wrapper.setPadding(0, 134, 0, 0);
+            overlayLayout.layout(0, 134, 1200, 2670);
+            contentFrame.layout(0, 0, 1200, 2536);
+            list.layout(0, 0, 1200, 2536);
+            bar.layout(0, 0, 1200, 144);
+            toolbar.layout(0, 0, 1200, 144);
+            back.layout(0, 0, 168, 144);
+            left.layout(36, 36, 108, 108);
+            overlayLayout.setOverlayMode(false);
+            decor.attach();
+
+            NativeTopBarCards.init();
+            XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+            NativeTopBarCards.Dressing dressing = (NativeTopBarCards.Dressing) toolbar.getBackground();
+            ViewGroup.MarginLayoutParams barLp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+            int layoutFlags = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            check(dressing != null
+                            && wrapper.getStatusBarStrategy()
+                            == com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout.StatusBarStrategy.ALWAYS_HIDE
+                            && wrapper.getStatusBarBackgroundColor() == 0
+                            && wrapper.getPaddingTop() == 0
+                            && barLp.topMargin == 134
+                            && (decor.getSystemUiVisibility() & layoutFlags) == layoutFlags
+                            && activity.getWindow().getStatusBarColor() == 0,
+                    "frame 1 hides EdgeToEdgeWrapperLayout bar, lifts outer padding, offsets bar below status bar and enables fullscreen layout");
+
+            XposedBridge.invoke(wrapper, "setPadding",
+                    new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 134, 0, 0);
+            check(wrapper.getPaddingTop() == 0, "EdgeToEdgeWrapperLayout padding guard blocks host writeback");
+
+            overlayLayout.layout(0, 0, 1200, 2670);
+            contentFrame.layout(0, 0, 1200, 2670);
+            list.layout(0, 0, 1200, 2670);
+            bar.layout(0, 134, 1200, 278);
+            toolbar.layout(0, 0, 1200, 144);
+            back.layout(0, 0, 168, 144);
+            left.layout(36, 36, 108, 108);
+
+            android.view.ViewTreeObserver.OnPreDrawListener listener =
+                    toolbar.getViewTreeObserver().listeners.get(0);
+            check(!listener.onPreDraw(), "frame 2 pads primary list under status+action bar");
+            check(list.getPaddingTop() == 278 && dressing.overlay && bar.getBackground() == null
+                            && dressing.top == -134 && dressing.bottom > 144,
+                    "frame 2 shifts blur band origin into system status bar and pads list by 278");
+
+            check(listener.onPreDraw(), "frame 3 settles");
+            dressing.draw(new Canvas());
+            check(dressing.band.draws > 0 && dressing.band.top == -134 && dressing.band.bottom > 144,
+                    "ProgressiveTopBlur renders across system status bar area below top=0");
+
+            XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+            check(wrapper.getStatusBarStrategy()
+                            == com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout.StatusBarStrategy.ALWAYS_SHOW
+                            && wrapper.getStatusBarBackgroundColor() == 0xFFEDEDED
+                            && wrapper.getPaddingTop() == 134
+                            && barLp.topMargin == 0
+                            && list.getPaddingTop() == 0
+                            && activity.getWindow().getStatusBarColor() == 0xFFEDEDED
+                            && (decor.getSystemUiVisibility() & View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) == 0,
+                    "destroy completely restores EdgeToEdgeWrapperLayout strategy, color, padding, bar margin, list padding and window flags");
+        } finally {
+            SystemBarsCoordinator.forcedTop = 0;
+        }
     }
 
     private static void homeTopBarCards() {
@@ -284,6 +912,64 @@ public final class MomentsTopBarChecks {
         cards.stop();
         check(plusIcon.getTranslationX() == 0f && plusAction.getClipChildren(),
                 "stop restores remaining icon shift and clipping");
+    }
+
+    private static void homeTopBarAlignsWithGroupCard() {
+        Activity activity = new Activity();
+        activity.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        Toolbar toolbar = new Toolbar(activity);
+        ViewGroup profile = new ViewGroup(activity);
+        profile.setTag("w\u0435\u0445_top_profile");
+        ViewGroup menuView = new ViewGroup(activity);
+        ViewGroup searchAction = new ViewGroup(activity); searchAction.setClickable(true);
+        WeImageView searchIcon = new WeImageView(activity); searchIcon.setImageDrawable(new ColorDrawable(-1));
+        ViewGroup plusAction = new ViewGroup(activity); plusAction.setClickable(true);
+        WeImageView plusIcon = new WeImageView(activity); plusIcon.setImageDrawable(new ColorDrawable(-1));
+        decor.addView(toolbar);
+        toolbar.addView(profile);
+        toolbar.addView(menuView);
+        menuView.addView(searchAction); searchAction.addView(searchIcon);
+        menuView.addView(plusAction); plusAction.addView(plusIcon);
+        decor.layout(0, 0, 1200, 2670);
+        toolbar.layout(0, 134, 1200, 278);
+        profile.layout(0, 12, 300, 132);
+        menuView.layout(912, 0, 1200, 144);
+        searchAction.layout(0, 0, 144, 144); searchIcon.layout(48, 36, 120, 108);
+        plusAction.layout(144, 0, 288, 144); plusIcon.layout(24, 36, 96, 108);
+        decor.attach();
+
+        HomeTopBarCards.Cards cards = new HomeTopBarCards.Cards(toolbar);
+        check(cards.layout(toolbar), "aligned home cards compute layout");
+        check(Math.abs(cards.left.left - 36f) < 0.5f && Math.abs(cards.right.right - 1164f) < 0.5f
+                && Math.abs(cards.rightButtons.get(1).right - 1164f) < 0.5f,
+                "both home top cards and right button align to group card 12dp outer margins");
+        check(Math.abs(menuView.getTranslationX() + 30f) < 0.5f
+                && Math.abs(profile.getTranslationX() - 12f) < 0.5f,
+                "action menu and profile wrapper shift to match 12dp outer margins");
+        int[] origin = new int[2], sAt = new int[2], pAt = new int[2];
+        toolbar.getLocationInWindow(origin);
+        searchIcon.getLocationInWindow(sAt); plusIcon.getLocationInWindow(pAt);
+        float searchCenter = sAt[0] - origin[0] + searchIcon.getWidth() / 2f;
+        float plusCenter = pAt[0] - origin[0] + plusIcon.getWidth() / 2f;
+        check(Math.abs(searchCenter - cards.rightButtons.get(0).centerX()) < 0.5f
+                && Math.abs(plusCenter - cards.rightButtons.get(1).centerX()) < 0.5f,
+                "aligned inner icons stay centered within right circles");
+        check(!cards.layout(toolbar) && Math.abs(menuView.getTranslationX() + 30f) < 0.5f
+                && Math.abs(profile.getTranslationX() - 12f) < 0.5f,
+                "repeated aligned layout passes remain stable with zero drift");
+
+        // Oversized left card caps its rightward shift without colliding with right circles.
+        profile.layout(0, 12, 960, 132);
+        check(cards.layout(toolbar) && cards.left.right <= cards.right.left - 24f + 0.5f,
+                "oversized left card caps shift before colliding with right buttons");
+
+        cards.stop();
+        check(menuView.getTranslationX() == 0f && profile.getTranslationX() == 0f
+                && searchIcon.getTranslationX() == 0f && plusIcon.getTranslationX() == 0f
+                && searchAction.getClipChildren() && plusAction.getClipChildren()
+                && menuView.getClipChildren(),
+                "stop restores all aligned shifts and clipping");
     }
 
     private static void homeContactsDiscoverResumeNoJump() throws Throwable {
@@ -422,6 +1108,59 @@ public final class MomentsTopBarChecks {
         check(contactsFrosted.getPaddingTop() == 300, "padding guard detaches cleanly after release");
 
         wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        ChatWindowInsetsCoordinator.topOwned = true;
+        try {
+            activity.getWindow().setStatusBarColor(0xFF112233);
+            HomeTopBarCards.refresh(); Handler.drain();
+            XposedBridge.invoke(activity, "onResume", new Class<?>[0]); Handler.drain();
+            drawTreeListeners((ViewGroup) activity.getWindow().getDecorView());
+            check(!overlay.isInOverlayMode() && activity.getWindow().getStatusBarColor() == 0xFF112233,
+                    "HomeTopBarCards yields overlay and status strip while chat owns top bar");
+        } finally {
+            ChatWindowInsetsCoordinator.topOwned = false;
+        }
         XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+    }
+
+    private static void drawTreeListeners(ViewGroup group) {
+        for (android.view.ViewTreeObserver.OnPreDrawListener l :
+                new java.util.ArrayList<>(group.getViewTreeObserver().listeners)) {
+            check(l.onPreDraw(), "HomeTopBarCards onPreDraw returns true when yielding to owned chat");
+        }
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof ViewGroup) drawTreeListeners((ViewGroup) child);
+            else {
+                for (android.view.ViewTreeObserver.OnPreDrawListener l :
+                        new java.util.ArrayList<>(child.getViewTreeObserver().listeners)) {
+                    check(l.onPreDraw(), "HomeTopBarCards leaf onPreDraw returns true when yielding to owned chat");
+                }
+            }
+        }
+    }
+
+    private static void notificationChatGuards() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        com.tencent.mm.plugin.forcenotify.ui.ForceNotifyAcceptUI fn =
+                new com.tencent.mm.plugin.forcenotify.ui.ForceNotifyAcceptUI();
+        ViewGroup decor = (ViewGroup) fn.getWindow().getDecorView();
+        ActionBarOverlayLayout ov = new ActionBarOverlayLayout(fn);
+        ActionBarContainer bar = new ActionBarContainer(fn);
+        Toolbar tb = new Toolbar(fn);
+        Drawable nativeBg = new ColorDrawable(0xFFEDEDED);
+        tb.setBackground(nativeBg);
+        bar.addView(tb);
+        ov.addView(bar);
+        decor.addView(ov);
+        decor.attach();
+        NativeTopBarCards.init();
+        XposedBridge.invoke(fn, "onPostResume", new Class<?>[0]);
+        Handler.drain();
+        java.lang.reflect.Method eligible = NativeTopBarCards.class.getDeclaredMethod("eligible", Activity.class);
+        eligible.setAccessible(true);
+        check(!(Boolean) eligible.invoke(null, fn), "NativeTopBarCards.eligible rejects .forcenotify. activities");
+        check(tb.getBackground() == nativeBg && tb.getViewTreeObserver().listeners.isEmpty(),
+                "NativeTopBarCards leaves .forcenotify. toolbar completely untouched");
+        decor.detach();
     }
 }

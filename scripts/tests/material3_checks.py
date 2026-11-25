@@ -49,6 +49,39 @@ class SharedMaterial3Checks(unittest.TestCase):
         self.assertIn("shared-ui\\src\\main\\java", (ROOT / "scripts/build.ps1").read_text(encoding="utf-8"))
         self.assertIn("new Palette(MindLinkColors.LIGHT)", (ROOT / "java_src/wex/ui/core/feature/SettingsTheme.java").read_text(encoding="utf-8"))
 
+    def test_desktop_reports_xposed_activation(self):
+        desktop = (UI / "compose/DesktopUi.kt").read_text(encoding="utf-8")
+        for token in ("dev.mindlink.XposedService", "META-INF/xposed/module.prop", "\"GetStatus\"", "已激活", "未激活",
+                      "libxposed API", "org.lsposed.manager", "ContentObserver", "XposedStatusCard("):
+            self.assertIn(token, desktop)
+        # Status is read from this app's own provider; the desktop never touches host settings or libxposed classes.
+        self.assertNotIn("io.github.libxposed", desktop)
+        manifest = (ROOT / "AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn('android:authorities="dev.mindlink.XposedService"', manifest)
+        self.assertIn('android:name="dev.mindlink.xposed.XposedProvider"', manifest)
+        self.assertEqual(manifest.count("XposedProvider"), 1)
+        helper = (ROOT / "xposed_compat/dev/mindlink/xposed/XposedServiceHelper.java").read_text(encoding="utf-8")
+        provider = (ROOT / "xposed_compat/dev/mindlink/xposed/XposedProvider.java").read_text(encoding="utf-8")
+        self.assertIn('"io.github.libxposed.service.IXposedService"', helper)
+        self.assertIn("Binder.getCallingUid() != Process.myUid()", provider)
+
+    def test_desktop_uses_fontawesome_and_motion(self):
+        desktop = (UI / "compose/DesktopUi.kt").read_text(encoding="utf-8")
+        self.assertIn("FontAwesomeIcons", desktop)
+        self.assertNotIn("LucideIcons", desktop)
+        self.assertIn("AnimatedContent", desktop)
+        self.assertIn("AnimatedVisibility", desktop)
+        fa = (UI / "ui/FontAwesomeIcons.kt").read_text(encoding="utf-8")
+        self.assertIn("object FontAwesomeIcons", fa)
+        self.assertNotIn("Color(0x", fa)
+        for name in (
+            "ArrowLeft", "ArrowUp", "ChevronRight",
+            "ArrowUpRightFromSquare", "RotateRight", "Sliders",
+            "CircleCheck", "TriangleExclamation",
+            "BookOpen", "CodeBranch", "ScaleBalanced", "Xmark",
+        ):
+            self.assertIn(f"val {name}: ImageVector", fa)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

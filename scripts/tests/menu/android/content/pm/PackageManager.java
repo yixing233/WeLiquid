@@ -2,7 +2,16 @@ package android.content.pm;
 
 public class PackageManager {
     public final java.util.Map<String, PackageInfo> packages = new java.util.HashMap<>();
-    public PackageManager() { packages.put("dev.mindlink", new PackageInfo("1.0.0", 1)); }
+    public final java.util.Map<String, ApplicationInfo> apps = new java.util.HashMap<>();
+    public PackageManager() {
+        packages.put("dev.mindlink", new PackageInfo("1.0.0", 1));
+        apps.put("dev.mindlink", new ApplicationInfo());
+    }
+    public ApplicationInfo getApplicationInfo(String name, int flags) throws NameNotFoundException {
+        ApplicationInfo info = apps.get(name);
+        if (info == null) throw new NameNotFoundException();
+        return info;
+    }
     public PackageInfo getPackageInfo(String name, int flags) throws NameNotFoundException {
         PackageInfo info = packages.get(name);
         if (info == null) throw new NameNotFoundException();

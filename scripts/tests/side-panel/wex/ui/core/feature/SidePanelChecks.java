@@ -39,6 +39,7 @@ public final class SidePanelChecks {
     private static int checks;
     private static final AtomicInteger connections = new AtomicInteger();
     private static final AtomicInteger searchFixtures = new AtomicInteger();
+    private static final AtomicInteger reverseFixtures = new AtomicInteger();
     private static void check(boolean condition, String message) {
         checks++; if (!condition) throw new AssertionError(message);
     }
@@ -81,6 +82,21 @@ public final class SidePanelChecks {
     private static void installNoNetwork(boolean allowSearchFixture) {
         URL.setURLStreamHandlerFactory(protocol -> "https".equals(protocol) ? new URLStreamHandler() {
             @Override protected URLConnection openConnection(URL url) {
+                if (allowSearchFixture && url.getHost().equals("nominatim.openstreetmap.org")
+                        && url.getPath().equals("/reverse") && url.getQuery().contains("lat=34.21600")) {
+                    reverseFixtures.incrementAndGet();
+                    return new java.net.HttpURLConnection(url) {
+                        @Override public int getResponseCode() { return 200; }
+                        @Override public void connect() { }
+                        @Override public void disconnect() { }
+                        @Override public boolean usingProxy() { return false; }
+                        @Override public java.io.InputStream getInputStream() {
+                            String payload = "{\"category\":\"boundary\",\"display_name\":\"雁塔区, 西安市, 陕西省, 中国\","
+                                    + "\"address\":{\"state\":\"陕西省\",\"city\":\"西安市\",\"city_district\":\"雁塔区\",\"country_code\":\"cn\"}}";
+                            return new java.io.ByteArrayInputStream(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    };
+                }
                 if (allowSearchFixture && url.getHost().equals("nominatim.openstreetmap.org")
                         && url.getPath().equals("/search") && url.getQuery().contains("q=%E9%9B%81%E5%A1%94%E5%8C%BA")) {
                     searchFixtures.incrementAndGet();
@@ -133,8 +149,16 @@ public final class SidePanelChecks {
         String endpoint = HomeSidePanelData.weatherEndpoint(place);
         check(endpoint.contains("latitude=34.2160&longitude=108.9500") && !endpoint.contains("locationKey"),
                 "coordinate weather has no city code override");
-        check(HomeSidePanelData.weatherEndpoint(HomeSidePanelData.city("101010100")).contains("locationKey=weathercn%3A101010100"),
-                "legacy city code still drives code requests");
+        boolean codeRejected = false;
+        try { HomeSidePanelData.city("101010100"); } catch (IllegalArgumentException expected) { codeRejected = true; }
+        JSONObject stripped = HomeSidePanelData.city("{\"cityNum\":\"101010100\",\"latitude\":34.216,\"longitude\":108.95}");
+        check(codeRejected && stripped.getString("cityNum").isEmpty()
+                && HomeSidePanelData.weatherEndpoint(stripped).contains("latitude=34.2160&longitude=108.9500")
+                && !HomeSidePanelData.weatherEndpoint(stripped).contains("locationKey"),
+                "a location code is never a place: bare codes rejected, embedded codes stripped");
+        check(WeatherLocation.usesCurrent("101010100") && WeatherLocation.usesCurrent(WeatherLocation.CURRENT)
+                && !WeatherLocation.usesCurrent("{}") && !WeatherLocation.usesCurrent("1234"),
+                "legacy codes follow the current location");
         JSONObject manual = WeatherLocation.place(new JSONObject().put("address", new JSONObject()
                 .put("state", "陕西省").put("city", "西安市").put("city_district", "雁塔区")), 34.216, 108.95);
         check(WeatherLocation.label(manual).equals("陕西省 · 西安市 · 雁塔区"), "manual results include complete district label");
@@ -199,6 +223,30 @@ public final class SidePanelChecks {
         controller.choose(a.id, activeToken, 0);
         controller.choose(a.id, activeToken, 0);
         check(applied.equals(List.of(b.id, a.id)), "choice applies to the requested card exactly once");
+
+        HomeSidePanelLayout.Card legacy = make(HomeSidePanelLayout.CardType.WEATHER, "legacy-code");
+        legacy.weatherCity = "101010100";
+        Bundle legacyCard = card(HomeSidePanelSnapshot.build(true, false, List.of(legacy), Map.of(), Map.of(), false), 0);
+        check(legacyCard.getBoolean("currentLocation") && legacyCard.getBundle("city").getString("cityNum").isEmpty()
+                && legacyCard.getBundle("city").getString("district").equals("雁塔区"),
+                "legacy-code card follows the saved place and never exposes its code");
+        store.strings.remove("weather_current_place_v1");
+        controller.ensureCurrent(List.of(legacy), true);
+        Handler.drain();
+        check(!Geocoder.pending.isEmpty(), "legacy-code card requests a location fix when none is saved");
+        Geocoder.pending.clear();
+        controller.cancel();
+        store.strings.put("weather_current_place_v1", place.toString());
+        controller.locate(a.id);
+        Handler.drain();
+        Geocoder.pending.remove().onError("unavailable");
+        Handler.drain();
+        await(() -> applied.size() == 3);
+        JSONObject located = HomeSidePanelData.city(WeatherLocation.saved());
+        check(reverseFixtures.get() == 1 && located.getString("province").equals("陕西省")
+                && located.getString("district").equals("雁塔区") && located.getString("cityNum").isEmpty()
+                && "current".equals(located.optString("source", "")),
+                "platform geocoder failure falls back to an explicit reverse lookup that keeps the fix");
     }
 
     private static void schema() throws Exception {
@@ -262,8 +310,8 @@ public final class SidePanelChecks {
         boolean blocked = false;
         try { HomeSidePanelData.fetchLocationWeather("31.2304", "121.4737"); } catch (SecurityException expected) { blocked = true; }
         check(blocked && connections.get() == 0, "calendar opt-in checked before opening a connection");
-        JSONObject city=HomeSidePanelData.city("101010100");
-        check(city.getString("city").isEmpty()&&city.getString("province").isEmpty()&&city.getString("countryCode").isEmpty(),"code alone never invents geographic names");
+        JSONObject city=HomeSidePanelData.city(new JSONObject().put("latitude",34.216).put("longitude",108.95).put("source","manual").toString());
+        check(city.getString("cityNum").isEmpty()&&city.getString("city").isEmpty()&&city.getString("province").isEmpty()&&city.getString("countryCode").isEmpty(),"coordinates alone never invent geographic names or a code");
         JSONObject weather=HomeSidePanelData.parseWeather(weatherPayload().toString(),city,System.currentTimeMillis());
         check(weather.getString("high").equals("31")&&weather.getString("low").equals("19"),"verified WeKit from-high/to-low mapping");
         for(String key:new String[]{"weatherCode","temperature","feelsLike","humidity","windSpeed","publishedAt"})check(!weather.getString(key).isEmpty(),"full weather field "+key);
@@ -272,11 +320,15 @@ public final class SidePanelChecks {
         check(rejected,"partial payload rejected, not Ready");
         JSONObject quote=HomeSidePanelData.parseHitokoto(hitokotoPayload().toString(),System.currentTimeMillis());
         for(String key:new String[]{"uuid","text","type","source","author","creator","createdAt"})check(!quote.getString(key).isEmpty(),"full quote field "+key);
-        HomeSidePanelLayout.Card w=make(HomeSidePanelLayout.CardType.WEATHER,"weatherdata");w.weatherCity="101010100";
+        HomeSidePanelLayout.Card w=make(HomeSidePanelLayout.CardType.WEATHER,"weatherdata");w.weatherCity=city.toString();
         HomeSidePanelLayout.Card q=make(HomeSidePanelLayout.CardType.HITOKOTO,"quotedata");q.hitokotoCategories="a";
         seed("weather",w,w.weatherCity,null,"旧展示天气");
         Bundle legacy=HomeSidePanelData.weatherState(w,true);
         check(legacy.getString("kind").equals("error")&&!legacy.containsKey("snapshot")&&!legacy.containsKey("cached")&&legacy.getString("legacyDisplay").equals("旧展示天气"),"display-only cache is explicit error, not manufactured snapshot");
+        HomeSidePanelLayout.Card oldCode=make(HomeSidePanelLayout.CardType.WEATHER,"oldcode");oldCode.weatherCity="101010100";
+        seed("weather",oldCode,"101010100",weather,"旧展示天气");
+        Bundle oldState=HomeSidePanelData.weatherState(oldCode,false);
+        check(oldState.getString("kind").equals("error")&&!oldState.containsKey("snapshot")&&!oldState.containsKey("cached"),"a legacy code cache is not restored as a place");
         seed("weather",w,w.weatherCity,weather,"旧展示天气");
         JSONObject poisoned = HomeSidePanelData.parseWeather(weatherPayload().toString(), city, System.currentTimeMillis());
         poisoned.put("temperature", "NaN");

@@ -137,6 +137,7 @@ public final class ChatFooterHookChecks {
         freeformWindowGeometry();
         if (optionalPresent) { ownedPanelSequence(); lazyFirstNativeOpen(); keyboardCloseSequence(); nativeImeRequests(); }
         if (optionalPresent) maskOscillation();
+        if (optionalPresent) notificationFooterGuards();
         check(Handler.pending() == 0, "no leaked retry tasks at suite end");
         check(XposedBridge.logs.stream().noneMatch(s -> s.contains("secret-chat-body")), "diagnostics never log view text");
         System.out.println("GREEN " + variant + ": " + assertions + " assertions (real init/hooks, observe, discovery, style, margins, restore, panel fallback)");
@@ -1257,6 +1258,63 @@ public final class ChatFooterHookChecks {
             scroll.layout(0,0,width,hostHeight);
             footer.getViewTreeObserver().draw();
         }
+    }
+
+    private static void notificationFooterGuards() throws Throwable {
+        // Sub-case A: overlay preDraw skip cap (< 2) with laid-out EditText so ChatFooterOverlay attaches.
+        enable(true);
+        FooterTree ovTree = new FooterTree();
+        android.widget.EditText editor = new android.widget.EditText(ovTree.activity);
+        ovTree.input.addView(editor, 0, new ViewGroup.LayoutParams(200, 40));
+        editor.layout(0, 0, 200, 40);
+        ovTree.settle();
+        editor.layout(0, 0, 200, 40);
+        XposedBridge.constructed(ovTree.footer);
+        XposedBridge.invoke(ovTree.footer, "switchHost", new Class<?>[]{int.class, boolean.class, int.class}, 2, true, -1);
+        for (int i = 0; i < 4; i++) {
+            editor.layout(0, 0, 200, 40);
+            ovTree.frame();
+        }
+        Object ovState = ovTree.footer.attachListeners.get(0);
+        check(stateField(ovState, "overlay") != null, "FooterTree with laid-out EditText mounts ChatFooterOverlay");
+        android.view.ViewTreeObserver.OnPreDrawListener l =
+                (android.view.ViewTreeObserver.OnPreDrawListener) ovState;
+        ovTree.params.topMargin = 0;
+        boolean first = l.onPreDraw();
+        ovTree.params.topMargin = 0;
+        boolean second = l.onPreDraw();
+        ovTree.params.topMargin = 0;
+        boolean third = l.onPreDraw();
+        check(!first && !second && third,
+                "preDraw skips with persistent overlay.changed are capped at 2 instead of starving frames: "
+                        + first + "," + second + "," + third);
+        stop(ovTree.activity);
+
+        // Sub-case B: without EditText, canMove adopts panelState into tree.card and defers restore on detach.
+        enable(true);
+        FooterTree tree = new FooterTree();
+        tree.settle();
+        XposedBridge.constructed(tree.footer);
+        XposedBridge.invoke(tree.footer, "switchHost", new Class<?>[]{int.class, boolean.class, int.class}, 2, true, -1);
+        for (int i = 0; i < 2; i++) tree.frame();
+        check(tree.panel.getParent() == tree.card, "panel moved into footer card after switchHost");
+
+        int cardCount = tree.card.getChildCount();
+        for (int i = 0; i < cardCount; i++) {
+            View child = tree.card.getChildAt(i);
+            check(child != null, "AOSP detach loop never sees null slot in footer card at " + i);
+            if (i == 0) {
+                for (View.OnAttachStateChangeListener al : new java.util.ArrayList<>(tree.footer.attachListeners)) {
+                    al.onViewDetachedFromWindow(tree.footer);
+                }
+            }
+        }
+        check(tree.panel.getParent() == tree.card && tree.card.getChildCount() == cardCount,
+                "detach defers panelState.restore so card child array stays intact mid-loop");
+        Handler.drain();
+        check(tree.panel.getParent() == tree.input,
+                "Handler.drain restores panel back to original input parent");
+        stop(tree.activity);
     }
 
     private static class DerivedFooter extends ChatFooter { DerivedFooter(Context context) { super(context); } }

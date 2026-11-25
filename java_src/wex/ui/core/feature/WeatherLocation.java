@@ -67,6 +67,16 @@ final class WeatherLocation {
 
     private WeatherLocation() { }
 
+    /** A bare 9-digit weather code from an older layout; it never names a place. */
+    static boolean isLegacyCode(String configured) {
+        return configured != null && configured.trim().matches("[0-9]{9}");
+    }
+
+    /** Cards that follow the located position, including legacy-code cards migrated to it. */
+    static boolean usesCurrent(String configured) {
+        return CURRENT.equals(configured) || isLegacyCode(configured);
+    }
+
     static String saved() {
         try {
             String raw = WexStore.INSTANCE.getString(CACHE, "");
@@ -169,11 +179,45 @@ final class WeatherLocation {
         if (job.cancelled || job.timeout == null) return;
         job.stopFix();
         job.timeout = null;
+        JSONObject made;
+        try { made = devicePlace(fix, address); }
+        catch (Exception error) { finish(job, callback, null, "暂未取得可用位置"); return; }
+        final JSONObject place = made;
+        if (!place.optString("district", "").isEmpty() || !LocationPrivacy.isEnabled()) {
+            completeFix(job, callback, fix, place);
+            return;
+        }
+        // The platform geocoder gave no district: one explicit reverse lookup may name it. Whatever
+        // happens there, the fix and its coordinates are kept, so a good fix is never reported as failed.
         try {
-            JSONObject place = devicePlace(fix, address);
+            IO.execute(() -> {
+                if (job.cancelled) return;
+                JSONObject best = place;
+                try {
+                    requireConsent();
+                    JSONObject named = reversePlace(job, fix);
+                    if (named != null) best = named;
+                } catch (Exception ignored) { /* keep the platform result */ }
+                completeFix(job, callback, fix, best);
+            });
+        } catch (java.util.concurrent.RejectedExecutionException busy) {
+            completeFix(job, callback, fix, place);
+        }
+    }
+
+    private static void completeFix(Job job, Result callback, Location fix, JSONObject place) {
+        try {
             keepNearbyCoordinates(fix, place);
             finish(job, callback, java.util.Collections.singletonList(place), "");
-        } catch (Exception error) { finish(job, callback, null, "暂未取得可用位置"); }
+        } catch (RuntimeException error) { finish(job, callback, null, "暂未取得可用位置"); }
+    }
+
+    private static JSONObject reversePlace(Job job, Location fix) throws Exception {
+        String url = String.format(Locale.ROOT, "https://nominatim.openstreetmap.org/reverse?format=jsonv2"
+                + "&addressdetails=1&accept-language=zh-CN&lat=%.5f&lon=%.5f", fix.getLatitude(), fix.getLongitude());
+        JSONObject named = place(new JSONObject(get(job, url)), fix.getLatitude(), fix.getLongitude());
+        return HomeSidePanelData.city(new JSONObject(named.toString()).put("source", "current")
+                .put("accuracy", fix.getAccuracy()).put("locatedAt", System.currentTimeMillis()).toString());
     }
 
     private static void keepNearbyCoordinates(Location fix, JSONObject place) {

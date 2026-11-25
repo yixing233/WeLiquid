@@ -99,7 +99,8 @@ public final class ChatEntrySupport {
     public static View headerFallback(View layout, Activity activity, View original) {
         if (original != null) return original;
         try {
-            if (activity == null || layout == null || !layout.isShown()
+            if (activity == null || layout == null || "com.tencent.mm.ui.LauncherUI".equals(activity.getClass().getName())
+                    || activity.getWindow() == null || !layout.isShown()
                     || chatAncestor(layout) != layout || activity(layout) != activity) return null;
             View decor = activity.getWindow().getDecorView();
             if (layout.getRootView() != decor) return null;

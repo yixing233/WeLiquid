@@ -85,7 +85,7 @@ final class HomeSidePanelSnapshot {
                     value.putBoolean("showLunarCalendar", card.showLunarCalendar);
                     break;
                 case WEATHER:
-                    value.putBoolean("currentLocation", WeatherLocation.CURRENT.equals(card.weatherCity));
+                    value.putBoolean("currentLocation", WeatherLocation.usesCurrent(card.weatherCity));
                     try { value.putBundle("city", HomeSidePanelData.toBundle(HomeSidePanelData.city(HomeSidePanelData.resolvedCity(card.weatherCity)))); }
                     catch (Exception ignored) { }
                     value.putBundle("state", HomeSidePanelData.weatherState(card, requestIfExpired));

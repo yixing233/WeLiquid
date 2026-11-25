@@ -15,7 +15,7 @@ def checks(jdk, output):
     output.mkdir(parents=True, exist_ok=True)
     classes = output / "classes"
     classes.mkdir(exist_ok=True)
-    names = ["PlusMenuExtra", "SettingsTheme", "AboutPageBuilder", "ComposePayloadBridge", "ComposePayloadLoader"]
+    names = ["PlusMenuExtra", "SettingsTheme", "AboutPageBuilder", "ComposePayloadBridge", "ComposePayloadLoader", "WechatRestartBridge"]
     sources = [ROOT / "java_src/wex/ui/core/feature" / (name + ".java") for name in names]
     sources += sorted((ROOT / "shared-ui/src/main/java").rglob("*.java"))
     sources += sorted((ROOT / "scripts/tests/menu").rglob("*.java"))

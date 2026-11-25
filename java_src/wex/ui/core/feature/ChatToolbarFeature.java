@@ -499,8 +499,13 @@ public final class ChatToolbarFeature {
     }
 
     private static boolean chatActivity(Activity activity) {
-        return activity != null && !activity.isFinishing() && !activity.isDestroyed()
-                && (LAUNCHER_ACTIVITY.equals(activity.getClass().getName()) || CHAT_ACTIVITY.equals(activity.getClass().getName()));
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
+        if (LAUNCHER_ACTIVITY.equals(activity.getClass().getName())) return true;
+        for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+            String name = type.getName();
+            if (CHAT_ACTIVITY.equals(name) || name.endsWith(".ChattingMainUI")) return true;
+        }
+        return false;
     }
 
     private static void cancelDiscovery() { if (discovery != null) discovery.cancel(); }

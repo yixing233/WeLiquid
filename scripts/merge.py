@@ -191,6 +191,9 @@ def merge(args):
             payloads[PAYLOADS[0]] = add_payload(entries, desktop, PAYLOADS[0])
             copy_assets_and_native(entries, desktop)
     if dual or sidepanel_only:
+        for name in list(entries):
+            if name == "resources.arsc" or name.startswith("res/"):
+                del entries[name]
         with CHECK.checked_zip(args.sidepanel_ui_apk) as sidepanel:
             # Never concatenate two tables or take one on trust: full validation ran
             # above, including original 371, both dependency graphs, R fields, file

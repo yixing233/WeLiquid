@@ -67,16 +67,22 @@ final class ChatFooterOverlay {
         return null;
     }
 
-    static View input(View root) { return input(root, new int[]{0}, 0); }
+    static View input(View root) {
+        if (root == null || !root.isShown()) return null;
+        View shown = input(root, new int[]{0}, 0, true);
+        return shown != null ? shown : input(root, new int[]{0}, 0, false);
+    }
 
-    private static View input(View view, int[] budget, int depth) {
-        if (view == null || depth > 14 || ++budget[0] > 256 || !view.isShown()) return null;
-        if (view instanceof EditText && view.getWidth() > 0) return view;
+    private static View input(View view, int[] budget, int depth, boolean requireShown) {
+        int limit = requireShown ? 256 : 512;
+        if (view == null || depth > 14 || ++budget[0] > limit) return null;
+        if (requireShown && !view.isShown()) return null;
+        if (view instanceof EditText && (!requireShown || view.getWidth() > 0)) return view;
         if (PANEL.equals(view.getClass().getName()) || APP.equals(view.getClass().getName())) return null;
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                View found = input(group.getChildAt(i), budget, depth + 1);
+                View found = input(group.getChildAt(i), budget, depth + 1, requireShown);
                 if (found != null) return found;
             }
         }
@@ -84,17 +90,50 @@ final class ChatFooterOverlay {
     }
 
     int inputHeight(View panel) {
-        if (!(footer instanceof ViewGroup)) return 0;
-        int panelTop = panel == null ? 0 : bounds(panel).top;
+        View anchor = input(footer);
+        int footerHeight = footer.getHeight();
+        if (!(footer instanceof ViewGroup) || anchor == null || footerHeight <= 0) return 0;
+        boolean panelShown = panel != null && panel.isShown() && panel.getHeight() > 0;
+        boolean panelCollapsed = panel == null || (!panel.isShown() && panel.getHeight() <= 0);
+        int panelTop = panelShown ? bounds(panel).top : 0;
         int card = 0, pad = Math.round(10f * density());
-        for (View row = input(footer); row != null && row != footer;
+        View shownHost = null;
+        for (View row = anchor; row != null && row != footer;
              row = row.getParent() instanceof View ? (View) row.getParent() : null) {
-            Rect bounds = bounds(row);
-            if (bounds.bottom > 0 && bounds.bottom < footer.getHeight()
-                    && (panelTop <= 0 || bounds.bottom <= panelTop))
-                card = Math.max(card, bounds.bottom + pad);
+            if (!row.isShown()) continue;
+            if (shownHost == null) shownHost = row;
+            if (contains(row, panel)) continue;
+            card = Math.max(card, bandBottom(row, footerHeight, panelTop, panelCollapsed, pad));
+        }
+        if (card == 0) {
+            View host = shownHost != null ? shownHost : footer;
+            if (host instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) host;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (!child.isShown() || contains(child, panel)
+                            || PANEL.equals(child.getClass().getName())
+                            || APP.equals(child.getClass().getName())) continue;
+                    card = Math.max(card, bandBottom(child, footerHeight, panelTop, panelCollapsed, pad));
+                }
+            }
         }
         return card;
+    }
+
+    private static boolean contains(View ancestor, View descendant) {
+        for (View current = descendant; current != null;
+             current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+            if (current == ancestor) return true;
+        }
+        return false;
+    }
+
+    private int bandBottom(View view, int footerHeight, int panelTop, boolean panelCollapsed, int pad) {
+        Rect rect = bounds(view);
+        if (rect.bottom <= 0 || (panelTop > 0 && rect.bottom > panelTop)) return 0;
+        if (rect.bottom < footerHeight) return Math.min(footerHeight, rect.bottom + pad);
+        return panelCollapsed && rect.bottom == footerHeight ? footerHeight : 0;
     }
 
     private Rect bounds(View child) {

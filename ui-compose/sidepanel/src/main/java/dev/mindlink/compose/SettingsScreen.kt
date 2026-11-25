@@ -165,7 +165,7 @@ internal fun SettingsScreen(state: SettingsState) {
             AlertDialog(
                 onDismissRequest = { restarting = false },
                 title = { Text("重启微信") },
-                text = { Text("微信会立即退出，请手动重新打开。\n\n设置中的部分功能需要微信重启后才能加载。") },
+                text = { Text("微信会结束并自动重新启动，正在编辑的内容可能丢失。\n\n设置中的部分功能需要微信重启后才能加载。") },
                 confirmButton = {
                     TextButton(onClick = {
                         restarting = false

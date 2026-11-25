@@ -35,7 +35,7 @@ final class WeatherPlaceController {
     void ensureCurrent(List<HomeSidePanelLayout.Card> cards, boolean retry) {
         boolean current = false;
         for (HomeSidePanelLayout.Card card : cards)
-            if (card.type == HomeSidePanelLayout.CardType.WEATHER && WeatherLocation.CURRENT.equals(card.weatherCity)) current = true;
+            if (card.type == HomeSidePanelLayout.CardType.WEATHER && WeatherLocation.usesCurrent(card.weatherCity)) current = true;
         if (!current || !LocationPrivacy.isEnabled()) {
             cancelAutomatic();
             return;

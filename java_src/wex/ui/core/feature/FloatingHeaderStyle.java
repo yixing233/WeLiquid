@@ -884,6 +884,10 @@ final class FloatingHeaderStyle {
     }
 
     static void restoreSeparated(SeparatedState state) {
+        restoreSeparated(state, false);
+    }
+
+    static void restoreSeparated(SeparatedState state, boolean deferRemove) {
         if (state == null) return;
         state.decoration.glass.stop();
         state.decoration.bandBackdrop.stop();
@@ -891,8 +895,17 @@ final class FloatingHeaderStyle {
         state.decoration.leftShadow.release();
         state.decoration.titleShadow.release();
         for (LiquidGlassDecoration shadow : state.decoration.rightShadows) shadow.release();
-        if (state.layer.getParent() instanceof ViewGroup) {
-            ((ViewGroup) state.layer.getParent()).removeView(state.layer);
+        final FrameLayout layer = state.layer;
+        if (layer.getParent() instanceof ViewGroup) {
+            if (deferRemove) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    try {
+                        if (layer.getParent() instanceof ViewGroup) ((ViewGroup) layer.getParent()).removeView(layer);
+                    } catch (Throwable ignored) { }
+                });
+            } else {
+                ((ViewGroup) layer.getParent()).removeView(layer);
+            }
         }
         state.title.restore();
         state.back.restore();
@@ -964,28 +977,30 @@ final class FloatingHeaderStyle {
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas){
-            if(backHost.getParent()!=root||titleHost.getParent()!=root||menuHost.getParent()!=root)return;
-            if(!syncOffsets())return;
-            geometry();
-            float d=getResources().getDisplayMetrics().density;
-            if(root.getHeight()<=0)return;
-            // Geometry is relative to the native root; the drawing layer starts outside it.
-            left.offset(offsetX,offsetY);
-            if(!title.isEmpty())title.offset(offsetX,offsetY);
-            for (android.graphics.RectF button : rightButtons) button.offset(offsetX,offsetY);
-            int color=sampleColor(root);boolean dark=SettingsTheme.isDark(root.getContext());
-            int material = ChatGlassSurface.mode(), blur = ChatGlassSurface.blurRadiusDp(material);
-            int top = -Math.max(0, Math.min(windowY, Math.round(128f * d)));
-            int bottom = top + Math.round((root.getHeight() - top) * ProgressiveTopBlur.HEIGHT_FACTOR);
-            band.draw(canvas, bandBackdrop.sharedSampler(), offsetX, root.getWidth(), offsetY + top, offsetY + bottom, d, dark, 1f);
-            pill(canvas, leftShadow, left, left.height() / 2, d, dark, color, material, blur);
-            pill(canvas, titleShadow, title, corner * d, d, dark, color, material, blur);
-            for (int i = 0; i < rightButtons.size(); i++) {
-                if (rightShadows.size() == i) rightShadows.add(new LiquidGlassDecoration());
-                android.graphics.RectF button = rightButtons.get(i);
-                pill(canvas, rightShadows.get(i), button, button.height() / 2, d, dark, color, material, blur);
-            }
-            if(strokeWidth>0f){stroke.setStrokeWidth(strokeWidth);stroke.setColor(strokeColor);draw(canvas,stroke);}
+            try {
+                if(backHost.getParent()!=root||titleHost.getParent()!=root||menuHost.getParent()!=root)return;
+                if(!syncOffsets())return;
+                geometry();
+                float d=getResources().getDisplayMetrics().density;
+                if(root.getHeight()<=0)return;
+                // Geometry is relative to the native root; the drawing layer starts outside it.
+                left.offset(offsetX,offsetY);
+                if(!title.isEmpty())title.offset(offsetX,offsetY);
+                for (android.graphics.RectF button : rightButtons) button.offset(offsetX,offsetY);
+                int color=sampleColor(root);boolean dark=SettingsTheme.isDark(root.getContext());
+                int material = ChatGlassSurface.mode(), blur = ChatGlassSurface.blurRadiusDp(material);
+                int top = -Math.max(0, Math.min(windowY, Math.round(128f * d)));
+                int bottom = top + Math.round((root.getHeight() - top) * ProgressiveTopBlur.HEIGHT_FACTOR);
+                band.draw(canvas, bandBackdrop.sharedSampler(), offsetX, root.getWidth(), offsetY + top, offsetY + bottom, d, dark, 1f);
+                pill(canvas, leftShadow, left, left.height() / 2, d, dark, color, material, blur);
+                pill(canvas, titleShadow, title, corner * d, d, dark, color, material, blur);
+                for (int i = 0; i < rightButtons.size(); i++) {
+                    if (rightShadows.size() == i) rightShadows.add(new LiquidGlassDecoration());
+                    android.graphics.RectF button = rightButtons.get(i);
+                    pill(canvas, rightShadows.get(i), button, button.height() / 2, d, dark, color, material, blur);
+                }
+                if(strokeWidth>0f){stroke.setStrokeWidth(strokeWidth);stroke.setColor(strokeColor);draw(canvas,stroke);}
+            } catch (Throwable ignored) { }
         }
         void geometry(){
             float d=getResources().getDisplayMetrics().density,h=root.getHeight();if(h<=0)return;
@@ -1104,6 +1119,8 @@ final class FloatingHeaderStyle {
 
     static final class TopEdgeState {
         final WeakReference<View> layout, wrapper; final int layoutTop, wrapperTop; final Window window; final Object wrapperStrategy;
+        final java.util.Map<View, Integer> ancestorPaddingTops = new java.util.WeakHashMap<>();
+        ViewGroup.MarginLayoutParams layoutMarginParams; int layoutTopMargin; boolean layoutTopMarginOwned;
         TopEdgeState(View layout, View wrapper, Window window) {
             this.layout=new WeakReference<>(layout);this.wrapper=new WeakReference<>(wrapper);this.window=window;
             layoutTop=layout.getPaddingTop();wrapperTop=wrapper==null?0:wrapper.getPaddingTop();wrapperStrategy=wrapper==null?null:statusStrategy(wrapper);
@@ -1122,11 +1139,50 @@ final class FloatingHeaderStyle {
         if(controller!=null){int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;int value=SettingsTheme.isDark(activity)?0:mask;controller.setSystemBarsAppearance(value,mask);}
         if(layout.getPaddingTop()!=0)layout.setPadding(layout.getPaddingLeft(),0,layout.getPaddingRight(),layout.getPaddingBottom());
         if(wrapper!=null){setStatusStrategy(wrapper,"ALWAYS_HIDE");if(wrapper.getPaddingTop()!=0)wrapper.setPadding(wrapper.getPaddingLeft(),0,wrapper.getPaddingRight(),wrapper.getPaddingBottom());}
+        View decor = window.getDecorView();
+        View current = layout.getParent() instanceof View ? (View) layout.getParent() : null;
+        for (int level = 0; current != null && level < 6; level++, current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+            String name = current.getClass().getName();
+            if (current == decor || current.getId() == android.R.id.content
+                    || "androidx.appcompat.widget.ActionBarOverlayLayout".equals(name)
+                    || "com.tencent.mm.ui.tools.TestTimeForChatting".equals(name)) break;
+            if (current == wrapper) continue;
+            int paddingTop = current.getPaddingTop();
+            if (paddingTop > 0) {
+                state.ancestorPaddingTops.put(current, paddingTop);
+                current.setPadding(current.getPaddingLeft(), 0, current.getPaddingRight(), current.getPaddingBottom());
+            }
+        }
+        if (layout.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) layout.getLayoutParams();
+            if (params != state.layoutMarginParams) {
+                state.layoutMarginParams = params;
+                state.layoutTopMargin = params.topMargin;
+                state.layoutTopMarginOwned = false;
+            }
+            if (params.topMargin > 0) {
+                if (!state.layoutTopMarginOwned || params.topMargin != 0) state.layoutTopMargin = params.topMargin;
+                state.layoutTopMarginOwned = true;
+                params.topMargin = 0;
+                layout.setLayoutParams(params);
+            }
+        }
         return state;
     }
 
     static void restoreTopEdge(TopEdgeState state) {
         if(state==null)return;View layout=state.layout.get(),wrapper=state.wrapper.get();
+        if(layout!=null&&state.layoutTopMarginOwned&&layout.getLayoutParams()==state.layoutMarginParams&&state.layoutMarginParams.topMargin==0){
+            state.layoutMarginParams.topMargin=state.layoutTopMargin;
+            layout.setLayoutParams(state.layoutMarginParams);
+        }
+        for(java.util.Map.Entry<View,Integer> entry:state.ancestorPaddingTops.entrySet()){
+            View ancestor=entry.getKey();
+            if(ancestor!=null&&ancestor.getPaddingTop()==0){
+                ancestor.setPadding(ancestor.getPaddingLeft(),entry.getValue(),ancestor.getPaddingRight(),ancestor.getPaddingBottom());
+            }
+        }
+        state.ancestorPaddingTops.clear();
         if(layout!=null&&layout.getPaddingTop()==0)layout.setPadding(layout.getPaddingLeft(),state.layoutTop,layout.getPaddingRight(),layout.getPaddingBottom());
         if(wrapper!=null){if(state.wrapperStrategy!=null)setStatusStrategy(wrapper,state.wrapperStrategy);if(wrapper.getPaddingTop()==0)wrapper.setPadding(wrapper.getPaddingLeft(),state.wrapperTop,wrapper.getPaddingRight(),wrapper.getPaddingBottom());}
         ChatWindowInsetsCoordinator.release(state.window,ChatWindowInsetsCoordinator.TOP);

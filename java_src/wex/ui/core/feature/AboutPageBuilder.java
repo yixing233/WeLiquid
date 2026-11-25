@@ -12,9 +12,21 @@ import android.view.View;
 public final class AboutPageBuilder {
     private AboutPageBuilder() { }
     public static View build(Activity activity) { return build(activity, null); }
-    public static View build(Activity activity, Bundle saved) { return ComposePayloadBridge.build(activity, saved); }
+    public static View build(Activity activity, Bundle saved) {
+        View restart = WechatRestartBridge.tryBuild(activity, saved);
+        if (restart != null) return restart;
+        return ComposePayloadBridge.build(activity, saved);
+    }
     public static void save(Activity activity, Bundle state) { ComposePayloadBridge.save(activity, state); }
-    public static boolean back(Activity activity) { return ComposePayloadBridge.back(activity); }
-    public static void lifecycle(Activity activity, boolean resumed) { ComposePayloadBridge.lifecycle(activity, resumed); }
-    public static void dispose(Activity activity) { ComposePayloadBridge.dispose(activity); }
+    public static boolean back(Activity activity) {
+        return WechatRestartBridge.back(activity) || ComposePayloadBridge.back(activity);
+    }
+    public static void lifecycle(Activity activity, boolean resumed) {
+        if (WechatRestartBridge.lifecycle(activity, resumed)) return;
+        ComposePayloadBridge.lifecycle(activity, resumed);
+    }
+    public static void dispose(Activity activity) {
+        if (WechatRestartBridge.dispose(activity)) return;
+        ComposePayloadBridge.dispose(activity);
+    }
 }

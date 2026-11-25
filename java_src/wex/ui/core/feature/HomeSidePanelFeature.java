@@ -205,12 +205,22 @@ public final class HomeSidePanelFeature {
         synchronized (STATE_LOCK) {
             try {
                 String stored = WexStore.INSTANCE.getString(HomeSidePanelLayout.KEY_LAYOUT, "");
-                layout = stored == null || stored.trim().length() == 0
+                List<HomeSidePanelLayout.Card> loaded = stored == null || stored.trim().length() == 0
                         ? HomeSidePanelLayout.defaults() : HomeSidePanelLayout.decode(stored);
+                migrateLegacyWeather(loaded);
+                layout = loaded;
             } catch (Throwable error) {
                 log("布局解析失败；保留原配置 " + error.getClass().getSimpleName());
                 if (layout == null) layout = HomeSidePanelLayout.defaults();
             }
+        }
+    }
+
+    /** A weather card that stored a bare location code follows the located position instead. */
+    private static void migrateLegacyWeather(List<HomeSidePanelLayout.Card> cards) {
+        for (HomeSidePanelLayout.Card card : cards) {
+            if (card.type == HomeSidePanelLayout.CardType.WEATHER && WeatherLocation.isLegacyCode(card.weatherCity))
+                card.weatherCity = WeatherLocation.CURRENT;
         }
     }
 
@@ -604,7 +614,7 @@ public final class HomeSidePanelFeature {
                         actions.put("refresh_weather:" + id, () -> {
                             HomeSidePanelLayout.Card latest = card(id);
                             if (latest != null) {
-                                if (WeatherLocation.CURRENT.equals(latest.weatherCity) && WeatherLocation.needsFix()) {
+                                if (WeatherLocation.usesCurrent(latest.weatherCity) && WeatherLocation.needsFix()) {
                                     weatherPlaces.ensureCurrent(java.util.Collections.singletonList(latest), true);
                                     updateSnapshot();
                                 } else HomeSidePanelData.refreshWeather(latest);

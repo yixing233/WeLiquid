@@ -2,7 +2,7 @@
 #
 # 用法（工程根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts/build.ps1
-# 产物：build/full-build-<时间与编号>/WeLiquid-1.0.apk；不覆盖旧候选。
+# 产物：build/full-build-<时间与编号>/WeLiquid-<版本号>.apk；不覆盖旧候选。
 # 可指定已安装 BaselineApk、BaselineSha256 与 ScopedPreparation，仅替换批准的功能类。
 #
 # 可用环境变量覆盖自动探测：
@@ -19,12 +19,44 @@ param(
   [string]$ScopedPreparation,
   [switch]$CandidateSkipSidePanelLint,
   [switch]$Unsigned,
-  [switch]$Online
+  [switch]$Online,
+  [string]$VersionName,
+  [int]$VersionCode = 0
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+
+# 计算本次构建的版本名与递增 versionCode；仅在 apktool 回编阶段临时写入 apktool.yml。
+$apktoolYml = "$root\apktool.yml"
+$origApktoolBytes = [IO.File]::ReadAllBytes($apktoolYml)
+$origApktoolText = [Text.Encoding]::UTF8.GetString($origApktoolBytes)
+$baseVersion = '1.0.0'
+if ($origApktoolText -match '(?m)^\s*versionName:\s*(.+?)\s*$') {
+  $candidate = $matches[1].Trim().Trim('"', "'")
+  if ($candidate) { $baseVersion = $candidate }
+}
+$now = Get-Date
+if ([string]::IsNullOrWhiteSpace($VersionName)) {
+  $gitShort = $null
+  try {
+    $gitOut = (& git rev-parse --short=7 HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $gitOut) {
+      $trimmed = ($gitOut | Select-Object -First 1).ToString().Trim()
+      if ($trimmed -match '^[0-9a-fA-F]{7,}$') { $gitShort = $trimmed.ToLowerInvariant() }
+    }
+  } catch { }
+  $effectiveVersionName = if ($gitShort) { "$baseVersion-$($now.ToString('yyyyMMdd')).$gitShort" } else { "$baseVersion-$($now.ToString('yyyyMMdd'))" }
+} else {
+  $effectiveVersionName = $VersionName.Trim()
+}
+$effectiveVersionCode = if ($VersionCode -gt 0) {
+  $VersionCode
+} else {
+  ([int]($now.Year - 2020) * 100000000) + ([int]$now.ToString('MMddHHmm'))
+}
+$apkVersionTag = [regex]::Replace($effectiveVersionName, '[^A-Za-z0-9._+-]', '-')
 
 if ([bool]$BaselineApk -ne [bool]$BaselineSha256) { throw '基线 APK 与 SHA-256 必须同时指定' }
 if ($ScopedPreparation -and -not $BaselineApk) { throw '限定范围构建必须指定已安装基线身份' }
@@ -127,6 +159,7 @@ Write-Host "SDK    : $SDK"
 Write-Host "BT     : $BT"
 Write-Host "apktool: $APKTOOL"
 Write-Host "python : $PYTHON"
+Write-Host "Version: $effectiveVersionName ($effectiveVersionCode)"
 Write-Host ""
 
 # ============================================================ 通用调用
@@ -298,7 +331,14 @@ Write-Host '[4/7] apktool 回编'
 # 全源码路线显式使用独立输出；安装基线候选使用上面的 scoped 路线。
 $env:PATH = "$BT;$env:PATH"
 $stageApk = "$BUILD\stage.apk"
-$code = Invoke-Tool -Exe $JAVA -Arguments @('-jar', $APKTOOL, 'b', '.', '-o', $stageApk)
+try {
+  $patchedApktool = [regex]::Replace($origApktoolText, '(?m)^(\s*versionCode:\s*).*$', "`${1}$effectiveVersionCode")
+  $patchedApktool = [regex]::Replace($patchedApktool, '(?m)^(\s*versionName:\s*).*$', "`${1}$effectiveVersionName")
+  [IO.File]::WriteAllText($apktoolYml, $patchedApktool, (New-Object Text.UTF8Encoding $false))
+  $code = Invoke-Tool -Exe $JAVA -Arguments @('-jar', $APKTOOL, 'b', '-f', '.', '-o', $stageApk)
+} finally {
+  [IO.File]::WriteAllBytes($apktoolYml, $origApktoolBytes)
+}
 if ($code -ne 0) { throw "apktool 回编失败（退出码 $code）" }
 }
 
@@ -317,7 +357,7 @@ if ($code -ne 0) { throw "zipalign 失败（退出码 $code）" }
 # ============================================================ 7. sign
 Write-Host '[7/7] 签名'
 if ($Unsigned) {
-  $final = "$BUILD\WeLiquid-1.0-unsigned.apk"
+  $final = "$BUILD\WeLiquid-$apkVersionTag-unsigned.apk"
   Copy-Item -LiteralPath "$BUILD\aligned.apk" -Destination $final
   Write-Host "未签名构建完成（不能直接安装）：$final"
   Write-Host ("大小：{0:N2} MiB" -f ((Get-Item -LiteralPath $final).Length / 1MB))
@@ -325,7 +365,7 @@ if ($Unsigned) {
 }
 if (-not (Test-Path $KS)) { throw "原签名密钥缺失，停止签名" }
 
-$final = "$BUILD\WeLiquid-1.0.apk"
+$final = "$BUILD\WeLiquid-$apkVersionTag.apk"
 if (Test-Path $final) { Remove-Item $final -Force }
 $code = Invoke-Tool -Exe $JAVA -Arguments @(
   "-jar", $APKSIGNER, "sign",
@@ -344,6 +384,8 @@ if ($BaselineApk) {
 }
 $summary = [ordered]@{
   apk = $final
+  versionName = $effectiveVersionName
+  versionCode = $effectiveVersionCode
   sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $final).Hash.ToLowerInvariant()
   bytes = (Get-Item -LiteralPath $final).Length
   baseline = $BaselineApk

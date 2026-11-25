@@ -182,9 +182,20 @@ public final class FloatingChatHeaderFeature {
         log("stage=entry trigger=" + param.method.getName() + " host=" + param.thisObject.getClass().getName());
     }
 
+    private static boolean isStandaloneChatActivity(Activity activity) {
+        if (activity == null) return false;
+        String exact = activity.getClass().getName();
+        if (LAUNCHER_ACTIVITY.equals(exact)) return false;
+        for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+            String name = type.getName();
+            if (CHAT_ACTIVITY.equals(name) || name.endsWith(".ChattingMainUI")) return true;
+        }
+        return false;
+    }
+
     private static boolean chatActivity(Activity activity) {
         return activity != null && !activity.isFinishing() && !activity.isDestroyed()
-                && (LAUNCHER_ACTIVITY.equals(activity.getClass().getName()) || CHAT_ACTIVITY.equals(activity.getClass().getName()));
+                && (LAUNCHER_ACTIVITY.equals(activity.getClass().getName()) || isStandaloneChatActivity(activity));
     }
 
     private static void unavailable(String stage, Throwable error) { log("stage=" + stage + " unavailable=" + error.getClass().getSimpleName()); }
@@ -453,7 +464,7 @@ public final class FloatingChatHeaderFeature {
                     RelativeLayout root = (RelativeLayout) layout.getParent();
                     int height = header.getLayoutParams() == null ? ViewGroup.LayoutParams.WRAP_CONTENT : header.getLayoutParams().height;
                     if (originalHeaderParent == null) return;
-                    parent.removeView(header); originalHeaderParent.moved = true;
+                    parent.removeView(header); originalHeaderParent.markMoved(root);
                     RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
                     params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
                     root.addView(header, params);
@@ -481,7 +492,9 @@ public final class FloatingChatHeaderFeature {
             if (host == null) return;
             ViewGroup group = (ViewGroup) layout;
             int gap = Math.round(config.extra * layout.getResources().getDisplayMetrics().density);
-            int top = SystemBarsCoordinator.bars(layout).top + header.getHeight() + Math.round(config.top * layout.getResources().getDisplayMetrics().density) + gap;
+            int top = Math.max(0, SystemBarsCoordinator.bars(layout).top + header.getHeight()
+                    + Math.round(config.top * layout.getResources().getDisplayMetrics().density) + gap
+                    - layoutTopOffset(layout));
             boolean first = true;
             for (int i = 0; i < group.getChildCount(); i++) {
                 View child = group.getChildAt(i);
@@ -544,13 +557,13 @@ public final class FloatingChatHeaderFeature {
             }
             float density = layout.getResources().getDisplayMetrics().density;
             int side = Math.round(config.side * density);
-            int[] origin = new int[2], parentOrigin = new int[2];
-            layout.getLocationOnScreen(origin);
+            int[] parentOrigin = new int[2];
+            int windowTop = windowTopOnScreen(layout);
             View parent = tips.getParent() instanceof View ? (View) tips.getParent() : null;
             if (parent != null) parent.getLocationOnScreen(parentOrigin);
-            int top = origin[1] - parentOrigin[1] - (parent == null ? 0 : parent.getPaddingTop())
+            int top = Math.max(0, windowTop - parentOrigin[1] - (parent == null ? 0 : parent.getPaddingTop())
                     + SystemBarsCoordinator.bars(layout).top + Math.round(config.top * density)
-                    + header.getHeight() + Math.round(config.extra * density);
+                    + header.getHeight() + Math.round(config.extra * density));
             if (tips.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tips.getLayoutParams();
                 if (params.leftMargin != side || params.rightMargin != side || params.topMargin != top) {
@@ -716,8 +729,9 @@ public final class FloatingChatHeaderFeature {
             // While the tip card is up it sits one gap below the title card, so the list must clear
             // that gap too; with no tip card the title is the last row and the gap would be slack.
             boolean card = tips != null && tips.getVisibility() == View.VISIBLE && tips.isShown();
-            int inset = SystemBarsCoordinator.bars(layout).top + header.getHeight()
-                    + Math.round(config.top * density) + (card ? Math.round(config.extra * density) : 0);
+            int inset = Math.max(0, SystemBarsCoordinator.bars(layout).top + header.getHeight()
+                    + Math.round(config.top * density) + (card ? Math.round(config.extra * density) : 0)
+                    - layoutTopOffset(layout));
             int host = current.getPaddingTop();
             if (host == listWrittenTop) host -= listExtra;
             int top = host + inset;
@@ -755,23 +769,38 @@ public final class FloatingChatHeaderFeature {
             if (strip != null && strip.getAlpha() != 0) { strip.setAlpha(0); stripChanged = true; layout.invalidate(); }
         }
 
-        void restore() {
+        void restore() { restore(false); }
+        void restore(boolean detaching) {
             if (reparentTask != null) MAIN.removeCallbacks(reparentTask);
             reparentTask = null; posted = false;
-            restoreHeader(); restoreTips(); restoreRecycler();
+            if (detaching) { restoreHeader(true); restoreTips(); restoreRecycler(); }
+            else { restoreHeader(); restoreTips(); restoreRecycler(); }
             for (FloatingHeaderStyle.CardState state : extraStyles.values()) FloatingHeaderStyle.restore(state);
             for (Map.Entry<View, Margin> entry : extraMargins.entrySet()) entry.getValue().restore(entry.getKey());
             extraStyles.clear(); extraMargins.clear();
             FloatingHeaderStyle.restoreTopEdge(topEdge); topEdge = null;
             View layout = layoutRef.get(); if (layout != null && stripChanged && strip != null && strip.getAlpha() == 0) { strip.setAlpha(stripAlpha); layout.invalidate(); }
         }
-        void restoreHeader() {
+        void restoreHeader() { restoreHeader(false); }
+        void restoreHeader(boolean detaching) {
             FloatingHeaderParts.restore(headerParts); headerParts = null;
-            FloatingHeaderStyle.restoreSeparated(separated); separated = null;
+            FloatingHeaderStyle.restoreSeparated(separated, detaching); separated = null;
             FloatingHeaderStyle.restoreWindowHeader(windowHeader); windowHeader = null;
             FloatingHeaderStyle.restore(headerStyle); headerStyle = null;
             if (header != null && originalHeaderMargin != null) originalHeaderMargin.restore(header);
-            if (header != null && originalHeaderParent != null) originalHeaderParent.restore(header);
+            if (header != null && originalHeaderParent != null) {
+                if (detaching && originalHeaderParent.moved) {
+                    final View detachedHeader = header;
+                    final HeaderParent parentRestore = originalHeaderParent;
+                    MAIN.post(() -> {
+                        try {
+                            if (State.this.header != detachedHeader) parentRestore.restore(detachedHeader);
+                        } catch (Throwable ignored) { }
+                    });
+                } else {
+                    originalHeaderParent.restore(header);
+                }
+            }
             header = null; originalHeaderMargin = null; originalHeaderParent = null;
         }
         void restoreRecycler() {
@@ -801,8 +830,12 @@ public final class FloatingChatHeaderFeature {
         void unwatch() { if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this); observer = null; }
         @Override public void onViewAttachedToWindow(View view) { watch(); apply(); }
         @Override public void onViewDetachedFromWindow(View view) {
-            unwatch(); restore(); contentHost = null;
-            if (discovery != null && discovery.activityRef.get() == ChatToolbarLifecycle.findActivity(view.getContext())) cancelDiscovery();
+            try {
+                unwatch(); restore(true); contentHost = null;
+                if (discovery != null && discovery.activityRef.get() == ChatToolbarLifecycle.findActivity(view.getContext())) cancelDiscovery();
+            } catch (Throwable error) {
+                unavailable("detach", error);
+            }
             // The view still owns this listener; retain the weak entry for idempotent reattach.
         }
     }
@@ -858,7 +891,7 @@ public final class FloatingChatHeaderFeature {
     }
 
     private static boolean isStandalone(Activity activity, View layout) {
-        if (!CHAT_ACTIVITY.equals(activity.getClass().getName())) return false;
+        if (!isStandaloneChatActivity(activity)) return false;
         View content = activity.findViewById(android.R.id.content);
         return content != null && isDescendant(layout, content);
     }
@@ -912,15 +945,40 @@ public final class FloatingChatHeaderFeature {
         }
         return found;
     }
+    private static int windowTopOnScreen(View view) {
+        View root = view.getRootView();
+        int[] at = new int[2];
+        if (root != null) root.getLocationOnScreen(at);
+        return at[1];
+    }
+    private static int layoutTopOffset(View layout) {
+        int[] origin = new int[2];
+        layout.getLocationOnScreen(origin);
+        return Math.max(0, origin[1] - windowTopOnScreen(layout));
+    }
     private static boolean isDescendant(View child, View ancestor) { for (View current = child; current != null; current = current.getParent() instanceof View ? (View) current.getParent() : null) if (current == ancestor) return true; return false; }
     private static java.lang.reflect.Method inherited(Class<?> type, String name, Class<?>... parameters) throws NoSuchMethodException { for (Class<?> current = type; current != null; current = current.getSuperclass()) try { java.lang.reflect.Method method = current.getDeclaredMethod(name, parameters); method.setAccessible(true); return method; } catch (NoSuchMethodException ignored) { } throw new NoSuchMethodException(name); }
 
     private static final class HeaderParent {
         final WeakReference<ViewGroup> parent; final int index; final ViewGroup.LayoutParams params;
+        WeakReference<ViewGroup> movedTo;
         boolean moved;
         HeaderParent(ViewGroup parent, int index, ViewGroup.LayoutParams params) { this.parent=new WeakReference<>(parent);this.index=index;this.params=params; }
         static HeaderParent capture(View view) { if (!(view.getParent() instanceof ViewGroup)) return null; ViewGroup parent=(ViewGroup)view.getParent(); return new HeaderParent(parent,parent.indexOfChild(view),copyParams(view.getLayoutParams())); }
-        void restore(View view) { ViewGroup target=parent.get(); if(target==null||view.getParent()==target)return; if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view); target.addView(view,Math.min(Math.max(0,index),target.getChildCount()),params); }
+        void markMoved(ViewGroup destination) { moved = true; movedTo = new WeakReference<>(destination); }
+        void restore(View view) {
+            if (!moved || view == null) return;
+            ViewGroup target = parent.get();
+            ViewGroup current = movedTo == null ? null : movedTo.get();
+            moved = false; movedTo = null;
+            if (target == null || view.getParent() == target) return;
+            if (current != null && view.getParent() != current) return;
+            if (target.indexOfChild(view) >= 0) return;
+            try {
+                if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                target.addView(view, Math.min(Math.max(0, index), target.getChildCount()), params);
+            } catch (Throwable ignored) { }
+        }
     }
     private static ViewGroup.LayoutParams copyParams(ViewGroup.LayoutParams source){if(source==null)return null;if(source instanceof RelativeLayout.LayoutParams)return new RelativeLayout.LayoutParams((RelativeLayout.LayoutParams)source);if(source instanceof ViewGroup.MarginLayoutParams)return new ViewGroup.MarginLayoutParams((ViewGroup.MarginLayoutParams)source);return new ViewGroup.LayoutParams(source);}
     private static final class Padding { final int left, top, right, bottom; final boolean clip; Padding(int l, int t, int r, int b, boolean clip) { left=l;top=t;right=r;bottom=b;this.clip=clip; } static Padding of(View v){return new Padding(v.getPaddingLeft(),v.getPaddingTop(),v.getPaddingRight(),v.getPaddingBottom(),!(v instanceof ViewGroup)||((ViewGroup)v).getClipToPadding());} void restore(View v){v.setPadding(left,top,right,bottom);if(v instanceof ViewGroup)((ViewGroup)v).setClipToPadding(clip);} }

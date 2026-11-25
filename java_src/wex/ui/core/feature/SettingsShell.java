@@ -99,13 +99,13 @@ public final class SettingsShell {
      * 二次确认后重启微信。
      *
      * 直接点一下就重启太危险（容易误触），这里弹一个系统风格确认框。
-     * 确认后结束微信进程，不自动唤起 —— 由用户点图标冷启动。
+     * 确认后通过模块中转页结束微信并自动重新拉起。
      */
     public static void confirmRestart(final Activity activity) {
         try {
             SettingsTheme.showDialog(new android.app.AlertDialog.Builder(activity)
                     .setTitle("重启微信")
-                    .setMessage("微信会立即退出，请手动重新打开。\n\n设置中的部分功能需要微信重启后才能加载。")
+                    .setMessage("微信会结束并自动重新启动，正在编辑的内容可能丢失。\n\n设置中的部分功能需要微信重启后才能加载。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("立即重启", new android.content.DialogInterface.OnClickListener() {
                         @Override
@@ -117,6 +117,11 @@ public final class SettingsShell {
             log("confirmRestart 失败 " + t.getClass().getSimpleName());
             toast(activity, "无法显示重启确认，未退出微信，请稍后重试");
         }
+    }
+
+    /** 供已完成二次确认的设置面板直接执行冷重启。 */
+    public static void performRestart(final Activity activity) {
+        restartWechat(activity);
     }
 
     static void updateLocation(final Activity activity) {
@@ -156,28 +161,25 @@ public final class SettingsShell {
     }
 
     /**
-     * 「重启微信」的真实实现：结束微信进程，但**不自动唤起**。
-     *
-     * 之前调的是 ImagePicker.hotRestartWechat，那个方法只是
-     *   finishAndRemoveTask() + 300ms 后 startActivity(LauncherUI)，
-     * 进程根本没被杀掉 —— 属于「假重启」：hook 不会重新注册，
-     * 改动涉及 hook 注册的功能（如聊天工具栏）看起来「重启了却没生效」。
-     *
-     * ImagePicker.forceStopSelf 使用公开 API 清理本应用任务，再终止当前进程。
-     * 不调用需要系统权限的 forceStopPackage；反射失败时仍保留 killProcess 兜底。
-     * 用户确认后自行点微信图标冷启动，hook 会在冷启动时重新注册。
+     * 「重启微信」的真实实现：通过 {@link WechatRestartBridge} 拉起模块前台页握手后结束微信，
+     * 再由模块页在宿主进程死亡后冷启动微信。异常时回退到结束自身进程兜底。
      */
     private static void restartWechat(Activity activity) {
         try {
-            Class<?> picker = loadModuleClass(activity, "wex.ui.core.feature.ImagePicker");
-            Method m = picker.getDeclaredMethod("forceStopSelf", android.content.Context.class);
-            m.setAccessible(true);
-            m.invoke(null, activity);
+            WechatRestartBridge.requestRestart(activity);
         } catch (Throwable t) {
-            log("结束进程失败，回退 killProcess " + t);
+            log("重启桥接失败，回退强行停止 " + t);
             try {
-                android.os.Process.killProcess(android.os.Process.myPid());
-            } catch (Throwable ignore) {
+                Class<?> picker = loadModuleClass(activity, "wex.ui.core.feature.ImagePicker");
+                Method m = picker.getDeclaredMethod("forceStopSelf", android.content.Context.class);
+                m.setAccessible(true);
+                m.invoke(null, activity);
+            } catch (Throwable inner) {
+                log("结束进程失败，回退 killProcess " + inner);
+                try {
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                } catch (Throwable ignore) {
+                }
             }
         }
     }

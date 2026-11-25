@@ -28,7 +28,7 @@ android {
         release {
             // R8 shrank/renamed the Compose runtime into a 2.7k-class payload; the shipped
             // payload keeps the full pinned runtime, so allow a parity build via -PmdlPayloadMinify=false.
-            isMinifyEnabled = providers.gradleProperty("mdlPayloadMinify").orNull?.toBoolean() ?: false
+            isMinifyEnabled = providers.gradleProperty("mdlPayloadMinify").orNull?.toBoolean() ?: true
             isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -74,6 +74,10 @@ providers.gradleProperty("mdlSidePanelEmitIds").orNull?.let { emitted ->
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+composeCompiler {
+    includeComposeMappingFile.set(false)
 }
 
 dependencyLocking { lockAllConfigurations() }

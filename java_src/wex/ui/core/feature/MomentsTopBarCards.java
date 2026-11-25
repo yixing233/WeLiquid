@@ -76,7 +76,6 @@ final class MomentsTopBarCards {
                         if (!supported(param.thisObject)) return;
                         Activity activity = (Activity) param.thisObject;
                         RESUMED.remove(activity);
-                        release(activity);
                     }
                 });
                 hookLifecycle(type, "onDestroy", hooked, new XC_MethodHook() {
@@ -148,7 +147,21 @@ final class MomentsTopBarCards {
     static void refresh() {
         MAIN.post(() -> {
             readConfig();
-            for (Activity activity : new ArrayList<>(RESUMED)) attach(activity, 0);
+            Set<Activity> targets = new HashSet<>(RESUMED);
+            targets.addAll(SESSIONS.keySet());
+            for (Activity activity : targets) {
+                if (!enabled) {
+                    release(activity);
+                } else if (RESUMED.contains(activity)) {
+                    attach(activity, 0);
+                } else {
+                    Session session = SESSIONS.get(activity);
+                    if (session != null) {
+                        session.configure();
+                        session.sync();
+                    }
+                }
+            }
         });
     }
 
