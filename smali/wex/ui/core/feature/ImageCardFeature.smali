@@ -644,7 +644,7 @@
 
     invoke-virtual {v0, v6}, Landroid/view/View;->setBackground(Landroid/graphics/drawable/Drawable;)V
 
-    const-string v3, "home_image_card.png"
+    const-string v3, "home_image_card.webp"
 
     invoke-direct {p0, v3, v1, v2}, Lwex/ui/core/feature/ImageCardFeature;->loadCardBitmap(Ljava/lang/String;II)Landroid/graphics/Bitmap;
 

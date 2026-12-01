@@ -582,6 +582,125 @@ public final class SidePanelChecks {
         invoke("gesture_start");call(session, "resumed", new Class<?>[]{boolean.class}, false);
         check(!(Boolean)get(session, "composeGesture"), "pause releases Compose ownership");
         call(session, "detach");
+
+        // First-level home gating: edge swipe and open() only activate on LauncherUI tab 0
+        // when no embedded chat or expanded pull-down TaskBar is covering the home screen.
+        WexStore.INSTANCE.flags.put(HomeSidePanelFeature.KEY_ENABLED, true);
+        com.tencent.mm.ui.LauncherUI gated = new com.tencent.mm.ui.LauncherUI();
+        FrameLayout gatedDecor = (FrameLayout) gated.getWindow().getDecorView();
+        gatedDecor.layout(0, 0, 420, 900);
+        gatedDecor.attach();
+        Object gatedSession = session(gated);
+        float gatedWidth = (Integer) get(gatedSession, "drawerWidth");
+        float openEndX = 20f + gatedWidth * 0.40f;
+
+        touch(gatedSession, 0, 20, 300, 10000);
+        touch(gatedSession, 2, openEndX, 302, 10500);
+        touch(gatedSession, 1, openEndX, 302, 10600);
+        check((Float) get(gatedSession, "progress") == 1f, "edge swipe opens on clean tab-0 LauncherUI");
+        call(gatedSession, "close", new Class<?>[]{boolean.class}, false);
+
+        WexStore.INSTANCE.flags.put(HomeSidePanelFeature.KEY_ENABLED, false);
+        touch(gatedSession, 0, 20, 300, 11000);
+        check(!(Boolean) get(gatedSession, "tracking"), "edge swipe stays idle when side panel is disabled");
+        touch(gatedSession, 2, openEndX, 302, 11500);
+        touch(gatedSession, 1, openEndX, 302, 11600);
+        check((Float) get(gatedSession, "progress") == 0f, "disabled side panel never opens by swipe");
+        WexStore.INSTANCE.flags.put(HomeSidePanelFeature.KEY_ENABLED, true);
+
+        com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout chat =
+                new com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout(gated);
+        chat.layout(0, 0, 420, 900);
+        gatedDecor.addView(chat);
+        touch(gatedSession, 0, 20, 300, 12000);
+        check(!(Boolean) get(gatedSession, "tracking"), "edge swipe inside embedded ChattingUILayout does not track");
+        touch(gatedSession, 2, openEndX, 302, 12500);
+        touch(gatedSession, 1, openEndX, 302, 12600);
+        check((Float) get(gatedSession, "progress") == 0f, "edge swipe inside embedded ChattingUILayout does not open");
+        HomeSidePanelFeature.open(gated);
+        Handler.drain();
+        check((Float) get(gatedSession, "progress") == 0f, "open() is blocked while ChattingUILayout is visible");
+
+        chat.setVisibility(View.GONE);
+        touch(gatedSession, 0, 20, 300, 13000);
+        touch(gatedSession, 2, openEndX, 302, 13500);
+        touch(gatedSession, 1, openEndX, 302, 13600);
+        check((Float) get(gatedSession, "progress") == 1f, "hiding ChattingUILayout restores tab-0 edge swipe");
+        call(gatedSession, "close", new Class<?>[]{boolean.class}, false);
+
+        gated.chatting = true;
+        touch(gatedSession, 0, 20, 300, 14000);
+        touch(gatedSession, 2, openEndX, 302, 14500);
+        touch(gatedSession, 1, openEndX, 302, 14600);
+        check((Float) get(gatedSession, "progress") == 0f, "LauncherUI.e7()==true blocks edge swipe");
+        HomeSidePanelFeature.open(gated);
+        Handler.drain();
+        check((Float) get(gatedSession, "progress") == 0f, "LauncherUI.e7()==true blocks open()");
+        gated.chatting = false;
+
+        @SuppressWarnings("unchecked")
+        Map<Activity, Integer> selectedPages =
+                (Map<Activity, Integer>) field(HomeSidePanelFeature.class, "SELECTED_PAGES").get(null);
+        selectedPages.put(gated, 1);
+        touch(gatedSession, 0, 20, 300, 15000);
+        touch(gatedSession, 2, openEndX, 302, 15500);
+        touch(gatedSession, 1, openEndX, 302, 15600);
+        check((Float) get(gatedSession, "progress") == 0f, "non-zero SELECTED_PAGES blocks edge swipe");
+        selectedPages.put(gated, 0);
+        touch(gatedSession, 0, 20, 300, 16000);
+        touch(gatedSession, 2, openEndX, 302, 16500);
+        touch(gatedSession, 1, openEndX, 302, 16600);
+        check((Float) get(gatedSession, "progress") == 1f, "returning to SELECTED_PAGES 0 restores edge swipe");
+        call(gatedSession, "close", new Class<?>[]{boolean.class}, false);
+        selectedPages.remove(gated);
+
+        com.tencent.mm.ui.mogic.WxViewPager pager = new com.tencent.mm.ui.mogic.WxViewPager(gated);
+        pager.adapter = new com.tencent.mm.ui.MainTabUI.TabsAdapter();
+        pager.currentItem = 2;
+        pager.layout(0, 0, 420, 900);
+        gatedDecor.addView(pager);
+        touch(gatedSession, 0, 20, 300, 17000);
+        touch(gatedSession, 2, openEndX, 302, 17500);
+        touch(gatedSession, 1, openEndX, 302, 17600);
+        check((Float) get(gatedSession, "progress") == 0f, "live TabsAdapter pager page != 0 blocks edge swipe even without SELECTED_PAGES");
+        pager.currentItem = 0;
+        touch(gatedSession, 0, 20, 300, 18000);
+        touch(gatedSession, 2, openEndX, 302, 18500);
+        touch(gatedSession, 1, openEndX, 302, 18600);
+        check((Float) get(gatedSession, "progress") == 1f, "live TabsAdapter pager page == 0 allows edge swipe");
+        call(gatedSession, "close", new Class<?>[]{boolean.class}, false);
+
+        com.tencent.mm.plugin.taskbar.ui.TaskBarView taskBar =
+                new com.tencent.mm.plugin.taskbar.ui.TaskBarView(gated);
+        taskBar.layout(0, 0, 420, 600);
+        gatedDecor.addView(taskBar);
+        touch(gatedSession, 0, 20, 300, 19000);
+        touch(gatedSession, 2, openEndX, 302, 19500);
+        touch(gatedSession, 1, openEndX, 302, 19600);
+        check((Float) get(gatedSession, "progress") == 0f, "expanded pull-down TaskBarView blocks edge swipe");
+        taskBar.setVisibility(View.GONE);
+        touch(gatedSession, 0, 20, 300, 20000);
+        touch(gatedSession, 2, openEndX, 302, 20500);
+        touch(gatedSession, 1, openEndX, 302, 20600);
+        check((Float) get(gatedSession, "progress") == 1f, "collapsed TaskBarView restores edge swipe");
+
+        gated.chatting = true;
+        call(gatedSession, "resumed", new Class<?>[]{boolean.class}, true);
+        check((Float) get(gatedSession, "progress") == 0f, "resuming into embedded chat auto-closes open drawer");
+        gated.chatting = false;
+
+        open(gatedSession);
+        selectedPages.put(gated, 1);
+        WexStore.INSTANCE.flags.put(HomeSidePanelFeature.KEY_ENABLED, false);
+        touch(gatedSession, 0, 220, 300, 21000);
+        touch(gatedSession, 2, 220 - gatedWidth * .30f, 302, 21500);
+        touch(gatedSession, 1, 220 - gatedWidth * .30f, 302, 21600);
+        check((Float) get(gatedSession, "progress") == 0f, "already-open drawer can still swipe closed even off tab 0");
+
+        selectedPages.remove(gated);
+        WexStore.INSTANCE.flags.clear();
+        call(gatedSession, "detach");
+        gatedDecor.detach();
     }
 
     private static void wallet() throws Throwable {
@@ -882,6 +1001,151 @@ public final class SidePanelChecks {
         check(HomeSidePanelImages.removed.isEmpty(), "failure cleanup never deletes user image assets");
     }
 
+    private static void multitask() throws Exception {
+        WexStore.INSTANCE.flags.put(HomeSidePanelFeature.KEY_ENABLED, true);
+        com.tencent.mm.ui.LauncherUI emptyLauncher = new com.tencent.mm.ui.LauncherUI();
+        HomeSidePanelMultiTask.State emptyState = HomeSidePanelMultiTask.capture(emptyLauncher);
+        check(!emptyState.available && emptyState.count == 0 && emptyState.items.isEmpty(),
+                "empty LauncherUI reports unavailable floating windows");
+
+        com.tencent.mm.ui.LauncherUI launcher = new com.tencent.mm.ui.LauncherUI();
+        FrameLayout decor = (FrameLayout) launcher.getWindow().getDecorView();
+        decor.layout(0, 0, 1200, 2670);
+        FrameLayout content = new FrameLayout(launcher);
+        content.setId(android.R.id.content);
+        decor.addView(content);
+
+        // Decoy inside ChattingUILayout must never be picked as home entry.
+        com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout chat =
+                new com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout(launcher);
+        androidx.appcompat.widget.Toolbar chatToolbar = new androidx.appcompat.widget.Toolbar(launcher);
+        android.widget.LinearLayout chatIndicator = new android.widget.LinearLayout(launcher);
+        chatIndicator.setId(0x7f090158);
+        AtomicInteger decoyClicks = new AtomicInteger();
+        chatIndicator.setOnClickListener(v -> decoyClicks.incrementAndGet());
+        chatToolbar.addView(chatIndicator);
+        chat.addView(chatToolbar);
+        chat.setVisibility(View.GONE);
+        decor.addView(chat);
+
+        // Real home Toolbar entry hidden visually by alpha=0 under wex_top_profile.
+        androidx.appcompat.widget.Toolbar homeToolbar = new androidx.appcompat.widget.Toolbar(launcher);
+        android.widget.LinearLayout upIndicator = new android.widget.LinearLayout(launcher);
+        upIndicator.setId(0x7f090158);
+        upIndicator.setAlpha(0f);
+        android.widget.ImageView upBtn = new android.widget.ImageView(launcher);
+        upBtn.setId(0x7f090159);
+        AtomicInteger entryClicks = new AtomicInteger();
+        upBtn.setOnClickListener(v -> entryClicks.incrementAndGet());
+        upIndicator.addView(upBtn);
+        homeToolbar.addView(upIndicator);
+        content.addView(homeToolbar);
+
+        // Native MultiTask panel container + OverScrollMultiTaskRecyclerView (initially off-screen at -1092).
+        com.tencent.mm.plugin.multitask.ui.MultiTaskPanelContainer panel =
+                new com.tencent.mm.plugin.multitask.ui.MultiTaskPanelContainer(launcher);
+        com.tencent.mm.plugin.multitask.ui.panel.OverScrollMultiTaskRecyclerView list =
+                new com.tencent.mm.plugin.multitask.ui.panel.OverScrollMultiTaskRecyclerView(launcher);
+        list.layout(-1092, 0, 0, 2344);
+        FrameLayout spacer = new FrameLayout(launcher);
+        list.addView(spacer);
+
+        AtomicInteger item0Clicks = new AtomicInteger();
+        Bitmap item0Bmp = new Bitmap(48, 48);
+        android.widget.LinearLayout item0 = new android.widget.LinearLayout(launcher);
+        item0.setOnClickListener(v -> item0Clicks.incrementAndGet());
+        com.tencent.mm.plugin.multitask.ui.minusscreen.view.MinusScreenRoundFrameLayout thumb0 =
+                new com.tencent.mm.plugin.multitask.ui.minusscreen.view.MinusScreenRoundFrameLayout(launcher);
+        android.widget.TextView thumbBadge0 = new android.widget.TextView(launcher);
+        thumbBadge0.setText("不应读取缩略图文字");
+        thumb0.addView(thumbBadge0);
+        item0.addView(thumb0);
+        android.widget.LinearLayout info0 = new android.widget.LinearLayout(launcher);
+        android.widget.ImageView icon0 = new android.widget.ImageView(launcher);
+        icon0.setImageBitmap(item0Bmp);
+        android.widget.TextView sub0 = new android.widget.TextView(launcher);
+        sub0.setText("网页");
+        android.widget.TextView title0 = new android.widget.TextView(launcher);
+        title0.setText("GitHub 仓库");
+        info0.addView(icon0);
+        info0.addView(sub0);
+        info0.addView(title0);
+        item0.addView(info0);
+        list.addView(item0);
+
+        AtomicInteger item1Clicks = new AtomicInteger();
+        android.widget.LinearLayout item1 = new android.widget.LinearLayout(launcher);
+        item1.setOnClickListener(v -> item1Clicks.incrementAndGet());
+        com.tencent.mm.plugin.multitask.ui.minusscreen.view.MinusScreenRoundFrameLayout thumb1 =
+                new com.tencent.mm.plugin.multitask.ui.minusscreen.view.MinusScreenRoundFrameLayout(launcher);
+        item1.addView(thumb1);
+        android.widget.TextView title1 = new android.widget.TextView(launcher);
+        title1.setText("小程序助手");
+        item1.addView(title1);
+        list.addView(item1);
+
+        panel.addView(list);
+        decor.addView(panel);
+        decor.attach();
+
+        check(!HomeSidePanelFeature.hasNonFirstLevelState(launcher, decor, null),
+                "off-screen MultiTask panel leaves home swipe enabled");
+        list.layout(0, 0, 1092, 2344);
+        check(HomeSidePanelFeature.hasNonFirstLevelState(launcher, decor, null),
+                "expanded on-screen MultiTask panel blocks side panel swipe");
+        list.layout(-1092, 0, 0, 2344);
+
+        HomeSidePanelMultiTask.State captured = HomeSidePanelMultiTask.capture(launcher);
+        check(captured.available && captured.count == 2 && captured.items.size() == 2,
+                "capture finds native entry even with alpha=0 and extracts 2 items, skipping spacer");
+        check("GitHub 仓库".equals(captured.items.get(0).title) && "网页".equals(captured.items.get(0).subtitle),
+                "title and subtitle extracted cleanly outside thumbnail frame");
+        check(captured.items.get(0).icon == item0Bmp, "real item bitmap preserved");
+        check("小程序助手".equals(captured.items.get(1).title) && captured.items.get(1).subtitle.isEmpty(),
+                "single-text item extracted without synthetic subtitle");
+        check(HomeSidePanelMultiTask.findNativeEntry(launcher) == upBtn,
+                "home Toolbar button resolved rather than ChattingUILayout decoy");
+
+        HomeSidePanelLayout.Card actionsCard = make(HomeSidePanelLayout.CardType.VERTICAL_ACTIONS, "actions");
+        actionsCard.actions.add(new HomeSidePanelLayout.Action("act-float", HomeSidePanelLayout.ActionKind.FLOATING_WINDOW));
+        List<HomeSidePanelLayout.Card> encodedLayout = List.of(actionsCard);
+        List<HomeSidePanelLayout.Card> decodedLayout = HomeSidePanelLayout.decode(HomeSidePanelLayout.encode(encodedLayout));
+        check(decodedLayout.get(0).actions.get(0).kind == HomeSidePanelLayout.ActionKind.FLOATING_WINDOW,
+                "FLOATING_WINDOW action kind survives codec roundtrip");
+        resetLayout(encodedLayout);
+
+        SidePanelComposeBridge.Snapshot snap = HomeSidePanelSnapshot.build(
+                true, false, "", encodedLayout, Map.of(), Map.of(), false, captured);
+        Bundle fw = snap.values.getBundle("floatingWindows");
+        check(fw != null && fw.getBoolean("available") && fw.getInt("count") == 2,
+                "snapshot exports floatingWindows summary");
+        List<Bundle> fwItems = fw.<Bundle>getParcelableArrayList("items");
+        check(fwItems.size() == 2 && "GitHub 仓库".equals(fwItems.get(0).getString("title"))
+                && snap.images.get(fwItems.get(0).getString("iconKey")) == item0Bmp,
+                "snapshot exports floating window items and icon bitmap");
+
+        Object session = session(launcher);
+        open(session);
+        invoke("open_floating_windows");
+        check((Float) get(session, "progress") == 0f && entryClicks.get() == 1 && decoyClicks.get() == 0,
+                "open_floating_windows closes drawer and triggers native Toolbar entry");
+
+        open(session);
+        invoke("open_floating_window:0");
+        check((Float) get(session, "progress") == 0f && item0Clicks.get() == 1 && decoyClicks.get() == 0,
+                "open_floating_window:0 closes drawer and triggers exact item click");
+
+        open(session);
+        item1.detach();
+        invoke("open_floating_window:1");
+        check(item1Clicks.get() == 0 && entryClicks.get() == 2,
+                "detached item falls back safely to opening native floating window panel");
+
+        call(session, "detach");
+        decor.detach();
+        WexStore.INSTANCE.flags.clear();
+    }
+
     public static void main(String[] args) throws Throwable {
         Looper.getMainLooper();installNoNetwork(args[0].equals("weather-place"));
         switch(args[0]) {
@@ -898,6 +1162,7 @@ public final class SidePanelChecks {
             case "images":images();break;
             case "status-icons":statusIcons();break;
             case "image-status-failures":imageStatusFailures();break;
+            case "multitask":multitask();break;
             default:throw new AssertionError("Unknown case");
         }
         check(connections.get()==0,"no network occurred");

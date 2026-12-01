@@ -258,7 +258,12 @@ public final class LucideIcons {
 
     /** Drawable，指定颜色。 */
     public static Drawable drawable(String name, int sizePx, int color) {
-        return new BitmapDrawable(null, bitmap(name, sizePx, color));
+        return drawable(name, sizePx, color, 0f);
+    }
+
+    /** Drawable，指定颜色与四周安全内边距（栅格单位）。 */
+    public static Drawable drawable(String name, int sizePx, int color, float padding) {
+        return new BitmapDrawable(null, bitmap(name, sizePx, color, padding));
     }
 
     // ------------------------------------------------------------ 与原生图标对齐
@@ -282,10 +287,18 @@ public final class LucideIcons {
      *         用这组内边距放 sizePx 的位图即可；量不到时返回 null，调用方保持原有铺满方式。
      */
     public static int[] matchNative(ImageView nativeIcon, String name, int boxWidth, int boxHeight) {
+        return matchNative(nativeIcon, name, boxWidth, boxHeight, 0f);
+    }
+
+    /**
+     * 视觉对齐：带安全内边距测量（{@code padding > 0} 时按含安全边距位图反算画布尺寸，
+     * 使实际墨迹与原生图标等大且四周保留完整描边不被位图边界裁切）。
+     */
+    public static int[] matchNative(ImageView nativeIcon, String name, int boxWidth, int boxHeight, float padding) {
         try {
             if (nativeIcon == null || boxWidth <= 0 || boxHeight <= 0 || !has(name)) return null;
             RectF target = nativeInk(nativeIcon);
-            float[] own = ink(name);
+            float[] own = ink(name, padding);
             if (target == null || own == null) return null;
             float ownMajor = Math.max(own[2] - own[0], own[3] - own[1]);
             float targetMajor = Math.max(target.width(), target.height());
@@ -304,16 +317,17 @@ public final class LucideIcons {
     }
 
     /** 本库图标的墨迹范围（比例），以参考尺寸渲染一次后缓存。 */
-    private static float[] ink(String name) {
-        float[] cached = INK.get(name);
+    private static float[] ink(String name, float padding) {
+        String key = padding > 0f ? name + "@" + padding : name;
+        float[] cached = INK.get(key);
         if (cached != null) return cached;
-        Bitmap bitmap = bitmap(name, INK_REFERENCE, 0xFF000000);
+        Bitmap bitmap = bitmap(name, INK_REFERENCE, 0xFF000000, padding);
         Rect bounds = alphaBounds(bitmap);
         bitmap.recycle();
         if (bounds == null) return null;
         float size = INK_REFERENCE;
         float[] result = {bounds.left / size, bounds.top / size, bounds.right / size, bounds.bottom / size};
-        INK.put(name, result);
+        INK.put(key, result);
         return result;
     }
 

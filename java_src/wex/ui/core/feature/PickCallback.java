@@ -21,6 +21,7 @@ import java.lang.reflect.Method;
 public final class PickCallback implements InvocationHandler {
 
     private final Activity activity;
+    private String lastKey;
 
     public PickCallback(Activity activity) {
         this.activity = activity;
@@ -29,6 +30,7 @@ public final class PickCallback implements InvocationHandler {
     /** 打开选图，选中后写回 key。 */
     public void pick(String key) {
         try {
+            lastKey = key;
             Method target = null;
             for (Method m : ImagePicker.class.getDeclaredMethods()) {
                 if ("pick".equals(m.getName()) && m.getParameterTypes().length == 3) {
@@ -63,10 +65,25 @@ public final class PickCallback implements InvocationHandler {
                     dev.mindlink.xposed.XposedBridge.log("WEX: 选图结果 -> " + saved);
                 } catch (Throwable ignore) {
                 }
+                refreshAfterPick();
             }
         } catch (Throwable ignore) {
         }
         return null;
+    }
+
+    private void refreshAfterPick() {
+        try {
+            if (GlobalWallpaper.KEY_PATH.equals(lastKey)
+                    || (lastKey != null && lastKey.startsWith("tab_bg_"))) {
+                HomeWallpaperFeature.refresh();
+            } else if (GlobalBackgroundFeature.KEY_PATH.equals(lastKey)) {
+                GlobalBackgroundFeature.refresh();
+            } else if (lastKey != null && lastKey.startsWith("bubble_bg_")) {
+                BubbleApply.refresh();
+            }
+        } catch (Throwable ignore) {
+        }
     }
 
     private void toast(String msg) {

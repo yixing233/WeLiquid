@@ -219,4 +219,8 @@
     <string name="wekit_sp_home_side_panel_action_already_added">Already added</string>
     <string name="wekit_sp_home_side_panel_move_up">Move up</string>
     <string name="wekit_sp_home_side_panel_move_down">Move down</string>
+    <string name="wekit_sp_home_side_panel_action_floating_window">Floating windows</string>
+    <string name="wekit_sp_home_side_panel_floating_windows_all">All</string>
+    <string name="wekit_sp_home_side_panel_floating_windows_tap_open">Tap to open WeChat floating windows</string>
+    <string name="wekit_sp_home_side_panel_floating_windows_more" formatted="true">%1$d more, view all</string>
 </resources>

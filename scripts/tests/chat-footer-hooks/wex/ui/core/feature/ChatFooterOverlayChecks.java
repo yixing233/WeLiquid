@@ -30,7 +30,11 @@ public final class ChatFooterOverlayChecks {
         linearPanelExpansion();
         resizedWindowKeepsAnimationOrigin();
         voiceInputKeepsUnderlay();
+        panelBackdropsUnifiedWithInputCard();
         multiSelectFloatingButtons();
+        customOfficialAccountFooter();
+        horizontalSlidePreservesOverlayAndTail();
+        initialCommitPreSeedsTailWithoutDrop();
         System.out.println("GREEN phone footer integration: " + assertions + " assertions");
     }
 
@@ -732,6 +736,21 @@ public final class ChatFooterOverlayChecks {
                 }
             }
         }
+        // Unified press effect on multi-select circular button: installs HeaderButtonRipple,
+        // suppresses native RippleDrawable, scales to 0.90f when pressed, releases back to 1f.
+        android.graphics.drawable.RippleDrawable nativeMultiRipple =
+                new android.graphics.drawable.RippleDrawable();
+        icons[1].setBackground(nativeMultiRipple);
+        bar.getViewTreeObserver().draw();
+        check(icons[1].getForeground() instanceof HeaderButtonRipple && icons[1].getBackground() == null,
+                "multi-select circular button binds unified HeaderButtonRipple and clears native RippleDrawable");
+        icons[1].getForeground().setState(new int[]{android.R.attr.state_pressed});
+        check(Math.abs(icons[1].getScaleX() - HeaderButtonRipple.PRESSED_SCALE) < 0.005f
+                        && Math.abs(icons[1].getScaleY() - HeaderButtonRipple.PRESSED_SCALE) < 0.005f,
+                "pressing multi-select button scales cleanly to " + HeaderButtonRipple.PRESSED_SCALE);
+        icons[1].getForeground().setState(new int[0]);
+        check(Math.abs(icons[1].getScaleX() - 1f) < 0.005f,
+                "releasing multi-select button restores scale=1f");
 
         // 2. Buttons with visible TextView labels become non-overlapping capsule pills.
         com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar textBar = new com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar(context);
@@ -847,14 +866,504 @@ public final class ChatFooterOverlayChecks {
         FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
         list.layoutItems();
         check(bar.getBackground() == originalBg && divider.getVisibility() == View.VISIBLE
-                && icons[0].getBackground() == itemBg && barLp.leftMargin == 0 && barLp.topMargin == 0
+                && icons[0].getBackground() == itemBg
+                && icons[1].getBackground() == nativeMultiRipple && icons[1].getForeground() == null
+                && barLp.leftMargin == 0 && barLp.topMargin == 0
                 && barLp.bottomMargin == 0 && root.getClipChildren() && root.getClipToPadding()
                 && list.tailHeight == 0,
                 "disabling floating footer fully restores multi-select bar, clips, and tail spacing");
 
+        // 6. "选到这里" floating overlay pill overlapping the multi-select bar is lifted above barTop - 12dp
+        // cleanly without shifting RecyclerView message rows, stays stable across frames, and restores on exit.
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", true);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout selRoot = new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(context);
+        com.tencent.mm.ui.chatting.view.MMChattingListView msgHost = new com.tencent.mm.ui.chatting.view.MMChattingListView(context);
+        RecyclerView msgList = new RecyclerView(context);
+        android.widget.TextView msgRowWithLabel = new android.widget.TextView(context);
+        msgRowWithLabel.setText("选到这里");
+        msgList.addView(msgRowWithLabel, new ViewGroup.LayoutParams(240, 44));
+        msgHost.addView(msgList, new ViewGroup.LayoutParams(400, 1000));
+
+        android.widget.LinearLayout selectToHerePill = new android.widget.LinearLayout(context);
+        selectToHerePill.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        selectToHerePill.clickable = true;
+        android.widget.TextView pillLabel = new android.widget.TextView(context);
+        pillLabel.setText("选到这里");
+        selectToHerePill.addView(pillLabel, new ViewGroup.LayoutParams(120, 40));
+        msgHost.addView(selectToHerePill, new ViewGroup.LayoutParams(140, 44));
+        selRoot.addView(msgHost, new ViewGroup.LayoutParams(400, 1000));
+
+        ChatFooter selFooter = new ChatFooter(context);
+        selRoot.addView(selFooter, new ViewGroup.MarginLayoutParams(400, 106));
+        selFooter.setVisibility(View.GONE);
+
+        com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar selBar = new com.tencent.mm.ui.chatting.ChattingFooterMoreBtnBar(context);
+        for (int i = 0; i < 4; i++) {
+            android.widget.ImageView btn = new android.widget.ImageView(context);
+            btn.clickable = true;
+            btn.setImageDrawable(new ColorDrawable(0xFF111111));
+            selBar.addView(btn, new ViewGroup.LayoutParams(94, 56));
+        }
+        selRoot.addView(selBar, new ViewGroup.MarginLayoutParams(376, 56));
+
+        selRoot.layout(0, 0, 400, 1000);
+        msgHost.layout(0, 0, 400, 1000);
+        msgList.layout(0, 0, 400, 1000);
+        msgRowWithLabel.layout(20, 910, 260, 954);
+        selectToHerePill.layout(130, 916, 270, 960);
+        pillLabel.layout(10, 2, 130, 42);
+        selBar.layout(12, 912, 388, 968);
+        for (int i = 0; i < 4; i++) selBar.getChildAt(i).layout(i * 94, 0, (i + 1) * 94, 56);
+        selRoot.attach();
+        dev.mindlink.xposed.XposedBridge.constructed(selBar);
+
+        for (int f = 0; f < 4; f++) {
+            selBar.getViewTreeObserver().draw();
+        }
+        int[] pillLoc = new int[2], barLoc = new int[2];
+        selectToHerePill.getLocationOnScreen(pillLoc);
+        selBar.getLocationOnScreen(barLoc);
+        check(Math.round(selectToHerePill.getTranslationY()) == -60
+                && pillLoc[1] + selectToHerePill.getHeight() <= barLoc[1] - 12,
+                "select-to-here pill is lifted >=12dp above floating multi-select bar (ty="
+                        + selectToHerePill.getTranslationY() + ")");
+        check(msgRowWithLabel.getTranslationY() == 0f,
+                "message TextView inside RecyclerView is never shifted by overlay lift");
+        float settledTy = selectToHerePill.getTranslationY();
+        for (int f = 0; f < 3; f++) {
+            selBar.getViewTreeObserver().draw();
+            check(Math.abs(selectToHerePill.getTranslationY() - settledTy) < 0.5f,
+                    "lifted select-to-here pill does not drift on repeated preDraw passes");
+        }
+        selBar.setVisibility(View.GONE);
+        selBar.getViewTreeObserver().draw();
+        check(selectToHerePill.getTranslationY() == 0f,
+                "hiding multi-select bar restores select-to-here pill translationY");
+
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", false);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+
         ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
         wex.ui.core.WexStore.INSTANCE.flags.clear();
         HostTargetResolver.fail = true;
+    }
+
+    private static void customOfficialAccountFooter() throws Throwable {
+        HostTargetResolver.fail = false;
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", true);
+        ChatGlassSurface.forced = ChatGlassSurface.LIQUID;
+        FloatingChatFooterFeature.init(ChatFooterOverlayChecks.class.getClassLoader());
+        FloatingChatFooterFeature.refresh();
+        android.os.Handler.drain();
+
+        android.app.Activity activity = new android.app.Activity();
+        com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout uiLayout =
+                new com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout(activity);
+        uiLayout.setPadding(0, 0, 0, 24);
+        uiLayout.paint.setAlpha(255);
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout root =
+                new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(activity);
+        root.insets = new android.view.WindowInsets();
+        root.insets.nav = 24;
+        RecyclerView list = new RecyclerView(activity);
+        root.addView(list, new ViewGroup.LayoutParams(400, 1000));
+
+        ChatFooter footer = new ChatFooter(activity);
+        ViewGroup footerRow = new ViewGroup(activity);
+        footerRow.addView(new EditText(activity), new ViewGroup.LayoutParams(400, 56));
+        footer.addView(footerRow, new ViewGroup.LayoutParams(400, 56));
+        ColorDrawable footerBg = new ColorDrawable(0xFFFFFFFF);
+        footer.setBackground(footerBg);
+        ViewGroup.MarginLayoutParams footerLp = new ViewGroup.MarginLayoutParams(400, 56);
+        root.addView(footer, footerLp);
+        footer.setVisibility(View.GONE);
+
+        com.tencent.mm.ui.chatting.ChatFooterCustom custom =
+                new com.tencent.mm.ui.chatting.ChatFooterCustom(activity);
+        ColorDrawable customOrigBg = new ColorDrawable(0xFFF7F7F7);
+        custom.setBackground(customOrigBg);
+        View hairline = new View(activity);
+        hairline.setBackground(new ColorDrawable(0xFFE0E0E0));
+        android.widget.LinearLayout switchBox = new android.widget.LinearLayout(activity);
+        ColorDrawable switchBg = new ColorDrawable(0xFFFFFFFF);
+        switchBox.setBackground(switchBg);
+        android.widget.ImageView switchIcon = new android.widget.ImageView(activity);
+        switchIcon.clickable = true;
+        switchBox.addView(switchIcon, new ViewGroup.LayoutParams(32, 32));
+
+        android.widget.LinearLayout menuRow = new android.widget.LinearLayout(activity);
+        menuRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        ColorDrawable menuRowBg = new ColorDrawable(0xFFF0F0F0);
+        menuRow.setBackground(menuRowBg);
+
+        android.widget.FrameLayout[] tabs = new android.widget.FrameLayout[3];
+        android.widget.ImageView[] vDividers = new android.widget.ImageView[3];
+        ColorDrawable opaqueTabBg = new ColorDrawable(0xFFFAFAFA);
+        android.graphics.drawable.Drawable transparentRipple = new android.graphics.drawable.Drawable();
+        for (int i = 0; i < 3; i++) {
+            android.widget.FrameLayout tab = new android.widget.FrameLayout(activity);
+            tab.clickable = true;
+            tab.setBackground(i == 0 ? opaqueTabBg : transparentRipple);
+            android.widget.ImageView vDiv = new android.widget.ImageView(activity);
+            vDiv.setImageDrawable(new ColorDrawable(0xFFDCDCDC));
+            android.widget.TextView label = new android.widget.TextView(activity);
+            label.setText("Menu" + i);
+            tab.addView(vDiv, new ViewGroup.LayoutParams(2, 32));
+            tab.addView(label, new ViewGroup.LayoutParams(100, 56));
+            menuRow.addView(tab, new ViewGroup.LayoutParams(116, 56));
+            tabs[i] = tab;
+            vDividers[i] = vDiv;
+        }
+        custom.addView(hairline, new ViewGroup.LayoutParams(400, 1));
+        custom.addView(switchBox, new ViewGroup.LayoutParams(48, 56));
+        custom.addView(menuRow, new ViewGroup.LayoutParams(352, 56));
+        ViewGroup.MarginLayoutParams customLp = new ViewGroup.MarginLayoutParams(400, 56);
+        root.addView(custom, customLp);
+        uiLayout.addView(root, new ViewGroup.LayoutParams(400, 1000));
+        activity.getWindow().getDecorView().insets = root.insets;
+        if (activity.getWindow().getDecorView() instanceof ViewGroup) {
+            ((ViewGroup) activity.getWindow().getDecorView()).addView(uiLayout, new ViewGroup.LayoutParams(400, 1000));
+        }
+
+        activity.getWindow().getDecorView().layout(0, 0, 400, 1000);
+        uiLayout.layout(0, 0, 400, 1000);
+        root.layout(0, 0, 400, 1000);
+        list.layout(0, 0, 400, 1000);
+        list.contentHeight = 2000;
+        list.scrollOffset = 1000;
+        footer.layout(0, 944, 400, 1000);
+        footerRow.layout(0, 0, 400, 56);
+        custom.layout(0, 944, 400, 1000);
+        hairline.layout(0, 0, 400, 1);
+        switchBox.layout(0, 0, 48, 56);
+        switchIcon.layout(8, 12, 40, 44);
+        menuRow.layout(48, 0, 400, 56);
+        for (int i = 0; i < 3; i++) {
+            tabs[i].layout(i * 116, 0, (i + 1) * 116, 56);
+            vDividers[i].layout(0, 12, 2, 44);
+        }
+        ((ViewGroup) activity.getWindow().getDecorView()).attach();
+        dev.mindlink.xposed.XposedBridge.constructed(footer);
+        dev.mindlink.xposed.XposedBridge.constructed(custom);
+        custom.getViewTreeObserver().draw();
+        // Simulate LinearLayout re-layout applying top=-(56+32), bottom=32, left=12, right=12.
+        custom.layout(12, 912, 388, 968);
+        for (int i = 0; i < 5; i++) {
+            list.layoutItems();
+            custom.getViewTreeObserver().draw();
+        }
+
+        check(custom.getBackground() instanceof ChatGlassSurface,
+                "Official Account ChatFooterCustom receives ChatGlassSurface background");
+        check(custom.getClipToOutline() && custom.getOutlineProvider() != null && custom.getElevation() == 4f,
+                "Official Account ChatFooterCustom enables rounded outline clip and elevation");
+        android.graphics.Outline outRect = new android.graphics.Outline();
+        custom.getOutlineProvider().getOutline(custom, outRect);
+        check(outRect.right == 376 && outRect.bottom == 56 && outRect.radius == 24f,
+                "Official Account ChatFooterCustom outline uses clamped corner radius (radius=" + outRect.radius + ")");
+        check(customLp.leftMargin == 12 && customLp.rightMargin == 12
+                        && customLp.bottomMargin == 32 && customLp.topMargin == -(56 + 32)
+                        && custom.getHeight() + customLp.topMargin + customLp.bottomMargin == 0,
+                "Official Account ChatFooterCustom clears gesture band with zero vertical layout slot");
+        check(list.getHeight() == 1000 && list.getPaddingBottom() == 0 && list.tailHeight == 88,
+                "Official Account ChatFooterCustom reserves RecyclerView tail obstruction without shrinking list");
+        check(ChatWindowInsetsCoordinator.isBottomOwned(activity.getWindow())
+                        && uiLayout.getPaddingBottom() == 0 && uiLayout.paint.getAlpha() == 0,
+                "Official Account ChatFooterCustom acquires bottom edge-to-edge and suppresses opaque strip");
+        check(hairline.getVisibility() == View.GONE,
+                "Official Account ChatFooterCustom hides top horizontal hairline divider");
+        check(((ColorDrawable) switchBox.getBackground()).getColor() == 0
+                        && ((ColorDrawable) menuRow.getBackground()).getColor() == 0
+                        && ((ColorDrawable) tabs[0].getBackground()).getColor() == 0,
+                "Official Account inner container and opaque resting tab backgrounds become transparent");
+        check(tabs[1].getBackground() == transparentRipple && vDividers[0].getVisibility() == View.VISIBLE,
+                "Official Account transparent touch ripple and 2px vertical tab dividers stay intact");
+        check(!(custom.getBackground() instanceof FloatingChatMultiSelectBar.ButtonsDrawable),
+                "Multi-select structural fallback never steals ChatFooterCustom when ChatFooter is GONE");
+
+        // Verify FROSTED and PLAIN material switching on ChatFooterCustom.
+        ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
+        FloatingChatFooterFeature.refresh();
+        android.os.Handler.drain();
+        check(custom.getBackground() instanceof android.graphics.drawable.GradientDrawable,
+                "PLAIN mode switches ChatFooterCustom to GradientDrawable");
+        ChatGlassSurface.forced = ChatGlassSurface.FROSTED;
+        FloatingChatFooterFeature.refresh();
+        android.os.Handler.drain();
+        check(custom.getBackground() instanceof ChatGlassSurface,
+                "FROSTED mode restores ChatGlassSurface on ChatFooterCustom");
+
+        // Verify seamless toggle: ChatFooterCustom -> ChatFooter (keyboard input) -> ChatFooterCustom.
+        custom.setVisibility(View.GONE);
+        footer.setVisibility(View.VISIBLE);
+        footer.getViewTreeObserver().draw();
+        custom.getViewTreeObserver().draw();
+        check(custom.getBackground() == customOrigBg && !custom.getClipToOutline()
+                        && customLp.leftMargin == 0 && customLp.topMargin == 0 && customLp.bottomMargin == 0
+                        && hairline.getVisibility() == View.VISIBLE && menuRow.getBackground() == menuRowBg,
+                "Switching to keyboard ChatFooter cleanly restores ChatFooterCustom appearance and inner chrome"
+                        + " (bg=" + (custom.getBackground() == customOrigBg)
+                        + " clip=" + custom.getClipToOutline()
+                        + " margins=" + customLp.leftMargin + "," + customLp.topMargin + "," + customLp.bottomMargin
+                        + " hairline=" + hairline.getVisibility()
+                        + " rowBg=" + (menuRow.getBackground() == menuRowBg) + ")");
+        check(ChatWindowInsetsCoordinator.isBottomOwned(activity.getWindow())
+                        && uiLayout.getPaddingBottom() == 0 && uiLayout.paint.getAlpha() == 0,
+                "Handoff to ChatFooter preserves bottom edge-to-edge ownership without flicker");
+
+        footer.setVisibility(View.GONE);
+        custom.setVisibility(View.VISIBLE);
+        custom.getViewTreeObserver().draw();
+        custom.layout(12, 912, 388, 968);
+        for (int i = 0; i < 4; i++) {
+            list.layoutItems();
+            footer.getViewTreeObserver().draw();
+            custom.getViewTreeObserver().draw();
+        }
+        check(custom.getBackground() instanceof ChatGlassSurface
+                        && customLp.bottomMargin == 32 && customLp.topMargin == -(56 + 32)
+                        && list.tailHeight == 88,
+                "Switching back from ChatFooter re-applies floating card style to ChatFooterCustom");
+
+        // RelativeLayout parent keeps side margins + bottom gap without negative topMargin.
+        android.widget.RelativeLayout relRoot = new android.widget.RelativeLayout(activity);
+        com.tencent.mm.ui.chatting.ChatFooterCustom relCustom =
+                new com.tencent.mm.ui.chatting.ChatFooterCustom(activity);
+        ViewGroup.MarginLayoutParams relLp = new android.widget.RelativeLayout.LayoutParams(400, 56);
+        relRoot.addView(relCustom, relLp);
+        relRoot.layout(0, 0, 400, 1000);
+        relCustom.layout(0, 944, 400, 1000);
+        relRoot.attach();
+        dev.mindlink.xposed.XposedBridge.constructed(relCustom);
+        relCustom.getViewTreeObserver().draw();
+        check(relLp.leftMargin == 12 && relLp.rightMargin == 12
+                        && relLp.bottomMargin == 8 && relLp.topMargin == 0,
+                "RelativeLayout ChatFooterCustom applies side margins and bottom gap without negative topMargin");
+
+        // Disabling floating footer restores everything including ChattingUILayout strip & tail spacer.
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", false);
+        FloatingChatFooterFeature.refresh();
+        android.os.Handler.drain();
+        list.layoutItems();
+        check(custom.getBackground() == customOrigBg && !custom.getClipToOutline()
+                        && hairline.getVisibility() == View.VISIBLE
+                        && switchBox.getBackground() == switchBg && menuRow.getBackground() == menuRowBg
+                        && tabs[0].getBackground() == opaqueTabBg
+                        && uiLayout.getPaddingBottom() == 24 && uiLayout.paint.getAlpha() == 255
+                        && list.tailHeight == 0,
+                "Disabling floating footer fully restores Official Account menu bar, layout padding, paint alpha, and tail");
+
+        ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
+        wex.ui.core.WexStore.INSTANCE.flags.clear();
+        HostTargetResolver.fail = true;
+    }
+
+    private static void panelBackdropsUnifiedWithInputCard() {
+        Tree tree = new Tree();
+        android.content.Context ctx = tree.footer.getContext();
+        RecyclerView list = messageList(tree);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+
+        ColorDrawable panelBg = new ColorDrawable(0xFFF7F7F7);
+        ColorDrawable appBg = new ColorDrawable(0xFFF7F7F7);
+        ColorDrawable flipperBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable gridBg = new ColorDrawable(0xFFF7F7F7);
+        ColorDrawable tileBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable smileyWrapBg = new ColorDrawable(0xFFEDEDED);
+        ColorDrawable stripBackdropBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable tabPillBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable emojiBodyBg = new ColorDrawable(0xFFF2F2F2);
+        ColorDrawable backspaceBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable dividerBg = new ColorDrawable(0xFFE0E0E0);
+
+        tree.panel.setBackground(panelBg);
+
+        // Deep More (AppPanel) subtree down to depth 8
+        tree.app.setBackground(appBg);
+        android.widget.LinearLayout outerBox = new android.widget.LinearLayout(ctx);
+        android.widget.LinearLayout innerBox = new android.widget.LinearLayout(ctx);
+        ViewGroup flipper = new ViewGroup(ctx);
+        flipper.setBackground(flipperBg);
+        ViewGroup appGrid = new ViewGroup(ctx);
+        appGrid.setBackground(gridBg);
+        android.widget.LinearLayout tile = new android.widget.LinearLayout(ctx);
+        tile.setBackground(tileBg);
+        android.widget.ImageView tileIcon = new android.widget.ImageView(ctx);
+        ColorDrawable iconDrawable = new ColorDrawable(0xFF191919);
+        tileIcon.setImageDrawable(iconDrawable);
+        tile.addView(tileIcon, new ViewGroup.LayoutParams(48, 48));
+        appGrid.addView(tile, new ViewGroup.LayoutParams(72, 72));
+        flipper.addView(appGrid, new ViewGroup.LayoutParams(400, 220));
+        innerBox.addView(flipper, new ViewGroup.LayoutParams(400, 220));
+        outerBox.addView(innerBox, new ViewGroup.LayoutParams(400, 220));
+        tree.app.addView(outerBox, new ViewGroup.LayoutParams(400, 220));
+
+        // Deep SmileyPanelImpl-like subtree: full-width tab strip View backdrop + small pill + body + backspace
+        ViewGroup smileyRoot = new ViewGroup(ctx);
+        smileyRoot.setBackground(smileyWrapBg);
+        ViewGroup tabBar = new ViewGroup(ctx);
+        View stripBackdrop = new View(ctx);
+        stripBackdrop.setBackground(stripBackdropBg);
+        View hairline = new View(ctx);
+        hairline.setBackground(dividerBg);
+        RecyclerView tabRecycler = new RecyclerView(ctx);
+        ViewGroup tabPill = new ViewGroup(ctx);
+        tabPill.setBackground(tabPillBg);
+        tabRecycler.addView(tabPill, new ViewGroup.LayoutParams(56, 44));
+        tabBar.addView(stripBackdrop, new ViewGroup.LayoutParams(400, 56));
+        tabBar.addView(hairline, new ViewGroup.LayoutParams(400, 1));
+        tabBar.addView(tabRecycler, new ViewGroup.LayoutParams(400, 56));
+        ViewGroup emojiBody = new ViewGroup(ctx);
+        emojiBody.setBackground(emojiBodyBg);
+        ViewGroup backspace = new ViewGroup(ctx);
+        backspace.setBackground(backspaceBg);
+        emojiBody.addView(backspace, new ViewGroup.LayoutParams(64, 48));
+        smileyRoot.addView(tabBar, new ViewGroup.LayoutParams(400, 56));
+        smileyRoot.addView(emojiBody, new ViewGroup.LayoutParams(400, 300));
+        tree.panel.addView(smileyRoot, new ViewGroup.LayoutParams(400, 356));
+
+        // Open More panel (mode = 3)
+        overlay.transition(3);
+        tree.panel.setVisibility(View.VISIBLE);
+        tree.footer.layout(0, 518, 400, 990);
+        tree.row.layout(0, 0, 400, 106);
+        tree.row.getChildAt(0).layout(0, 40, 400, 100);
+        tree.panel.layout(0, 116, 400, 336);
+        tree.app.layout(0, 0, 400, 220);
+        outerBox.layout(0, 0, 400, 220);
+        innerBox.layout(0, 0, 400, 220);
+        flipper.layout(0, 0, 400, 220);
+        appGrid.layout(0, 0, 400, 220);
+        tile.layout(20, 20, 92, 92);
+        tileIcon.layout(12, 12, 60, 60);
+        smileyRoot.layout(0, 0, 400, 220);
+        tabBar.layout(0, 0, 400, 56);
+        stripBackdrop.layout(0, 0, 400, 56);
+        hairline.layout(0, 55, 400, 56);
+        tabRecycler.layout(0, 0, 400, 56);
+        tabPill.layout(80, 6, 136, 50);
+        emojiBody.layout(0, 56, 400, 220);
+        backspace.layout(320, 100, 384, 148);
+        for (int i = 0; i < 6; i++) {
+            list.layoutItems();
+            overlay.apply(3, 0, 356, 10, 12, true);
+        }
+
+        check(tree.panel.getBackground() != panelBg && tree.app.getBackground() != appBg
+                        && flipper.getBackground() != flipperBg && appGrid.getBackground() != gridBg,
+                "deep More/AppPanel full-width containers are cleared to unify material with input card");
+        check(smileyRoot.getBackground() != smileyWrapBg && stripBackdrop.getBackground() != stripBackdropBg
+                        && emojiBody.getBackground() != emojiBodyBg,
+                "deep Emoji/SmileyPanel containers and full-width tab strip backdrop are cleared to unify material");
+        check(tile.getBackground() == tileBg && tabPill.getBackground() == tabPillBg
+                        && backspace.getBackground() == backspaceBg && hairline.getBackground() == dividerBg
+                        && tileIcon.getDrawable() == iconDrawable,
+                "small icon tiles, selected emoji tab pill, backspace button, thin divider, and icons stay intact");
+
+        overlay.restore();
+        check(tree.panel.getBackground() == panelBg && tree.app.getBackground() == appBg
+                        && flipper.getBackground() == flipperBg && appGrid.getBackground() == gridBg
+                        && smileyRoot.getBackground() == smileyWrapBg && stripBackdrop.getBackground() == stripBackdropBg
+                        && emojiBody.getBackground() == emojiBodyBg,
+                "restore recovers every cleared deep More and Emoji panel background");
+    }
+
+    /** Sliding a chat horizontally across window edges must never classify as TOO_SMALL, shrink
+     *  visibleFooterBounds horizontally, inflate rightMargin, or tear down overlay/tail spacing. */
+    private static void horizontalSlidePreservesOverlayAndTail() throws Throwable {
+        HostTargetResolver.fail = false;
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", true);
+        BubbleSettings.values.put("floating_chat_footer_side_margin", 12);
+        BubbleSettings.values.put("floating_chat_footer_bottom_gap", 10);
+        FloatingChatFooterFeature.init(ChatFooterOverlayChecks.class.getClassLoader());
+        FloatingChatFooterFeature.refresh();
+        android.os.Handler.drain();
+
+        android.content.Context context = new android.content.Context();
+        ViewGroup windowRoot = new ViewGroup(context);
+        windowRoot.layout(0, 0, 400, 1000);
+        windowRoot.attach();
+
+        Tree tree = new Tree();
+        tree.root.detach();
+        windowRoot.addView(tree.root, new ViewGroup.LayoutParams(400, 1000));
+        RecyclerView list = messageList(tree);
+        tree.footer.layout(12, 874, 388, 1346);
+        tree.row.layout(0, 0, 376, 106);
+        tree.row.getChildAt(0).layout(0, 40, 376, 100);
+        tree.panel.layout(0, 116, 376, 472);
+        dev.mindlink.xposed.XposedBridge.constructed(tree.footer);
+        for (int i = 0; i < 6; i++) {
+            list.layoutItems();
+            tree.footer.getViewTreeObserver().draw();
+        }
+        java.lang.reflect.Method existing = FloatingChatFooterFeature.class.getDeclaredMethod("existing", View.class);
+        existing.setAccessible(true);
+        Object state = existing.invoke(null, tree.footer);
+        java.lang.reflect.Field overlayField = state.getClass().getDeclaredField("overlay");
+        overlayField.setAccessible(true);
+        check(overlayField.get(state) instanceof ChatFooterOverlay, "settled chat installs overlay before slide");
+        check(list.tailHeight == 126, "settled chat establishes 126px tail before slide");
+
+        Rect bounds = new Rect();
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
+        for (float tx : new float[]{400f, 280f, 180f, 60f}) {
+            tree.root.setTranslationX(tx);
+            check(FloatingFooterLayout.isHorizontallySliding(tree.root),
+                    "host is recognized as horizontally sliding at tx=" + tx);
+            check(FloatingFooterLayout.contentBounds(tree.root, bounds) && bounds.width() == 400,
+                    "contentBounds retains full 400px window width during slide tx=" + tx);
+            check(FloatingFooterLayout.visibleFooterBounds(tree.footer).width() == tree.footer.getWidth(),
+                    "visibleFooterBounds avoids horizontal outline clipping during slide tx=" + tx);
+            for (int f = 0; f < 3; f++) {
+                list.layoutItems();
+                tree.footer.getViewTreeObserver().draw();
+            }
+            check(overlayField.get(state) instanceof ChatFooterOverlay,
+                    "horizontal slide never tears down overlay at tx=" + tx);
+            check(list.tailHeight == 126, "horizontal slide preserves tailHeight=126 at tx=" + tx);
+            check(lp.rightMargin == 12 && lp.leftMargin == 12,
+                    "horizontal slide keeps symmetric 12px side margins at tx=" + tx);
+        }
+
+        tree.root.setTranslationX(0f);
+        check(!FloatingFooterLayout.isHorizontallySliding(tree.root),
+                "resting at tx=0 exits horizontal sliding state");
+        wex.ui.core.WexStore.INSTANCE.flags.put("floating_chat_footer_enabled", false);
+        FloatingChatFooterFeature.refresh();
+        android.os.Handler.drain();
+        BubbleSettings.values.clear();
+    }
+
+    /** First margin commit must synchronously seed ChatTailSpacer before the RecyclerView grows
+     *  behind the footer, so messages never drop down and snap back up across 3 settling frames. */
+    private static void initialCommitPreSeedsTailWithoutDrop() {
+        Tree tree = new Tree();
+        RecyclerView list = new RecyclerView(tree.footer.getContext());
+        tree.root.addView(list, 0, new ViewGroup.LayoutParams(400, 874));
+        list.layout(0, 0, 400, 874);
+        list.contentHeight = 2000;
+        list.scrollOffset = 2000 - 874;
+
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        check(!overlay.apply(0, 0, 356, 10, 12, true), "pass 1 remains candidate");
+        check(!overlay.apply(0, 0, 356, 10, 12, true), "pass 2 settles candidate");
+        check(overlay.apply(0, 0, 356, 10, 12, true), "pass 3 commits negative footer margins");
+
+        check(list.decorations.size() == 1, "initial commit attaches ChatTailSpacer immediately");
+        h3 state = new h3(); state.count = 1;
+        Rect offsets = new Rect();
+        list.decorations.get(0).getItemOffsets(offsets, new View(tree.footer.getContext()), list, state);
+        check(offsets.bottom == 126, "initial commit pre-seeds 126px tail offset before list expansion");
+
+        // Now the LinearLayout expands RecyclerView to full 1000px height on the very next layout pass.
+        list.layout(0, 0, 400, 1000);
+        list.layoutItems();
+        check(list.tailHeight == 126, "expanded list immediately receives 126px tail on frame 1");
+        check(list.contentHeight - list.scrollOffset == 874,
+                "last message stays anchored at y=874 with zero downward drop on initial commit");
+        overlay.restore();
     }
 
     private static final class Tree {

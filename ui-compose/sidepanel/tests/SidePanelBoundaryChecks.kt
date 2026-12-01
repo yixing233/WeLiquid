@@ -18,9 +18,11 @@ import dev.mindlink.sidepanel.vendor.wekit.DateTimeCardConfig
 import dev.mindlink.sidepanel.vendor.wekit.HITOKOTO_CATEGORY_CODES
 import dev.mindlink.sidepanel.vendor.wekit.HitokotoCardConfig
 import dev.mindlink.sidepanel.vendor.wekit.HitokotoUiState
+import dev.mindlink.sidepanel.vendor.wekit.HomeSidePanelActionKind
 import dev.mindlink.sidepanel.vendor.wekit.HomeSidePanelCardRuntimeState
 import dev.mindlink.sidepanel.vendor.wekit.HomeSidePanelState
 import dev.mindlink.sidepanel.vendor.wekit.HomeSidePanelRoute
+import dev.mindlink.sidepanel.vendor.wekit.homeSidePanelActionSpec
 import dev.mindlink.sidepanel.vendor.wekit.WeatherIconKind
 import dev.mindlink.sidepanel.vendor.wekit.weatherIconKind
 import dev.mindlink.sidepanel.vendor.wekit.moveSidePanelCard
@@ -373,6 +375,44 @@ object SidePanelBoundaryChecks {
         verify(next.currentState.value == Recomposer.State.ShutDown && owner.registry.observerCount == 0, "Destroy cancels and removes lifecycle observer")
     }
 
+    private fun floatingWindowsContracts() {
+        val base = snapshot(bundle("categories" to "a"), "ready")
+        val without = HomeSidePanelState(base, emptyMap(), emptyMap())
+        verify(!without.uiState.floatingWindows.available && without.uiState.floatingWindows.items.isEmpty(),
+            "Absent floatingWindows defaults safely to unavailable")
+        without.dispose()
+
+        val icon = Bitmap()
+        val item0 = bundle("index" to 0, "title" to "浮窗网页", "subtitle" to "微信文章", "iconKey" to "multitask:icon:0")
+        val item1 = bundle("index" to 1, "title" to "小程序")
+        val fwBundle = bundle("available" to true, "count" to 2).apply {
+            putParcelableArrayList("items", arrayListOf(item0, item1))
+        }
+        val withFw = Bundle(base).apply { putBundle("floatingWindows", fwBundle) }
+        val events = mutableListOf<String>()
+        val state = HomeSidePanelState(
+            withFw,
+            mapOf("multitask:icon:0" to icon),
+            mapOf(
+                "open_floating_windows" to Runnable { events += "all" },
+                "open_floating_window:0" to Runnable { events += "item0" },
+            ),
+        )
+        verify(state.uiState.floatingWindows.available && state.uiState.floatingWindows.count == 2,
+            "Floating windows summary decoded from snapshot")
+        verify(state.uiState.floatingWindows.items.size == 2
+                && state.uiState.floatingWindows.items[0].title == "浮窗网页"
+                && state.uiState.floatingWindows.items[0].iconBitmap === icon,
+            "Floating window items and icon bitmap preserved")
+        state.lifecycle(true)
+        state.openFloatingWindows()
+        state.openFloatingWindow(0)
+        verify(events == listOf("all", "item0"), "Floating window callbacks dispatch while active")
+        val spec = homeSidePanelActionSpec(HomeSidePanelActionKind.FLOATING_WINDOW)
+        verify(spec.kind == HomeSidePanelActionKind.FLOATING_WINDOW, "FLOATING_WINDOW action spec resolved")
+        state.dispose()
+    }
+
     @JvmStatic
     fun main(args: Array<String>) = runBlocking {
         // mutableStateOf below is provided by the actual alpha13 runtime, not an Android/Compose fixture.
@@ -381,6 +421,7 @@ object SidePanelBoundaryChecks {
         editorCallbacksStayActive()
         settingsAndReorderContracts()
         dragStateContracts()
+        floatingWindowsContracts()
         realRecomposerLifecycle()
         println("PASS: dedicated side-panel boundary checks ($assertions assertions, real pinned runtime; Android UI/rendering NOT tested)")
     }

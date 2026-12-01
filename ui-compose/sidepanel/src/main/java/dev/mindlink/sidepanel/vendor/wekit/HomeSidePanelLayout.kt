@@ -37,6 +37,7 @@ enum class HomeSidePanelActionKind {
     RESTART_WECHAT,
     FORCE_STOP_WECHAT,
     MARK_ALL_READ,
+    FLOATING_WINDOW,
 }
 enum class HomeSidePanelCardType {
     DATE_TIME,

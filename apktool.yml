@@ -23,9 +23,9 @@ unknownFiles:
   META-INF/xposed/module.prop: 8
   META-INF/xposed/scope.list: 8
 doNotCompress:
-- classes.dex
 - resources.arsc
 - png
 - jpg
+- webp
 - assets/dexopt/baseline.prof
 - assets/dexopt/baseline.profm

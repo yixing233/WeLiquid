@@ -62,6 +62,12 @@ public final class FeatureBootstrap {
                 GlobalBackgroundFeature.init();
             }
         });
+        start("首页壁纸", new Initializer() {
+            @Override
+            public void run() {
+                HomeWallpaperFeature.init();
+            }
+        });
         start("首页底栏", new Initializer() {
             @Override
             public void run() {
@@ -99,6 +105,15 @@ public final class FeatureBootstrap {
         });
         start("通用顶栏卡片", new Initializer() {
             @Override public void run() { NativeTopBarCards.init(); }
+        });
+        start("头像圆角", new Initializer() {
+            @Override public void run() { AvatarCornerFeature.init(selectedHostLoader(lpparam)); }
+        });
+        start("加号菜单卡片", new Initializer() {
+            @Override public void run() { PlusMenuCard.init(); }
+        });
+        start("发现页卡片", new Initializer() {
+            @Override public void run() { DiscoverPageCards.init(); }
         });
     }
 

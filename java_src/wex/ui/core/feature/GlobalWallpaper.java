@@ -6,6 +6,9 @@ import android.graphics.drawable.BitmapDrawable;
 import android.view.View;
 import android.widget.ImageView;
 
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+
 import wex.ui.core.WexStore;
 
 /**
@@ -26,12 +29,22 @@ public final class GlobalWallpaper {
     public static final String KEY_PATH = "tab_bg_global";
     private static final String KEY_ALPHA = "tab_bg_alpha_0";
     private static final int DEFAULT_ALPHA = 70;
+    private static final int MAX_CACHED_BITMAPS = 4;
+    private static final int TAG_BITMAP_KEY = 0x7E000222;
 
-    private static String cachedPath;
-    private static Bitmap cachedBitmap;
-    private static long cachedModified, cachedLength;
+    private static final LinkedHashMap<String, CachedBitmap> BITMAPS =
+            new LinkedHashMap<String, CachedBitmap>(8, 0.75f, true);
     private static final java.util.WeakHashMap<View, SampleImage> SAMPLES =
             new java.util.WeakHashMap<View, SampleImage>();
+
+    private static final class CachedBitmap {
+        final Bitmap bitmap;
+        final long modified, length;
+
+        CachedBitmap(Bitmap bitmap, long modified, long length) {
+            this.bitmap = bitmap; this.modified = modified; this.length = length;
+        }
+    }
 
     private static final class SampleImage {
         final Bitmap source;
@@ -61,12 +74,23 @@ public final class GlobalWallpaper {
 
     /** 供新全局背景蒙层按路径加载位图（带缓存与失败置空）。 */
     public static synchronized void loadInto(ImageView view, String path) {
+        applyTo(view, path);
+    }
+
+    /** 仅当文件或解码位图变化时更新 ImageView，避免每帧重复 setImageDrawable。 */
+    static synchronized boolean applyTo(ImageView view, String path) {
+        if (view == null) return false;
         Bitmap bitmap = bitmapFor(path);
-        if (bitmap != null && !bitmap.isRecycled()) {
-            view.setImageDrawable(new BitmapDrawable(view.getResources(), bitmap));
-        } else {
+        if (bitmap == null || bitmap.isRecycled()) {
             view.setImageDrawable(null);
+            view.setTag(TAG_BITMAP_KEY, null);
+            return false;
         }
+        if (view.getDrawable() == null || view.getTag(TAG_BITMAP_KEY) != bitmap) {
+            view.setImageDrawable(new BitmapDrawable(view.getResources(), bitmap));
+            view.setTag(TAG_BITMAP_KEY, bitmap);
+        }
+        return true;
     }
 
     /** Stable identity per root/file revision, with the same CENTER_CROP geometry as the overlay. */
@@ -96,44 +120,68 @@ public final class GlobalWallpaper {
     static String currentPath() {
         try {
             String path = WexStore.INSTANCE.getString(KEY_PATH, "");
-            return path == null ? "" : path;
+            return path == null ? "" : path.trim();
         } catch (Throwable ignored) {
             return "";
         }
     }
 
+    /** 首页全局壁纸优先，未配置时回落到旧的四页分页壁纸键。 */
+    static String homePath() {
+        String path = currentPath();
+        if (path.length() > 0) return path;
+        for (int i = 0; i < 4; i++) {
+            try {
+                String legacy = WexStore.INSTANCE.getString("tab_bg_" + i, "");
+                if (legacy != null && legacy.trim().length() > 0) return legacy.trim();
+            } catch (Throwable ignored) { }
+        }
+        return "";
+    }
+
     private static synchronized Bitmap bitmapFor(String path) {
-        if (path == null || path.length() == 0) {
+        if (path == null) return null;
+        String clean = path.trim();
+        if (clean.startsWith("file://")) clean = clean.substring(7);
+        if (clean.length() == 0) return null;
+        java.io.File file = new java.io.File(clean);
+        if (!file.exists()) {
+            BITMAPS.remove(clean);
             return null;
         }
-        java.io.File file = new java.io.File(path);
         long modified = file.lastModified(), length = file.length();
-        if (!path.equals(cachedPath) || cachedBitmap == null || cachedBitmap.isRecycled()
-                || modified != cachedModified || length != cachedLength) {
-            Bitmap decoded;
-            try {
-                BitmapFactory.Options bounds = new BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                BitmapFactory.decodeFile(path, bounds);
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = 1;
-                while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2560) {
-                    options.inSampleSize *= 2;
-                }
-                decoded = BitmapFactory.decodeFile(path, options);
-            } catch (Throwable ignored) {
-                decoded = null;
-            }
-            if (decoded == null) {
-                return null;
-            }
-            cachedBitmap = decoded;
-            cachedPath = path;
-            cachedModified = modified;
-            cachedLength = length;
-            SAMPLES.clear();
+        CachedBitmap cached = BITMAPS.get(clean);
+        if (cached != null && cached.bitmap != null && !cached.bitmap.isRecycled()
+                && cached.modified == modified && cached.length == length) {
+            return cached.bitmap;
         }
-        return cachedBitmap;
+        Bitmap decoded;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(clean, bounds);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = 1;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2560) {
+                options.inSampleSize *= 2;
+            }
+            decoded = BitmapFactory.decodeFile(clean, options);
+        } catch (Throwable ignored) {
+            decoded = null;
+        }
+        if (decoded == null) {
+            BITMAPS.remove(clean);
+            return null;
+        }
+        BITMAPS.put(clean, new CachedBitmap(decoded, modified, length));
+        while (BITMAPS.size() > MAX_CACHED_BITMAPS) {
+            Iterator<String> it = BITMAPS.keySet().iterator();
+            if (!it.hasNext()) break;
+            it.next();
+            it.remove();
+        }
+        SAMPLES.clear();
+        return decoded;
     }
 
     /** 当前不透明度 0~255。 */

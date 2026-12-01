@@ -32,7 +32,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -49,6 +51,7 @@ final class FloatingChatMultiSelectBar {
     private static final String FOOTER = "com.tencent.mm.pluginsdk.ui.chat.ChatFooter";
     private static final String PANEL = "com.tencent.mm.pluginsdk.ui.chat.ChatFooterBottom";
     private static final String FOOTER_CUSTOM = "com.tencent.mm.pluginsdk.ui.chat.ChatFooterCustom";
+    private static final String FOOTER_CUSTOM_UI = "com.tencent.mm.ui.chatting.ChatFooterCustom";
     private static final String LAYOUT = "com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout";
     private static final String SCROLL = "com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout";
     private static final String LIST_HOST = "com.tencent.mm.ui.chatting.view.MMChattingListView";
@@ -71,8 +74,12 @@ final class FloatingChatMultiSelectBar {
             Class<?> type = Class.forName(MORE_BAR, false, loader);
             XC_MethodHook hook = new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (!param.hasThrowable() && param.thisObject instanceof View) {
-                        observe((View) param.thisObject);
+                    try {
+                        if (!param.hasThrowable() && param.thisObject instanceof View) {
+                            observe((View) param.thisObject);
+                        }
+                    } catch (Throwable error) {
+                        log("hook error=" + error.getClass().getSimpleName());
                     }
                 }
             };
@@ -89,49 +96,65 @@ final class FloatingChatMultiSelectBar {
     }
 
     static void onAttached(View view) {
-        if (view != null && isType(view, MORE_BAR)) observe(view);
+        try {
+            if (view != null && isType(view, MORE_BAR)) observe(view);
+        } catch (Throwable error) {
+            log("attach error=" + error.getClass().getSimpleName());
+        }
     }
 
     static void refresh() {
-        config = new Config();
-        for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
-            State state = ref.get();
-            if (state != null) {
-                state.watch();
-                state.apply();
+        try {
+            config = new Config();
+            for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
+                State state = ref.get();
+                if (state != null) {
+                    state.watch();
+                    state.apply();
+                }
             }
+        } catch (Throwable error) {
+            log("refresh error=" + error.getClass().getSimpleName());
         }
     }
 
     static void discoverFromHiddenFooter(View footer, View scroll, View layout) {
-        if (!config.enabled || footer == null || !footer.isAttachedToWindow() || footer.isShown()) return;
-        for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
-            State state = ref.get();
-            if (state == null) continue;
-            View bar = state.barRef.get();
-            if (bar != null && bar.isAttachedToWindow() && bar.isShown()
-                    && (sameHost(bar, scroll) || sameHost(bar, layout))) {
-                state.watch();
-                state.apply();
-                return;
+        try {
+            if (!config.enabled || footer == null || !footer.isAttachedToWindow() || footer.isShown()) return;
+            for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
+                State state = ref.get();
+                if (state == null) continue;
+                View bar = state.barRef.get();
+                if (bar != null && bar.isAttachedToWindow() && bar.isShown()
+                        && (sameHost(bar, scroll) || sameHost(bar, layout))) {
+                    state.watch();
+                    state.apply();
+                    return;
+                }
             }
+            View found = findCandidate(footer, scroll);
+            if (found == null && layout != null && layout != scroll) {
+                found = findCandidate(footer, layout);
+            }
+            if (found != null) observe(found);
+        } catch (Throwable error) {
+            log("discover error=" + error.getClass().getSimpleName());
         }
-        View found = findCandidate(footer, scroll);
-        if (found == null && layout != null && layout != scroll) {
-            found = findCandidate(footer, layout);
-        }
-        if (found != null) observe(found);
     }
 
     static void onFooterShown(View footer, View scroll, View layout) {
-        if (footer == null || !footer.isShown()) return;
-        for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
-            State state = ref.get();
-            if (state == null) continue;
-            View bar = state.barRef.get();
-            if (bar != null && !bar.isShown() && (sameHost(bar, scroll) || sameHost(bar, layout))) {
-                state.release(false, true);
+        try {
+            if (footer == null || !footer.isShown()) return;
+            for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
+                State state = ref.get();
+                if (state == null) continue;
+                View bar = state.barRef.get();
+                if (bar != null && !bar.isShown() && (sameHost(bar, scroll) || sameHost(bar, layout))) {
+                    state.release(false, true);
+                }
             }
+        } catch (Throwable error) {
+            log("footer-shown error=" + error.getClass().getSimpleName());
         }
     }
 
@@ -176,8 +199,10 @@ final class FloatingChatMultiSelectBar {
                     || "androidx.appcompat.widget.Toolbar".equals(name)) continue;
             if (!view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) continue;
             if (isType(view, MORE_BAR)) return view;
-            if (structural == null && view != root && view instanceof ViewGroup
-                    && !isExcludedStructural(view, name) && looksLikeActionBar((ViewGroup) view, root)) {
+            boolean rootHost = view == root;
+            if (!rootHost && isExcludedStructural(view, name)) continue;
+            if (structural == null && !rootHost && view instanceof ViewGroup
+                    && looksLikeActionBar((ViewGroup) view, root)) {
                 structural = view;
             }
             if (depth < 4 && view instanceof ViewGroup) {
@@ -192,7 +217,7 @@ final class FloatingChatMultiSelectBar {
     }
 
     private static boolean isExcludedStructural(View view, String name) {
-        if (isType(view, FOOTER) || isType(view, FOOTER_CUSTOM) || isType(view, PANEL)
+        if (isType(view, FOOTER) || isType(view, FOOTER_CUSTOM) || isType(view, FOOTER_CUSTOM_UI) || isType(view, PANEL)
                 || isType(view, LAYOUT) || isType(view, SCROLL)) return true;
         return name.contains("TipsBar") || name.contains("ActionBar") || name.contains("Toolbar");
     }
@@ -363,6 +388,8 @@ final class FloatingChatMultiSelectBar {
         final WeakReference<View> barRef;
         ViewTreeObserver observer;
         ButtonsDrawable drawable;
+        final FloatingButtonPress.Group press = new FloatingButtonPress.Group();
+        final List<View> buttonViews = new ArrayList<>();
         Drawable originalBackground;
         ViewOutlineProvider originalOutline;
         boolean originalClipToOutline, originalClipChildren, originalClipToPadding;
@@ -377,6 +404,7 @@ final class FloatingChatMultiSelectBar {
         final Map<View, Integer> hiddenDividers = new IdentityHashMap<>();
         final Map<View, Drawable> clearedBackgrounds = new IdentityHashMap<>();
         final Map<View, Drawable> clearedReplacements = new IdentityHashMap<>();
+        final Map<View, Float[]> liftedOverlays = new IdentityHashMap<>();
 
         State(View bar) { this.barRef = new WeakReference<>(bar); }
 
@@ -398,18 +426,26 @@ final class FloatingChatMultiSelectBar {
         }
 
         @Override public boolean onPreDraw() {
-            apply();
+            try { apply(); } catch (Throwable error) { log("preDraw error=" + error.getClass().getSimpleName()); }
             return true;
         }
 
         @Override public void onViewAttachedToWindow(View v) {
-            watch();
-            apply();
+            try {
+                watch();
+                apply();
+            } catch (Throwable error) {
+                log("attach error=" + error.getClass().getSimpleName());
+            }
         }
 
         @Override public void onViewDetachedFromWindow(View v) {
-            unwatch();
-            release(true, false);
+            try {
+                unwatch();
+                release(true, false);
+            } catch (Throwable error) {
+                log("detach error=" + error.getClass().getSimpleName());
+            }
         }
 
         void apply() {
@@ -433,6 +469,8 @@ final class FloatingChatMultiSelectBar {
                 List<View> items = new ArrayList<>();
                 collectActionItems(row, items, density);
                 if (items.size() < 2) {
+                    press.clear();
+                    buttonViews.clear();
                     if (drawable != null) {
                         drawable.clearButtons();
                     }
@@ -455,11 +493,19 @@ final class FloatingChatMultiSelectBar {
 
                 if (bar.getWidth() > 0 && bar.getHeight() > 0) {
                     List<RectF> buttons = new ArrayList<>(items.size());
-                    computeButtons(barGroup, row, items, buttons, density);
+                    buttonViews.clear();
+                    computeButtons(barGroup, row, items, buttons, buttonViews, density);
                     if (!buttons.isEmpty()) {
                         boolean dark = SettingsTheme.isDark(bar.getContext());
                         if (drawable == null) drawable = new ButtonsDrawable(barGroup);
-                        boolean updated = drawable.update(buttons, density, dark, config.glass,
+                        Set<View> livePress = new HashSet<>();
+                        for (int i = 0; i < buttons.size(); i++) {
+                            RectF r = buttons.get(i);
+                            View bound = press.bind(barGroup, buttonViews.get(i), r, r.height() / 2f, dark, drawable::invalidateSelf);
+                            if (bound != null) livePress.add(bound);
+                        }
+                        press.prune(livePress);
+                        boolean updated = drawable.update(buttons, buttonViews, press, density, dark, config.glass,
                                 config.glassBlur, config.elevation);
                         if (bar.getBackground() != drawable) bar.setBackground(drawable);
                         if (bar.getOutlineProvider() != null) bar.setOutlineProvider(null);
@@ -468,8 +514,11 @@ final class FloatingChatMultiSelectBar {
                         if (barGroup.getClipChildren()) barGroup.setClipChildren(false);
                         if (barGroup.getClipToPadding()) barGroup.setClipToPadding(false);
                         if (updated) bar.invalidate();
+                    } else {
+                        press.clear();
                     }
                     updateTail(barGroup);
+                    liftCoveredOverlays(barGroup, density);
                 }
             } catch (Throwable error) {
                 log("apply error=" + error.getClass().getSimpleName());
@@ -655,7 +704,184 @@ final class FloatingChatMultiSelectBar {
             return a.getParent() instanceof View ? (View) a.getParent() : null;
         }
 
+        private void liftCoveredOverlays(ViewGroup bar, float density) {
+            View scroll = ancestor(bar, SCROLL);
+            View layout = ancestor(bar, LAYOUT);
+            View root = layout != null ? layout : (scroll != null ? scroll
+                    : (bar.getParent() instanceof View ? (View) bar.getParent() : null));
+            if (!(root instanceof ViewGroup) || root.getWidth() <= 0 || root.getHeight() <= 0) {
+                restoreLiftedOverlays();
+                return;
+            }
+            int[] barAt = new int[2], targetAt = new int[2];
+            location(bar, barAt);
+            int barTopScreen = barAt[1];
+            int desiredBottom = barTopScreen - Math.round(12f * density);
+            int hostW = root.getWidth(), hostH = root.getHeight();
+            int minH = Math.round(24f * density), maxH = Math.round(68f * density);
+            int maxW = Math.round(hostW * 0.65f);
+            int overlapTol = Math.round(8f * density);
+            View barParent = bar.getParent() instanceof View ? (View) bar.getParent() : null;
+
+            Set<View> candidates = Collections.newSetFromMap(new IdentityHashMap<>());
+            ArrayDeque<View> queue = new ArrayDeque<>();
+            ArrayDeque<Integer> depths = new ArrayDeque<>();
+            queue.add(root);
+            depths.add(0);
+            int visited = 0;
+            while (!queue.isEmpty() && visited < 160) {
+                View view = queue.removeFirst();
+                int depth = depths.removeFirst();
+                visited++;
+                if (view == null || view == bar || !view.isShown() || view.getAlpha() <= 0f
+                        || view.getWidth() <= 0 || view.getHeight() <= 0) continue;
+                String name = view.getClass().getName();
+                if (FOOTER.equals(name) || PANEL.equals(name)
+                        || "androidx.appcompat.widget.ActionBarContainer".equals(name)
+                        || "androidx.appcompat.widget.Toolbar".equals(name)
+                        || "com.tencent.mm.ui.tipsbar.ChatTipsBarGroup".equals(name)) continue;
+                if (isType(view, "androidx.recyclerview.widget.RecyclerView")
+                        || LIST_A.equals(name) || LIST_B.equals(name)) continue;
+
+                if (view instanceof TextView && isSelectToHereText((TextView) view)) {
+                    View pill = resolveOverlayContainer(view, root, barParent, density, hostH);
+                    if (pill != null && pill != bar) candidates.add(pill);
+                } else if (view != root && view != barParent
+                        && !LAYOUT.equals(name) && !SCROLL.equals(name) && !LIST_HOST.equals(name)
+                        && view.getHeight() >= minH && view.getHeight() <= maxH
+                        && view.getWidth() <= maxW
+                        && (view.isClickable() || hasVisibleTextChild(view))) {
+                    Float[] existing = liftedOverlays.get(view);
+                    float curTy = view.getTranslationY();
+                    float origTy = existing == null || Math.abs(curTy - existing[1]) > 0.5f ? curTy : existing[0];
+                    location(view, targetAt);
+                    float nativeBottom = targetAt[1] - curTy + origTy + view.getHeight();
+                    if (nativeBottom > barTopScreen - overlapTol) {
+                        candidates.add(view);
+                    }
+                }
+
+                if (depth < 8 && view instanceof ViewGroup) {
+                    ViewGroup group = (ViewGroup) view;
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        queue.addLast(group.getChildAt(i));
+                        depths.addLast(depth + 1);
+                    }
+                }
+            }
+
+            // Keep outer container if both container and a descendant matched.
+            Set<View> matched = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (View c : candidates) {
+                boolean hasMatchedAncestor = false;
+                for (View p = c.getParent() instanceof View ? (View) c.getParent() : null;
+                     p != null && p != root;
+                     p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+                    if (candidates.contains(p)) { hasMatchedAncestor = true; break; }
+                }
+                if (!hasMatchedAncestor) matched.add(c);
+            }
+
+            for (Iterator<Map.Entry<View, Float[]>> it = liftedOverlays.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<View, Float[]> entry = it.next();
+                View target = entry.getKey();
+                if (!matched.contains(target)) {
+                    Float[] st = entry.getValue();
+                    if (target != null && Math.abs(target.getTranslationY() - st[1]) <= 0.5f) {
+                        target.setTranslationY(st[0]);
+                    }
+                    it.remove();
+                }
+            }
+
+            for (View target : matched) {
+                float curTy = target.getTranslationY();
+                Float[] st = liftedOverlays.get(target);
+                if (st == null) {
+                    st = new Float[]{curTy, curTy};
+                    liftedOverlays.put(target, st);
+                } else if (Math.abs(curTy - st[1]) > 0.5f) {
+                    st[0] = curTy;
+                }
+                location(target, targetAt);
+                float nativeBottom = targetAt[1] - curTy + st[0] + target.getHeight();
+                if (nativeBottom > desiredBottom) {
+                    float wantedTy = st[0] + (desiredBottom - nativeBottom);
+                    if (Math.abs(curTy - wantedTy) > 0.5f) target.setTranslationY(wantedTy);
+                    st[1] = wantedTy;
+                    View p = target.getParent() instanceof View ? (View) target.getParent() : null;
+                    for (int lvl = 0; lvl < 3 && p instanceof ViewGroup; lvl++) {
+                        ensureUnclipped((ViewGroup) p);
+                        if (p == root) break;
+                        p = p.getParent() instanceof View ? (View) p.getParent() : null;
+                    }
+                } else if (Math.abs(curTy - st[0]) > 0.5f && Math.abs(curTy - st[1]) <= 0.5f) {
+                    target.setTranslationY(st[0]);
+                    st[1] = st[0];
+                }
+            }
+        }
+
+        private void restoreLiftedOverlays() {
+            for (Map.Entry<View, Float[]> entry : liftedOverlays.entrySet()) {
+                View target = entry.getKey();
+                Float[] st = entry.getValue();
+                if (target != null && st != null && Math.abs(target.getTranslationY() - st[1]) <= 0.5f) {
+                    target.setTranslationY(st[0]);
+                }
+            }
+            liftedOverlays.clear();
+        }
+
+        private static boolean isSelectToHereText(TextView tv) {
+            CharSequence cs = tv.getText();
+            if (cs == null) return false;
+            String s = cs.toString().trim();
+            if (s.isEmpty() || s.length() > 32) return false;
+            if (s.contains("选到这里") || s.contains("選到這裡")) return true;
+            String lower = s.toLowerCase(Locale.ROOT);
+            return lower.contains("select to here") || lower.contains("select up to here");
+        }
+
+        private static View resolveOverlayContainer(View label, View root, View barParent, float density, int hostH) {
+            int maxHeight = hostH > 0 ? Math.max(Math.round(64f * density), Math.round(hostH * 0.25f))
+                    : Math.round(84f * density);
+            View best = label;
+            for (View cur = label.getParent() instanceof View ? (View) label.getParent() : null;
+                 cur != null && cur != root && cur != barParent;
+                 cur = cur.getParent() instanceof View ? (View) cur.getParent() : null) {
+                String name = cur.getClass().getName();
+                if (LAYOUT.equals(name) || SCROLL.equals(name) || LIST_HOST.equals(name)) break;
+                if (cur.getHeight() <= 0 || cur.getHeight() >= maxHeight) break;
+                best = cur;
+                if (cur.isClickable()) break;
+            }
+            return best;
+        }
+
+        private static boolean hasVisibleTextChild(View view) {
+            if (!(view instanceof ViewGroup)) return view instanceof TextView;
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child instanceof TextView && child.isShown()) {
+                    CharSequence text = ((TextView) child).getText();
+                    if (text != null && text.length() > 0) return true;
+                }
+            }
+            return false;
+        }
+
+        private static View ancestor(View view, String className) {
+            for (View cur = view; cur != null; cur = cur.getParent() instanceof View ? (View) cur.getParent() : null) {
+                if (className.equals(cur.getClass().getName())) return cur;
+            }
+            return null;
+        }
+
         void release(boolean detaching, boolean handoffToFooter) {
+            press.clear();
+            buttonViews.clear();
             if (drawable != null) drawable.stop();
             View bar = barRef.get();
             if (tail != null) {
@@ -699,9 +925,10 @@ final class FloatingChatMultiSelectBar {
             clearedReplacements.clear();
             for (int i = clips.size() - 1; i >= 0; i--) clips.get(i).restore();
             clips.clear();
+            restoreLiftedOverlays();
 
             if (ownedEdgeWindow != null) {
-                ChatWindowInsetsCoordinator.release(ownedEdgeWindow, ChatWindowInsetsCoordinator.BOTTOM);
+                ChatWindowInsetsCoordinator.release(ownedEdgeWindow, ChatWindowInsetsCoordinator.BOTTOM, detaching);
                 ownedEdgeWindow = null;
             }
 
@@ -715,13 +942,14 @@ final class FloatingChatMultiSelectBar {
     }
 
     private static void computeButtons(ViewGroup bar, ViewGroup row, List<View> items,
-                                       List<RectF> out, float density) {
+                                       List<RectF> out, List<View> outViews, float density) {
         int[] barOrigin = new int[2], itemAt = new int[2];
         location(bar, barOrigin);
         List<ItemBox> boxes = new ArrayList<>(items.size());
         float cySum = 0f;
         for (View item : items) {
             location(item, itemAt);
+            FloatingButtonPress.unscale(bar, item, itemAt);
             float left = itemAt[0] - barOrigin[0];
             float top = itemAt[1] - barOrigin[1];
             float right = left + item.getWidth();
@@ -733,6 +961,7 @@ final class FloatingChatMultiSelectBar {
             if (icon != null && icon.getWidth() > 0 && icon.getHeight() > 0) {
                 int[] iconAt = new int[2];
                 location(icon, iconAt);
+                FloatingButtonPress.unscale(bar, icon, iconAt);
                 float il = iconAt[0] - barOrigin[0] + icon.getPaddingLeft();
                 float ir = iconAt[0] - barOrigin[0] + icon.getWidth() - icon.getPaddingRight();
                 float it = iconAt[1] - barOrigin[1] + icon.getPaddingTop();
@@ -744,7 +973,7 @@ final class FloatingChatMultiSelectBar {
             if (label != null && icon != null && icon.getWidth() > 0) {
                 contentW = Math.max(contentW, item.getWidth() - item.getPaddingLeft() - item.getPaddingRight());
             }
-            boxes.add(new ItemBox(cx, cy, label != null, contentW));
+            boxes.add(new ItemBox(item, cx, cy, label != null, contentW));
             cySum += cy;
         }
         boxes.sort(Comparator.comparingDouble(b -> b.cx));
@@ -781,6 +1010,7 @@ final class FloatingChatMultiSelectBar {
             float top = Math.max(0f, Math.min(barH - h, rowCy - h / 2f));
             float left = Math.max(0f, Math.min(barW - w, box.cx - w / 2f));
             out.add(new RectF(left, top, left + w, top + h));
+            outViews.add(box.view);
         }
     }
 
@@ -833,9 +1063,11 @@ final class FloatingChatMultiSelectBar {
     }
 
     private static final class ItemBox {
+        final View view;
         final float cx, cy, contentWidth;
         final boolean hasLabel;
-        ItemBox(float cx, float cy, boolean hasLabel, float contentWidth) {
+        ItemBox(View view, float cx, float cy, boolean hasLabel, float contentWidth) {
+            this.view = view;
             this.cx = cx;
             this.cy = cy;
             this.hasLabel = hasLabel;
@@ -865,7 +1097,9 @@ final class FloatingChatMultiSelectBar {
         private final ChatGlassSurface glass;
         private final List<LiquidGlassDecoration> shadows = new ArrayList<>();
         private final List<RectF> buttons = new ArrayList<>();
+        private final List<View> views = new ArrayList<>();
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private FloatingButtonPress.Group press;
         private float density = 1f;
         private boolean dark;
         private int mode = ChatGlassSurface.PLAIN, blur, elevation;
@@ -875,7 +1109,11 @@ final class FloatingChatMultiSelectBar {
             this.stroke.setStyle(Paint.Style.STROKE);
         }
 
-        boolean update(List<RectF> nextButtons, float density, boolean dark, int mode, int blur, int elevation) {
+        boolean update(List<RectF> nextButtons, List<View> nextViews, FloatingButtonPress.Group pressGroup,
+                       float density, boolean dark, int mode, int blur, int elevation) {
+            this.press = pressGroup;
+            this.views.clear();
+            if (nextViews != null) this.views.addAll(nextViews);
             boolean same = this.density == density && this.dark == dark && this.mode == mode
                     && this.blur == blur && this.elevation == elevation
                     && buttonsEqual(this.buttons, nextButtons);
@@ -892,6 +1130,7 @@ final class FloatingChatMultiSelectBar {
         }
 
         void clearButtons() {
+            views.clear();
             if (buttons.isEmpty()) return;
             buttons.clear();
             invalidateSelf();
@@ -910,22 +1149,31 @@ final class FloatingChatMultiSelectBar {
         }
 
         @Override public void draw(Canvas canvas) {
-            if (buttons.isEmpty()) return;
-            int color = dark ? 0xFF242424 : 0xFFF7F7F7;
-            for (int i = 0; i < buttons.size(); i++) {
-                if (shadows.size() == i) shadows.add(new LiquidGlassDecoration());
-                RectF rect = buttons.get(i);
-                float radius = rect.height() / 2f;
-                if (elevation > 0) shadows.get(i).dropShadow(canvas, rect, radius, density, dark);
-                glass.configure(color, radius, density, dark, mode, blur);
-                glass.setBounds((int) Math.floor(rect.left), (int) Math.floor(rect.top),
-                        (int) Math.ceil(rect.right), (int) Math.ceil(rect.bottom));
-                glass.draw(canvas);
-                if (dark) {
-                    stroke.setStrokeWidth(Math.max(1f, density));
-                    stroke.setColor(0x24FFFFFF);
-                    canvas.drawRoundRect(rect, radius, radius, stroke);
+            try {
+                if (buttons.isEmpty()) return;
+                int color = dark ? 0xFF242424 : 0xFFF7F7F7;
+                for (int i = 0; i < buttons.size(); i++) {
+                    if (shadows.size() == i) shadows.add(new LiquidGlassDecoration());
+                    RectF rect = buttons.get(i);
+                    float radius = rect.height() / 2f;
+                    View view = i < views.size() ? views.get(i) : null;
+                    float s = press != null && view != null ? press.scaleFor(view) : 1f;
+                    int save = s != 1f ? canvas.save() : Integer.MIN_VALUE;
+                    if (save != Integer.MIN_VALUE) canvas.scale(s, s, rect.centerX(), rect.centerY());
+                    if (elevation > 0) shadows.get(i).dropShadow(canvas, rect, radius, density, dark);
+                    glass.configure(color, radius, density, dark, mode, blur);
+                    glass.setBounds((int) Math.floor(rect.left), (int) Math.floor(rect.top),
+                            (int) Math.ceil(rect.right), (int) Math.ceil(rect.bottom));
+                    glass.draw(canvas);
+                    if (dark) {
+                        stroke.setStrokeWidth(Math.max(1f, density));
+                        stroke.setColor(0x24FFFFFF);
+                        canvas.drawRoundRect(rect, radius, radius, stroke);
+                    }
+                    if (save != Integer.MIN_VALUE) canvas.restoreToCount(save);
                 }
+            } catch (Throwable error) {
+                log("draw error=" + error.getClass().getSimpleName());
             }
         }
 

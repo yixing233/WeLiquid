@@ -71,7 +71,7 @@ public class View implements ViewParent {
  public static final int VISIBLE=0,INVISIBLE=4,GONE=8,NO_ID=-1; private static int nextId=100;
  private final Context context; ViewParent parent; ViewGroup.LayoutParams params; private boolean attached;
  public final List<OnAttachStateChangeListener> attachListeners=new ArrayList<>(); private final ViewTreeObserver observer=new ViewTreeObserver();
-  private Drawable background; private ViewOutlineProvider outline; private boolean clip; private float elevation,translationY,alpha=1;
+  private Drawable background; private ViewOutlineProvider outline; private boolean clip; private float elevation,translationX,translationY,alpha=1;
  private int visibility,id=NO_ID,l,t,r=400,b=60,pl,pt,pr,pb,measuredWidth,measuredHeight; public int layouts,outlines,backgroundWrites; public WindowInsets insets;
  public View(Context c){context=c;} public Context getContext(){return context;} public android.content.res.Resources getResources(){return context.getResources();}
  public ViewParent getParent(){return parent;} public View getRootView(){View v=this;while(v.parent instanceof View)v=(View)v.parent;return v;}
@@ -88,6 +88,7 @@ public class View implements ViewParent {
  public ViewOutlineProvider getOutlineProvider(){return outline;} public void setOutlineProvider(ViewOutlineProvider value){outline=value;}
  public boolean getClipToOutline(){return clip;} public void setClipToOutline(boolean value){clip=value;}
  public float getElevation(){return elevation;} public void setElevation(float value){elevation=value;} public void invalidateOutline(){outlines++;}
+  public float getTranslationX(){return translationX;} public void setTranslationX(float value){translationX=value;}
   public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}
   private Rect clipBounds;public Rect getClipBounds(){return clipBounds==null?null:new Rect(clipBounds);}public void setClipBounds(Rect value){clipBounds=value==null?null:new Rect(value);}
  private boolean focusable,focusableInTouchMode,laidOut;public boolean isFocusable(){return focusable;}public void setFocusable(boolean value){focusable=value;}public boolean isFocusableInTouchMode(){return focusableInTouchMode;}public void setFocusableInTouchMode(boolean value){focusableInTouchMode=value;}public boolean isLaidOut(){return laidOut;}
@@ -100,7 +101,7 @@ public class View implements ViewParent {
  public int getId(){return id;} public void setId(int value){id=value;} public static int generateViewId(){return nextId++;}
  public void setPadding(int l,int t,int r,int b){pl=l;pt=t;pr=r;pb=b;} public int getPaddingLeft(){return pl;}public int getPaddingTop(){return pt;}public int getPaddingRight(){return pr;}public int getPaddingBottom(){return pb;}
  public WindowInsets getRootWindowInsets(){return getRootView().insets;} public WindowInsets onApplyWindowInsets(WindowInsets insets){return insets;} public boolean getGlobalVisibleRect(Rect rect){if(!isShown()||getWidth()<=0||getHeight()<=0)return false;View root=getRootView();int[] rootLoc=new int[2],loc=new int[2];root.getLocationOnScreen(rootLoc);getLocationOnScreen(loc);rect.left=loc[0]-rootLoc[0];rect.top=loc[1]-rootLoc[1];rect.right=rect.left+getWidth();rect.bottom=rect.top+getHeight();for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){if(v==root||v instanceof ViewGroup&&((ViewGroup)v).getClipChildren()){v.getLocationOnScreen(loc);int pl=v instanceof ViewGroup&&((ViewGroup)v).getClipToPadding()?v.getPaddingLeft():0,pt=v instanceof ViewGroup&&((ViewGroup)v).getClipToPadding()?v.getPaddingTop():0,pr=v instanceof ViewGroup&&((ViewGroup)v).getClipToPadding()?v.getPaddingRight():0,pb=v instanceof ViewGroup&&((ViewGroup)v).getClipToPadding()?v.getPaddingBottom():0;rect.left=Math.max(rect.left,loc[0]-rootLoc[0]+pl);rect.top=Math.max(rect.top,loc[1]-rootLoc[1]+pt);rect.right=Math.min(rect.right,loc[0]-rootLoc[0]+v.getWidth()-pr);rect.bottom=Math.min(rect.bottom,loc[1]-rootLoc[1]+v.getHeight()-pb);}}return rect.right>rect.left&&rect.bottom>rect.top;}
- public void getLocationOnScreen(int[] loc){float x=l,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x+=v.l;y+=v.t+v.translationY-v.scrollY;}loc[0]=Math.round(x);loc[1]=Math.round(y);}public boolean canScrollVertically(int d){return false;}public void scrollBy(int x,int y){}public int requests;public void requestApplyInsets(){requests++;}
+ public void getLocationOnScreen(int[] loc){float x=l+translationX,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x+=v.l+v.translationX;y+=v.t+v.translationY-v.scrollY;}loc[0]=Math.round(x);loc[1]=Math.round(y);}public boolean canScrollVertically(int d){return false;}public void scrollBy(int x,int y){}public int requests;public void requestApplyInsets(){requests++;}
  public boolean post(Runnable r){return new android.os.Handler(android.os.Looper.getMainLooper()).post(r);}
 }
 ''',
@@ -190,7 +191,7 @@ public class ChatGlassSurface extends android.graphics.drawable.Drawable {
 ''',
 "wex/ui/core/feature/SettingsTheme.java": r'''package wex.ui.core.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return false;} }''',
 "wex/ui/core/feature/ChatWindowInsetsCoordinator.java": r'''package wex.ui.core.feature;
-public class ChatWindowInsetsCoordinator {public static final int BOTTOM=2;public static int acquired,released;public static boolean fail,owned;public static android.view.Window acquire(android.app.Activity a,int mask){if(fail)throw new IllegalStateException("test");acquired++;owned=true;return a.getWindow();}public static void release(android.view.Window w,int mask){if(w!=null){released++;owned=false;}}public static boolean isBottomOwned(android.view.Window w){return owned;}public static boolean needsBottomReassert(android.app.Activity a){return false;}public static void reassertBottom(android.app.Activity a){} }
+public class ChatWindowInsetsCoordinator {public static final int BOTTOM=2;public static int acquired,released;public static boolean fail,owned;public static android.view.Window acquire(android.app.Activity a,int mask){if(fail)throw new IllegalStateException("test");acquired++;owned=true;return a.getWindow();}public static void release(android.view.Window w,int mask){if(w!=null){released++;owned=false;}}public static void release(android.view.Window w,int mask,boolean d){release(w,mask);}public static boolean isBottomOwned(android.view.Window w){return owned;}public static boolean needsBottomReassert(android.app.Activity a){return false;}public static void reassertBottom(android.app.Activity a){} }
 ''',
 "dev/mindlink/xposed/XC_MethodHook.java": r'''package dev.mindlink.xposed;
 public class XC_MethodHook {protected void beforeHookedMethod(MethodHookParam p)throws Throwable{}protected void afterHookedMethod(MethodHookParam p)throws Throwable{}
@@ -296,10 +297,31 @@ public class Paint {
  public float getStrokeWidth(){return strokeWidth;}
  public float measureText(CharSequence text,int start,int end){return Math.max(0,end-start)*12f;}
 }'''
+SOURCES["android/R.java"] = r'''package android;
+public class R {
+ public static class attr { public static final int state_pressed=16842919; }
+ public static class id { public static final int content=16908290; }
+}'''
+SOURCES["android/graphics/Path.java"] = r'''package android.graphics;
+public class Path {
+ public enum Direction { CW }
+ public void reset(){}
+ public void addRoundRect(RectF r,float rx,float ry,Direction dir){}
+}'''
+SOURCES["android/graphics/drawable/RippleDrawable.java"] = r'''package android.graphics.drawable;
+public class RippleDrawable extends Drawable {}'''
+SOURCES["android/graphics/drawable/StateListDrawable.java"] = r'''package android.graphics.drawable;
+public class StateListDrawable extends Drawable {}'''
 SOURCES["android/graphics/Canvas.java"] = r'''package android.graphics;
 public class Canvas {
  public final java.util.List<RectF> rects=new java.util.ArrayList<>();
  public final java.util.List<Integer> colors=new java.util.ArrayList<>();
+ public int saveCount;
+ public int save(){return ++saveCount;}
+ public void restoreToCount(int count){}
+ public void scale(float sx,float sy,float px,float py){}
+ public void clipPath(Path p){}
+ public void drawCircle(float cx,float cy,float r,Paint p){}
  public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r));colors.add(p==null?0:p.getColor());}
 }'''
 SOURCES["android/graphics/Color.java"] = r'''package android.graphics;
@@ -310,7 +332,7 @@ public class Color {
 SOURCES["android/graphics/ColorFilter.java"] = r'''package android.graphics;
 public class ColorFilter {}'''
 SOURCES["android/graphics/PixelFormat.java"] = r'''package android.graphics;
-public class PixelFormat { public static final int TRANSLUCENT=-3; }'''
+public class PixelFormat { public static final int OPAQUE=-1, TRANSLUCENT=-3; }'''
 SOURCES["android/graphics/RectF.java"] = r'''package android.graphics;
 public class RectF {
  public float left,top,right,bottom;
@@ -321,11 +343,15 @@ public class RectF {
  public float height(){return bottom-top;}
  public float centerX(){return (left+right)/2f;}
  public float centerY(){return (top+bottom)/2f;}
+ public void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
+ public void set(RectF o){if(o!=null){left=o.left;top=o.top;right=o.right;bottom=o.bottom;}}
+ public boolean isEmpty(){return left>=right||top>=bottom;}
 }'''
 SOURCES["android/graphics/drawable/Drawable.java"] = r'''package android.graphics.drawable;
 public class Drawable {
  private final android.graphics.Rect bounds=new android.graphics.Rect();
  public int invalidations;
+ public int opacity=android.graphics.PixelFormat.TRANSLUCENT;
  public void setBounds(int l,int t,int r,int b){bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;}
  public void setBounds(android.graphics.Rect r){if(r!=null)setBounds(r.left,r.top,r.right,r.bottom);}
  public android.graphics.Rect getBounds(){return bounds;}
@@ -334,7 +360,12 @@ public class Drawable {
  public void getOutline(android.graphics.Outline outline){}
  public void setAlpha(int alpha){}
  public void setColorFilter(android.graphics.ColorFilter filter){}
- public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+ public int getOpacity(){return opacity;}
+ public boolean isStateful(){return false;}
+ public boolean setState(int[] state){return onStateChange(state);}
+ protected boolean onStateChange(int[] state){return false;}
+ public void setHotspot(float x,float y){}
+ public Drawable getCurrent(){return this;}
 }'''
 SOURCES["android/text/TextPaint.java"] = r'''package android.text;
 public class TextPaint extends android.graphics.Paint {}'''
@@ -390,6 +421,14 @@ public class LinearLayout extends android.view.ViewGroup {
   int y=getPaddingTop();for(android.view.View v:children)if(v.getVisibility()!=GONE){y+=topMargin(v);int x=getPaddingLeft()+leftMargin(v);v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());y+=v.getMeasuredHeight()+bottomMargin(v);}
  }
 }'''
+SOURCES["android/widget/FrameLayout.java"] = r'''package android.widget;
+public class FrameLayout extends android.view.ViewGroup {
+ public FrameLayout(android.content.Context c){super(c);}
+}'''
+SOURCES["com/tencent/mm/ui/chatting/ChatFooterCustom.java"] = r'''package com.tencent.mm.ui.chatting;
+public class ChatFooterCustom extends android.widget.LinearLayout {
+ public ChatFooterCustom(android.content.Context c){super(c);setOrientation(HORIZONTAL);}
+}'''
 SOURCES["com/tencent/mm/ui/chatting/ChattingFooterMoreBtnBar.java"] = r'''package com.tencent.mm.ui.chatting;
 public class ChattingFooterMoreBtnBar extends android.widget.LinearLayout {
  public ChattingFooterMoreBtnBar(android.content.Context c){super(c);setOrientation(HORIZONTAL);}
@@ -402,8 +441,16 @@ final class LiquidGlassDecoration {
 }'''
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public int getHeight(){return b-t;}",
-    "public int getHeight(){return b-t;}public boolean layoutRequested,clickable;public int scrollY;public int getScrollY(){return scrollY;}public int getTop(){return t;}"
-    "public boolean isClickable(){return clickable;}"
+    "public int getHeight(){return b-t;}public boolean layoutRequested,clickable,pressed;public int scrollY;public int getScrollY(){return scrollY;}public int getTop(){return t;}"
+    "private android.graphics.drawable.Drawable foreground;"
+    "public android.graphics.drawable.Drawable getForeground(){return foreground;}"
+    "public void setForeground(android.graphics.drawable.Drawable fg){foreground=fg;}"
+    "public float pivotX,pivotY,scaleX=1f,scaleY=1f;"
+    "public float getPivotX(){return pivotX;}public void setPivotX(float v){pivotX=v;}"
+    "public float getPivotY(){return pivotY;}public void setPivotY(float v){pivotY=v;}"
+    "public float getScaleX(){return scaleX;}public void setScaleX(float v){scaleX=v;}"
+    "public float getScaleY(){return scaleY;}public void setScaleY(float v){scaleY=v;}"
+    "public boolean isClickable(){return clickable;}public boolean isPressed(){return pressed;}"
     "public boolean isLayoutRequested(){return layoutRequested;}public void postInvalidateOnAnimation(){}"
     "public void getDrawingRect(Rect out){out.left=0;out.top=0;out.right=getWidth();out.bottom=getHeight();}")
 SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].replace(
@@ -503,6 +550,9 @@ def main():
                 file.write_text(value, encoding="utf-8")
             real = args.footer_source or FEATURE / "FloatingChatFooterFeature.java"
             production = [real, FEATURE / "FloatingChatMultiSelectBar.java",
+                          FEATURE / "FloatingChatCustomFooter.java",
+                          FEATURE / "HeaderButtonRipple.java",
+                          FEATURE / "FloatingButtonPress.java",
                           FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
                           FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java"]

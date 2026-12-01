@@ -52,7 +52,8 @@ final class LiquidGlassLayer {
     boolean drawBase(Canvas canvas, ViewBackdropSampler sampler, RectF rect, float radius, float blur,
                      boolean liquid, boolean dark, float density, boolean useBackdrop, int opacity) {
         float lensAmount = liquid && blur > 0f ? 24f * density : 0f;
-        float padding = Math.max(1f, Math.max(blur * 3f, lensAmount));
+        float blurPadding = Math.min(blur * 1.5f, 36f * density);
+        float padding = Math.max(1f, Math.max(blurPadding, lensAmount));
         bounds(rect, padding);
         boolean sampled = useBackdrop && canvas.isHardwareAccelerated() && sampler.prepare(canvas, region);
         rebuildFailed = false;

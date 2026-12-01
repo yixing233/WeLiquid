@@ -120,8 +120,34 @@ final class FloatingFooterLayout {
         return bounds.right > bounds.left && bounds.bottom > bounds.top;
     }
 
+    /** True while a horizontal transition (chat slide-in/out or edge swipe-back) translates
+     *  {@code view} partway across a horizontal boundary of its window. */
+    static boolean isHorizontallySliding(View view) {
+        if (view == null || view.getWidth() <= 0) return false;
+        Rect window = windowBounds(view);
+        if (window.isEmpty()) return false;
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        int left = loc[0], right = left + view.getWidth();
+        return (left > window.left + 1 && right > window.right + 1)
+                || (left < window.left - 1 && right < window.right - 1);
+    }
+
     /** Actual window/ancestor visible intersection, in screen coordinates. No clip flags are changed. */
     static boolean contentBounds(View view, Rect bounds) {
+        if (isHorizontallySliding(view)) {
+            if (!view.isShown() || view.getHeight() <= 0) return false;
+            Rect window = windowBounds(view);
+            if (window.isEmpty()) return false;
+            int[] loc = new int[2];
+            view.getLocationOnScreen(loc);
+            int width = Math.min(window.width(), Math.max(0, view.getWidth() - view.getPaddingLeft() - view.getPaddingRight()));
+            bounds.left = window.left;
+            bounds.right = window.left + width;
+            bounds.top = Math.max(window.top, loc[1] + view.getPaddingTop());
+            bounds.bottom = Math.min(window.bottom, loc[1] + view.getHeight() - view.getPaddingBottom());
+            return bounds.bottom > bounds.top && bounds.right > bounds.left;
+        }
         if (!visibleInScreen(view, bounds)) return false;
         int[] location = new int[2]; view.getLocationOnScreen(location);
         bounds.top = Math.max(bounds.top, location[1] + view.getPaddingTop());
@@ -138,6 +164,19 @@ final class FloatingFooterLayout {
 
     static Rect visibleFooterBounds(View footer) {
         Rect bounds = new Rect();
+        if (isHorizontallySliding(footer)) {
+            if (!footer.isShown() || footer.getHeight() <= 0) return bounds;
+            Rect window = windowBounds(footer);
+            if (window.isEmpty()) return bounds;
+            int[] location = new int[2];
+            footer.getLocationOnScreen(location);
+            bounds.left = 0;
+            bounds.right = footer.getWidth();
+            bounds.top = Math.max(0, window.top - location[1]);
+            bounds.bottom = Math.min(footer.getHeight(), window.bottom - location[1]);
+            if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) bounds.setEmpty();
+            return bounds;
+        }
         if (!visibleInScreen(footer, bounds)) return bounds;
         Rect window = windowBounds(footer);
         if (!window.isEmpty()) {

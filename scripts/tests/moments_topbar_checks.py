@@ -20,20 +20,20 @@ def main():
 
     replace("android/R.java", "content=16908290", "text1=16908308,content=16908290")
     replace("android/content/res/Resources.java", "public class Resources {", 'public class Resources {public int getIdentifier(String n,String t,String p){return n.equals("actionbar_up_indicator")?700:0;}')
-    replace("android/view/View.java", "public void setClickable(boolean v){}", "private boolean clickable;public void setClickable(boolean v){clickable=v;}public boolean isClickable(){return clickable;}")
+    replace("android/view/View.java", "public void setClickable(boolean v){}", "public void setClickable(boolean v){clickable=v;}")
     replace("android/view/View.java", "public void setOnClickListener(OnClickListener c){}public void setOnLongClickListener(OnLongClickListener c){}", "public OnClickListener click;public OnLongClickListener longClick;public void setOnClickListener(OnClickListener c){click=c;setClickable(true);}public void setOnLongClickListener(OnLongClickListener c){longClick=c;}public boolean isLongClickable(){return longClick!=null;}public boolean performClick(){if(click!=null)click.onClick(this);return click!=null;}public boolean performLongClick(){return longClick!=null&&longClick.onLongClick(this);}")
     replace("android/view/View.java", "public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}", "public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}public float transitionAlpha=1f;public float getTransitionAlpha(){return transitionAlpha;}public void setTransitionAlpha(float v){transitionAlpha=v;}")
-    replace("android/view/View.java", "float x=l+translationX,y=t;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x+=v.l+v.translationX;y+=v.t;}", "float x=l+translationX,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x+=v.l+v.translationX-v.getScrollX();y+=v.t+v.translationY;}")
+    replace("android/view/View.java", "float x=l+translationX,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x+=v.l+v.translationX;y+=v.t+v.translationY;}", "float x=l+translationX,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x=x*v.scaleX+v.l+v.translationX-v.getScrollX();y=y*v.scaleY+v.t+v.translationY;}")
     replace("android/app/Activity.java", "protected void onResume()", "public String getPackageName(){return \"com.tencent.mm\";}protected void onPostResume(){}protected void onStop(){}protected void onResume()")
     replace("android/view/Window.java", "public int statusBarColor;", "public int statusBarColor;public int getStatusBarColor(){return statusBarColor;}")
     replace("android/view/WindowInsetsController.java", "public int appearance,appearanceMask;", "public int appearance,appearanceMask;public int getSystemBarsAppearance(){return appearance;}")
     replace("android/widget/ImageView.java", "private android.graphics.drawable.Drawable drawable;", "private android.graphics.ColorFilter filter;public android.graphics.ColorFilter getColorFilter(){return filter;}public void setColorFilter(android.graphics.ColorFilter f){filter=f;}private android.graphics.drawable.Drawable drawable;")
-    replace("android/widget/TextView.java", "public void setTextColor(int color){}", "private android.content.res.ColorStateList colors=android.content.res.ColorStateList.valueOf(0);public android.content.res.ColorStateList getTextColors(){return colors;}public void setTextColor(int c){setTextColor(android.content.res.ColorStateList.valueOf(c));}public void setTextColor(android.content.res.ColorStateList c){colors=c;}public android.text.Layout getLayout(){return null;}public int getTotalPaddingLeft(){return getPaddingLeft();}public int getScrollX(){return 0;}")
+    replace("android/widget/TextView.java", "public void setTextColor(int color){textColor=color;}", "private android.content.res.ColorStateList colors=android.content.res.ColorStateList.valueOf(0);public android.content.res.ColorStateList getTextColors(){return colors;}public void setTextColor(int c){setTextColor(android.content.res.ColorStateList.valueOf(c));}public void setTextColor(android.content.res.ColorStateList c){colors=c;}public android.text.Layout getLayout(){return null;}public int getTotalPaddingLeft(){return getPaddingLeft();}public int getScrollX(){return 0;}")
     replace("android/graphics/Rect.java", "public void set(Rect other)", "public void set(int l,int t,int r,int b){left=l;top=t;right=r;bottom=b;}public void set(Rect other)")
     replace("android/graphics/Canvas.java", "public class Canvas {", "public class Canvas {public boolean isHardwareAccelerated(){return true;}")
     replace("android/graphics/Paint.java", "public void setStrokeWidth(float value){strokeWidth=value;}", "public void setStrokeWidth(float value){strokeWidth=value;}public float getStrokeWidth(){return strokeWidth;}")
-    replace("android/graphics/PixelFormat.java", "OPAQUE=-1", "TRANSPARENT=-2,TRANSLUCENT=-3,OPAQUE=-1")
-    replace("android/graphics/drawable/Drawable.java", "public Object getCallback()", "public interface Callback {void invalidateDrawable(Drawable who);void scheduleDrawable(Drawable who,Runnable what,long when);void unscheduleDrawable(Drawable who,Runnable what);}private Callback cb;public void setCallback(Callback c){cb=c;}public void invalidateSelf(){if(cb!=null)cb.invalidateDrawable(this);}public void scheduleSelf(Runnable what,long when){if(cb!=null)cb.scheduleDrawable(this,what,when);}public void unscheduleSelf(Runnable what){if(cb!=null)cb.unscheduleDrawable(this,what);}public boolean isStateful(){return false;}public boolean setState(int[] state){return false;}public int[] getState(){return new int[0];}protected boolean onStateChange(int[] state){return false;}public boolean getPadding(android.graphics.Rect p){p.set(0,0,0,0);return false;}protected void onBoundsChange(android.graphics.Rect bounds){}public android.graphics.Rect getDirtyBounds(){return bounds;}public void getOutline(android.graphics.Outline o){}public Object getCallback()")
+    replace("android/graphics/PixelFormat.java", "TRANSLUCENT=-3,OPAQUE=-1", "TRANSPARENT=-2,TRANSLUCENT=-3,OPAQUE=-1")
+    replace("android/graphics/drawable/Drawable.java", "public void invalidateSelf(){}", "public interface Callback {void invalidateDrawable(Drawable who);void scheduleDrawable(Drawable who,Runnable what,long when);void unscheduleDrawable(Drawable who,Runnable what);}private Callback cb;public void setCallback(Callback c){cb=c;}public void invalidateSelf(){if(cb!=null)cb.invalidateDrawable(this);}public void scheduleSelf(Runnable what,long when){if(cb!=null)cb.scheduleDrawable(this,what,when);}public void unscheduleSelf(Runnable what){if(cb!=null)cb.unscheduleDrawable(this,what);}public int[] getState(){return new int[0];}public boolean getPadding(android.graphics.Rect p){p.set(0,0,0,0);return false;}protected void onBoundsChange(android.graphics.Rect bounds){}public android.graphics.Rect getDirtyBounds(){return bounds;}public void getOutline(android.graphics.Outline o){}")
     replace("android/content/Context.java", "public android.content.res.Resources getResources(){return resources;}", "public android.content.res.Resources getResources(){return resources;}public String getPackageName(){return \"com.tencent.mm\";}")
     replace("android/view/View.java", "public int getTop(){return t;}", "public static final int SYSTEM_UI_FLAG_LAYOUT_STABLE=256,SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN=1024;private int sysUiVis;public int getSystemUiVisibility(){return sysUiVis;}public void setSystemUiVisibility(int v){sysUiVis=v;}public int getLeft(){return l;}public int getTop(){return t;}public int getScrollX(){return 0;}public void setPaddingRelative(int s,int top,int e,int bot){setPadding(s,top,e,bot);}")
     replace("android/graphics/RectF.java", "public RectF(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}", "public RectF(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}public RectF(RectF r){this(r.left,r.top,r.right,r.bottom);}@Override public boolean equals(Object o){if(!(o instanceof RectF))return false;RectF r=(RectF)o;return left==r.left&&top==r.top&&right==r.right&&bottom==r.bottom;}")
@@ -52,6 +52,16 @@ def main():
     sources.update({
         "com/tencent/mm/plugin/forcenotify/ui/ForceNotifyAcceptUI.java": '''package com.tencent.mm.plugin.forcenotify.ui;
 public class ForceNotifyAcceptUI extends android.app.Activity {}''',
+        "com/tencent/mm/framework/app/UIPageFragmentActivity.java": '''package com.tencent.mm.framework.app;
+public class UIPageFragmentActivity extends android.app.Activity {}''',
+        "com/tencent/mm/plugin/offline/ui/WalletOfflineCoinPurseUI.java": '''package com.tencent.mm.plugin.offline.ui;
+public class WalletOfflineCoinPurseUI extends android.app.Activity {}''',
+        "com/tencent/mm/plugin/collect/ui/CollectMainUI.java": '''package com.tencent.mm.plugin.collect.ui;
+public class CollectMainUI extends android.app.Activity {}''',
+        "com/tencent/kinda/framework/app/KindaPlatformLayout.java": '''package com.tencent.kinda.framework.app;
+public class KindaPlatformLayout extends android.widget.LinearLayout {
+    public KindaPlatformLayout(android.content.Context c){super(c);}
+}''',
         "android/os/SystemClock.java": "package android.os;public class SystemClock {public static long uptime=1000L;public static long uptimeMillis(){return uptime;}}",
         "androidx/appcompat/widget/ActionBarOverlayLayout.java": "package androidx.appcompat.widget;public class ActionBarOverlayLayout extends android.view.ViewGroup {private boolean overlayMode;public ActionBarOverlayLayout(android.content.Context c){super(c);}public boolean isInOverlayMode(){return overlayMode;}public void setOverlayMode(boolean enabled){overlayMode=enabled;}}",
         "com/tencent/mm/ui/base/CustomViewPager.java": "package com.tencent.mm.ui.base;public class CustomViewPager extends android.view.ViewGroup {private int current;public CustomViewPager(android.content.Context c){super(c);}public int getCurrentItem(){return current;}public void setCurrentItem(int item){current=item;}@Override public int getScrollX(){return current*getWidth();}}",
@@ -78,8 +88,67 @@ public class EdgeToEdgeWrapperLayout extends android.widget.FrameLayout {
         "android/content/res/ColorStateList.java": "package android.content.res;public class ColorStateList {private int c;public static ColorStateList valueOf(int c){ColorStateList s=new ColorStateList();s.c=c;return s;}public int getDefaultColor(){return c;}}",
         "android/graphics/PorterDuff.java": "package android.graphics;public class PorterDuff {public enum Mode {SRC_IN}}",
         "android/graphics/PorterDuffColorFilter.java": "package android.graphics;public class PorterDuffColorFilter extends ColorFilter {public final int color;public PorterDuffColorFilter(int c,PorterDuff.Mode m){color=c;}}",
-        "android/widget/AbsListView.java": "package android.widget;public class AbsListView extends android.view.ViewGroup {public AbsListView(android.content.Context c){super(c);}}",
-        "android/widget/ListView.java": "package android.widget;public class ListView extends AbsListView {public ListView(android.content.Context c){super(c);}}",
+        "android/widget/AbsListView.java": """package android.widget;
+public class AbsListView extends android.view.ViewGroup {
+    public int firstVisiblePosition, selectionCalls, lastSelectedPosition = -1;
+    public AbsListView(android.content.Context c){super(c);}
+    public int getFirstVisiblePosition(){return firstVisiblePosition;}
+    public void setSelection(int position){selectionCalls++;lastSelectedPosition=position;firstVisiblePosition=position;}
+}""",
+        "android/widget/ListView.java": """package android.widget;
+public class ListView extends AbsListView {
+    public int listPaddingTop, selectionFromTopCalls, lastSelectionFromTopY = Integer.MIN_VALUE;
+    public ListView(android.content.Context c){super(c);}
+    @Override public void layout(int l, int t, int r, int b){
+        super.layout(l, t, r, b);
+        listPaddingTop = getPaddingTop();
+    }
+    public void setSelectionFromTop(int position, int y){
+        selectionFromTopCalls++;
+        lastSelectionFromTopY = y;
+        firstVisiblePosition = position;
+        int dy = (listPaddingTop + y) - (getChildCount() > 0 ? getChildAt(0).getTop() : 0);
+        for (int i = 0; i < getChildCount(); i++) {
+            android.view.View c = getChildAt(i);
+            c.layout(c.getLeft(), c.getTop() + dy, c.getLeft() + c.getWidth(), c.getTop() + dy + c.getHeight());
+        }
+    }
+}""",
+        "androidx/recyclerview/widget/RecyclerView.java": """package androidx.recyclerview.widget;
+public class RecyclerView extends android.view.ViewGroup {
+    public boolean canScrollUp, blockScrollBy;
+    public int firstAdapterPosition, scrollByCalls, scrollByY, scrollToPositionCalls;
+    public RecyclerView(android.content.Context c){super(c);}
+    public int getChildAdapterPosition(android.view.View child){
+        return getChildCount() > 0 && child == getChildAt(0) ? firstAdapterPosition : 1;
+    }
+    @Override public boolean canScrollVertically(int direction){
+        if (direction < 0) return canScrollUp || (getChildCount() > 0 && getChildAt(0).getTop() < getPaddingTop());
+        return false;
+    }
+    @Override public void scrollBy(int x, int y){
+        scrollByCalls++;
+        if (blockScrollBy) return;
+        scrollByY += y;
+        for (int i = 0; i < getChildCount(); i++) {
+            android.view.View c = getChildAt(i);
+            c.layout(c.getLeft(), c.getTop() - y, c.getLeft() + c.getWidth(), c.getTop() - y + c.getHeight());
+        }
+    }
+    public void scrollToPosition(int pos){
+        scrollToPositionCalls++;
+        if (pos == 0 && getChildCount() > 0) {
+            int dy = getPaddingTop() - getChildAt(0).getTop();
+            for (int i = 0; i < getChildCount(); i++) {
+                android.view.View c = getChildAt(i);
+                c.layout(c.getLeft(), c.getTop() + dy, c.getLeft() + c.getWidth(), c.getTop() + dy + c.getHeight());
+            }
+        }
+    }
+}""",
+        "com/tencent/mm/ui/base/MMPullDownView.java": "package com.tencent.mm.ui.base;public class MMPullDownView extends android.view.ViewGroup {public int scrollY;public MMPullDownView(android.content.Context c){super(c);}@Override public int getScrollY(){return scrollY;}}",
+        "androidx/core/widget/NestedScrollView.java": "package androidx.core.widget;public class NestedScrollView extends android.view.ViewGroup {public NestedScrollView(android.content.Context c){super(c);}}",
+        "com/tencent/mm/ui/widget/pulldown/MMWeUIBounceView.java": "package com.tencent.mm.ui.widget.pulldown;public class MMWeUIBounceView extends android.widget.FrameLayout {public MMWeUIBounceView(android.content.Context c){super(c);}}",
         "android/webkit/WebView.java": "package android.webkit;public class WebView extends android.view.ViewGroup {public WebView(android.content.Context c){super(c);}}",
         "wex/ui/core/feature/ViewBackdropSampler.java": "package wex.ui.core.feature;public class ViewBackdropSampler {}",
         "wex/ui/core/feature/ProgressiveTopBlur.java": "package wex.ui.core.feature;public class ProgressiveTopBlur {public static final float HEIGHT_FACTOR=1.18f;public int draws,top,bottom,releases;public void draw(android.graphics.Canvas c,ViewBackdropSampler s,int w,int t,int b,float d,boolean dark,float a){draws++;top=t;bottom=b;}public void release(){releases++;}}",
@@ -102,6 +171,8 @@ public class ImproveSnsTimelineUI extends android.app.Activity {
         files += [ROOT / "java_src/wex/ui/core/feature/HomeTopBarCards.java",
                   ROOT / "java_src/wex/ui/core/feature/MomentsTopBarCards.java",
                   ROOT / "java_src/wex/ui/core/feature/NativeTopBarCards.java",
+                  ROOT / "java_src/wex/ui/core/feature/HeaderButtonRipple.java",
+                  ROOT / "java_src/wex/ui/core/feature/FloatingButtonPress.java",
                   ROOT / "scripts/tests/moments-topbar/wex/ui/core/feature/MomentsTopBarChecks.java"]
         classes = temp / "classes"
         classes.mkdir()

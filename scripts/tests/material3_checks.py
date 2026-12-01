@@ -65,22 +65,29 @@ class SharedMaterial3Checks(unittest.TestCase):
         self.assertIn('"io.github.libxposed.service.IXposedService"', helper)
         self.assertIn("Binder.getCallingUid() != Process.myUid()", provider)
 
-    def test_desktop_uses_fontawesome_and_motion(self):
+    def test_desktop_uses_lucide_and_motion(self):
         desktop = (UI / "compose/DesktopUi.kt").read_text(encoding="utf-8")
-        self.assertIn("FontAwesomeIcons", desktop)
-        self.assertNotIn("LucideIcons", desktop)
+        self.assertIn("LucideIcons", desktop)
+        self.assertNotIn("FontAwesomeIcons", desktop)
         self.assertIn("AnimatedContent", desktop)
         self.assertIn("AnimatedVisibility", desktop)
-        fa = (UI / "ui/FontAwesomeIcons.kt").read_text(encoding="utf-8")
-        self.assertIn("object FontAwesomeIcons", fa)
-        self.assertNotIn("Color(0x", fa)
+        self.assertFalse((UI / "ui/FontAwesomeIcons.kt").exists())
+        lucide = (UI / "ui/LucideIcons.kt").read_text(encoding="utf-8")
+        self.assertIn("object LucideIcons", lucide)
+        self.assertNotIn("Color(0x", lucide)
         for name in (
-            "ArrowLeft", "ArrowUp", "ChevronRight",
-            "ArrowUpRightFromSquare", "RotateRight", "Sliders",
-            "CircleCheck", "TriangleExclamation",
-            "BookOpen", "CodeBranch", "ScaleBalanced", "Xmark",
+            "ArrowLeft", "ArrowUp", "ChevronRight", "ChevronDown",
+            "ExternalLink", "RotateCw", "SlidersHorizontal",
+            "CircleCheck", "CircleUser", "TriangleAlert",
+            "BookOpen", "Heart", "GitBranch", "Scale", "X",
+            "LayoutGrid", "FileText", "Plug", "Cpu", "Code",
+            "Palette", "Sparkles", "Shapes",
         ):
-            self.assertIn(f"val {name}: ImageVector", fa)
+            self.assertIn(f"val {name}: ImageVector", lucide)
+        settings = (UI / "compose/SettingsScreen.kt").read_text(encoding="utf-8")
+        self.assertNotIn("FontAwesomeIcons", settings)
+        self.assertIn("LucideIcons.CircleUser", settings)
+        self.assertIn("LucideIcons.LayoutGrid", settings)
 
 
 def main():

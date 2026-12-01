@@ -89,7 +89,8 @@ public final class SettingsChangesChecks {
                 "chat_toolbar_enabled", "chat_toolbar_reply", "log_enabled",
                 "location_network_enabled", "tab_bg_alpha_0", "tab_bg_alpha_3", "nav_bar_glass_mode",
                 "nav_bar_blur_radius", "nav_bar_scale", "nav_bar_use_floating", "floating_chat_header_top_gap",
-                "floating_chat_header_layout_style", "floating_chat_footer_bottom_gap", "floating_chat_footer_panel_above"}) {
+                "floating_chat_header_layout_style", "floating_chat_footer_bottom_gap", "floating_chat_footer_panel_above",
+                "avatar_corner_enabled", "avatar_corner_percent"}) {
             check(SettingsChanges.saveString(key, "changed"), "immediate setting saves");
             check(!SettingsChanges.hasPending(), "immediate settings do not demand restart: " + key);
         }

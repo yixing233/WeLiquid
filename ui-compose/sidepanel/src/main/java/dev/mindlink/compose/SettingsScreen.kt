@@ -262,6 +262,7 @@ private fun StatusCard(state: SettingsState) {
 private fun pageIcon(id: String): ImageVector? = when (id) {
     "top_bar" -> LucideIcons.PanelTop
     "bottom_bar" -> LucideIcons.PanelBottom
+    "discover_cards" -> LucideIcons.LayoutGrid
     "conversation_filter" -> LucideIcons.Folders
     "home_side_panel" -> LucideIcons.PanelLeft
     "mark_all_read" -> LucideIcons.CheckCheck
@@ -271,6 +272,7 @@ private fun pageIcon(id: String): ImageVector? = when (id) {
     "bubble" -> LucideIcons.MessageCircle
     MATERIAL_PAGE -> LucideIcons.Layers
     "background" -> LucideIcons.Wallpaper
+    "avatar_corner" -> LucideIcons.CircleUser
     "network" -> LucideIcons.Globe
     "diagnostics" -> LucideIcons.Bug
     else -> null

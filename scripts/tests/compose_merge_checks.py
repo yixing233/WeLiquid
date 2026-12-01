@@ -26,11 +26,13 @@ def main():
         archive(stage, {"AndroidManifest.xml": b"old-manifest", "classes.dex": b"old-classes",
                         "resources.arsc": b"old-resources", "res/raw/old": b"old-path",
                         "assets/xposed_init": b"entry", "assets/dexopt/baseline.prof": b"old-profile",
-                        native: b"same-native", "lib/arm64-v8a/libdexkit.so": b"host-lib"})
+                        native: b"same-native", "lib/arm64-v8a/libdexkit.so": b"host-lib",
+                        "lib/x86_64/libdexkit.so": b"drop-host"})
         ui_entries = {"AndroidManifest.xml": b"must-not-merge", "classes.dex": b"isolated-one",
                       "classes2.dex": b"isolated-two", "resources.arsc": b"single-final-table",
                       "res/raw/new": b"linked-path", "assets/mindlink/LICENSE.txt": b"local-notice",
-                      "assets/dexopt/baseline.prof": b"ignore-ui-profile", native: b"same-native"}
+                      "assets/dexopt/baseline.prof": b"ignore-ui-profile", native: b"same-native",
+                      "lib/armeabi-v7a/libandroidx.graphics.path.so": b"drop-ui"}
         archive(ui, ui_entries)
         command = [sys.executable, "-I", str(ROOT / "scripts/merge.py"), str(stage), str(java), str(output), "--ui-apk", str(ui)]
         result = subprocess.run(command, capture_output=True, text=True)
@@ -45,11 +47,13 @@ def main():
             assert merged.read("assets/xposed_init") == b"entry"
             assert merged.read("assets/dexopt/baseline.prof") == b"old-profile"
             assert merged.read("lib/arm64-v8a/libdexkit.so") == b"host-lib"
+            assert "lib/x86_64/libdexkit.so" not in names
+            assert "lib/armeabi-v7a/libandroidx.graphics.path.so" not in names
             assert merged.read("assets/compose-payload/classes.bin") == b"isolated-one"
             assert merged.read("assets/compose-payload/classes2.bin") == b"isolated-two"
             assert merged.read("assets/mindlink/LICENSE.txt") == b"local-notice"
-            for name in ["classes2.dex", "classes3.dex"]:
-                assert merged.getinfo(name).compress_type == zipfile.ZIP_STORED
+            for name in ["classes.dex", "classes2.dex", "classes3.dex"]:
+                assert merged.getinfo(name).compress_type == zipfile.ZIP_DEFLATED
             assert merged.getinfo("assets/compose-payload/classes.bin").compress_type == zipfile.ZIP_DEFLATED
         ui_entries[native] = b"different-native"
         archive(ui, ui_entries)

@@ -72,7 +72,7 @@ def inspect(apk):
         dex_info = {}
         for name in dex_names:
             info = archive.getinfo(name)
-            assert info.compress_type == zipfile.ZIP_STORED, "DEX must be STORED"
+            assert info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED), "unsupported DEX compression"
             data = archive.read(name)
             dex_classes[name] = descriptors(data)
             dex_info[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "classes": len(dex_classes[name])}
@@ -97,12 +97,22 @@ def main():
                         help="Allow primary DEX byte changes only when its class membership is unchanged")
     parser.add_argument("--allow-desktop-removal", action="store_true",
                         help="The standalone desktop activity was removed; verify the module manifest instead of byte identity")
+    parser.add_argument("--allow-version-bump", action="store_true",
+                        help="Allow AndroidManifest.xml versionCode/versionName changes while asserting all other manifest xmltree lines are identical")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     new_classes, info, manifest, entries = inspect(args.apk)
     old_classes, _, old_manifest, _ = inspect(args.baseline)
     if not args.allow_desktop_removal:
-        assert manifest == old_manifest, "launcher, metadata and permission manifest changed unexpectedly"
+        if args.allow_version_bump:
+            old_tree = tool([args.build_tools / "aapt2.exe", "dump", "xmltree", "--file", "AndroidManifest.xml", args.baseline],
+                            args.output / "baseline-manifest-tree.txt").splitlines()
+            new_tree = tool([args.build_tools / "aapt2.exe", "dump", "xmltree", "--file", "AndroidManifest.xml", args.apk],
+                            args.output / "candidate-manifest-tree.txt").splitlines()
+            filter_ver = lambda lines: [l for l in lines if "android:versionCode(" not in l and "android:versionName(" not in l]
+            assert filter_ver(old_tree) == filter_ver(new_tree), "manifest changed outside versionCode/versionName"
+        else:
+            assert manifest == old_manifest, "launcher, metadata and permission manifest changed unexpectedly"
     if not args.allow_primary_rebuild:
         with zipfile.ZipFile(args.apk) as new, zipfile.ZipFile(args.baseline) as old:
             assert new.read("classes.dex") == old.read("classes.dex"), "primary DEX bytes changed"

@@ -181,6 +181,40 @@ final class NavigationContactsChecks {
         unknown.inner.removeView(unknown.linear); unknown.inner.addView(extra); extra.addView(unknown.linear);
         check(NavigationContactViewport.currentList(unknown.pager, unknown.adapter, unknown.probe, 168) == unknown.list,
                 "extra wrapper is accepted when list, fragment and pager share the proven parent path");
+
+        // Animated tab-tap settling: switching from Tab 0 to Contacts reclaims root bottom padding
+        // immediately while the pager is still settling at an intermediate horizontal offset.
+        FrostedHome settling = new FrostedHome();
+        settling.pager.current = 0;
+        settling.open(); settling.settle();
+        settling.root.layout(840, 0, 840 + 1200, 2610);
+        settling.bar().switchRequested(1, true);
+        settling.bar().pageScrollState(2);
+        settling.pager.current = 1;
+        XposedBridge.invoke(settling.adapter, "onPageSelected", new Class<?>[]{int.class}, 1);
+        settling.bar().pageScrolled(0, 0.3f);
+        settling.bar().onPreDraw();
+        check(settling.root.getPaddingBottom() == 0,
+                "animated switch to contacts clears root bottom padding immediately during settling");
+        settling.bar().pageScrollState(0);
+        settling.settle();
+        check(settling.listBottom() == 2610,
+                "contacts viewport finishes full-height after settling completes");
+        settling.close();
+
+        // Stale pre-draw cancellation & bounded skip cap on first Contacts frame
+        FrostedHome staleFrame = new FrostedHome();
+        staleFrame.open(); staleFrame.hostLayout();
+        check(!staleFrame.bar().onPreDraw() && staleFrame.root.getPaddingBottom() == 0,
+                "first Contacts preDraw clears root padding and cancels stale short frame");
+        staleFrame.root.requestLayout();
+        check(!staleFrame.bar().onPreDraw(), "second pending frame skips while layout is still pending");
+        check(staleFrame.bar().onPreDraw(), "third preDraw hits skip cap and never stalls drawing");
+        staleFrame.hostLayout();
+        check(staleFrame.bar().onPreDraw(), "settled post-layout frame draws normally");
+        staleFrame.settle();
+        check(staleFrame.listBottom() == 2610, "settled Contacts reaches full pager bottom after skip recovery");
+        staleFrame.close();
     }
     public static void main(String[] args) throws Throwable {
         dev.mindlink.xposed.callbacks.XC_LoadPackage.LoadPackageParam load = new dev.mindlink.xposed.callbacks.XC_LoadPackage.LoadPackageParam();

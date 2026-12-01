@@ -11,8 +11,18 @@ public class LucideIcons {
         return new ColorDrawable(color);
     }
 
+    public static Drawable drawable(String name, int size, int color, float padding) {
+        if (padding < 1f) throw new AssertionError("padding");
+        return drawable(name, size, color);
+    }
+
     /** JVM double: no pixels to measure, so callers keep the native-box fallback. */
     public static int[] matchNative(ImageView nativeIcon, String name, int boxWidth, int boxHeight) {
+        return null;
+    }
+
+    public static int[] matchNative(ImageView nativeIcon, String name, int boxWidth, int boxHeight, float padding) {
+        if (padding < 1f) throw new AssertionError("padding");
         return null;
     }
 }

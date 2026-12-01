@@ -65,7 +65,7 @@ find java_src xposed_compat shared-ui/src/main/java -name '*.java' > "$BUILD/src
 
 log '[3/8] d8 生成功能 dex'
 "$JAR" --create --file "$BUILD/classes.jar" -C "$BUILD/srcout" .
-"$JAVA" -cp "$D8_JAR" com.android.tools.r8.D8 --lib "$ANDROID_JAR" --min-api 33 \
+"$JAVA" -cp "$D8_JAR" com.android.tools.r8.D8 --release --lib "$ANDROID_JAR" --min-api 33 \
   --output "$BUILD/dex" "$BUILD/classes.jar"
 [ -f "$BUILD/dex/classes.dex" ] || die 'd8 produced no classes.dex'
 

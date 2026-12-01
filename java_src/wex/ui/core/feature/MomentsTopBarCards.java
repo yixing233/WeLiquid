@@ -277,6 +277,7 @@ final class MomentsTopBarCards {
         final Activity activity;
         final View toolbar, bar;
         final Cards cards;
+        final FloatingButtonPress.Group press = new FloatingButtonPress.Group();
         final List<Clip> clips = new ArrayList<>();
         final WeakHashMap<ImageView, Icon> icons = new WeakHashMap<>();
         final ViewTreeObserver observer;
@@ -331,6 +332,7 @@ final class MomentsTopBarCards {
                 // Native title/ancestor alpha is intentionally preserved in both scroll states.
             }
             cards.layout(leftMove, rightMove);
+            cards.bindPress(press, leftMove.view, rightMove.view, dark);
             status(dark);
         }
 
@@ -388,6 +390,7 @@ final class MomentsTopBarCards {
             if (observer.isAlive()) observer.removeOnPreDrawListener(this);
             if (toolbar.getBackground() == cards) { toolbar.setBackground(toolbarBackground); toolbar.invalidateOutline(); }
             if (bar.getBackground() == null) bar.setBackground(barBackground);
+            press.clear();
             if (leftMove != null) { leftMove.restore(); rightMove.restore(); }
             for (Icon icon : icons.values()) icon.restore();
             icons.clear(); restoreTitle();
@@ -502,6 +505,8 @@ final class MomentsTopBarCards {
         final int[] origin = new int[2], at = new int[2];
         final float density;
         boolean progressive;
+        FloatingButtonPress.Group press;
+        View leftTarget, rightTarget;
         Drawable cameraGlyph;
         int glyphColor;
         int mode, blur, bandTop, bandBottom;
@@ -543,12 +548,31 @@ final class MomentsTopBarCards {
             right.set(toolbar.getWidth() - edge - diameter, left.top, toolbar.getWidth() - edge, left.bottom);
             toolbar.getLocationInWindow(origin);
             back.view.getLocationInWindow(at);
+            FloatingButtonPress.unscale(toolbar, back.view, at);
             back.center(left.centerX(), at[0] - origin[0] + back.view.getWidth() / 2f);
             camera.view.getLocationInWindow(at);
+            FloatingButtonPress.unscale(toolbar, camera.view, at);
             camera.center(right.centerX(), at[0] - origin[0] + camera.view.getWidth() / 2f);
             bandTop = -origin[1];
             bandBottom = bandTop + Math.round((origin[1] + toolbar.getHeight()) * ProgressiveTopBlur.HEIGHT_FACTOR);
             dirty.set(0, bandTop, toolbar.getWidth(), Math.max(toolbar.getHeight(), bandBottom));
+        }
+
+        void bindPress(FloatingButtonPress.Group group, View leftView, View rightView, boolean dark) {
+            press = group;
+            leftTarget = leftView;
+            rightTarget = rightView;
+            if (group == null) return;
+            if (left.isEmpty() || right.isEmpty() || leftView == null || rightView == null) {
+                group.clear();
+                return;
+            }
+            Set<View> live = new HashSet<>();
+            View boundLeft = group.bind(toolbar, leftView, left, left.height() / 2f, dark, this::invalidateSelf);
+            View boundRight = group.bind(toolbar, rightView, right, right.height() / 2f, dark, this::invalidateSelf);
+            if (boundLeft != null) live.add(boundLeft);
+            if (boundRight != null) live.add(boundRight);
+            group.prune(live);
         }
 
         @Override public void draw(Canvas canvas) {
@@ -561,7 +585,16 @@ final class MomentsTopBarCards {
             }
             if (progressive) band.draw(canvas, mode == ChatGlassSurface.PLAIN ? bandBackdrop.sharedSampler() : glass.sharedSampler(),
                     toolbar.getWidth(), bandTop, bandBottom, density, dark, 1f);
-            pill(canvas, leftShadow, left, dark); pill(canvas, rightShadow, right, dark);
+            float leftScale = press != null && leftTarget != null ? press.scaleFor(leftTarget) : 1f;
+            int leftSave = leftScale != 1f ? canvas.save() : Integer.MIN_VALUE;
+            if (leftSave != Integer.MIN_VALUE) canvas.scale(leftScale, leftScale, left.centerX(), left.centerY());
+            pill(canvas, leftShadow, left, dark);
+            if (leftSave != Integer.MIN_VALUE) canvas.restoreToCount(leftSave);
+
+            float rightScale = press != null && rightTarget != null ? press.scaleFor(rightTarget) : 1f;
+            int rightSave = rightScale != 1f ? canvas.save() : Integer.MIN_VALUE;
+            if (rightSave != Integer.MIN_VALUE) canvas.scale(rightScale, rightScale, right.centerX(), right.centerY());
+            pill(canvas, rightShadow, right, dark);
             int ink = dark ? 0xFFF2F2F2 : 0xFF191919;
             if (cameraGlyph == null || glyphColor != ink) {
                 // Render the full 24-unit grid so the stroke beyond the 2..22 path is not
@@ -573,6 +606,7 @@ final class MomentsTopBarCards {
             int half = Math.round(12f * density), x = Math.round(right.centerX()), y = Math.round(right.centerY());
             cameraGlyph.setBounds(x - half, y - half, x + half, y + half);
             cameraGlyph.draw(canvas);
+            if (rightSave != Integer.MIN_VALUE) canvas.restoreToCount(rightSave);
         }
 
         private void pill(Canvas canvas, LiquidGlassDecoration shadow, RectF rect, boolean dark) {

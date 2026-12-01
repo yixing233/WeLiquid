@@ -144,7 +144,11 @@ public final class MomentsTopBarChecks {
         homeTopBarCards();
         homeTopBarAlignsWithGroupCard();
         homeContactsDiscoverResumeNoJump();
+        homeTopBarTitleNoFlash();
+        homeTopBarStableOnSidebarScaleAndPullDown();
+        unifiedPressFeedbackAcrossTopBars();
         notificationChatGuards();
+        nativeBarsTopAnchoringAndGuards();
         System.out.println("PASS: Moments, standard, and home top bars, geometry, icon centering and restore ("+assertions+" assertions; host doubles, no GPU claim)");
     }
 
@@ -1162,5 +1166,1033 @@ public final class MomentsTopBarChecks {
         check(tb.getBackground() == nativeBg && tb.getViewTreeObserver().listeners.isEmpty(),
                 "NativeTopBarCards leaves .forcenotify. toolbar completely untouched");
         decor.detach();
+
+        for (Activity payAct : new Activity[]{
+                new com.tencent.mm.framework.app.UIPageFragmentActivity(),
+                new com.tencent.mm.plugin.offline.ui.WalletOfflineCoinPurseUI(),
+                new com.tencent.mm.plugin.collect.ui.CollectMainUI()
+        }) {
+            ViewGroup payDecor = (ViewGroup) payAct.getWindow().getDecorView();
+            com.tencent.kinda.framework.app.KindaPlatformLayout kinda =
+                    new com.tencent.kinda.framework.app.KindaPlatformLayout(payAct);
+            ActionBarContainer payBar = new ActionBarContainer(payAct);
+            Toolbar payTb = new Toolbar(payAct);
+            Drawable payBg = new ColorDrawable(0xFF07C160);
+            payTb.setBackground(payBg);
+            payBar.addView(payTb);
+            kinda.addView(payBar);
+            payDecor.addView(kinda);
+            payDecor.layout(0, 0, 1200, 2670);
+            kinda.layout(0, 0, 1200, 2610);
+            payBar.layout(0, 134, 1200, 278);
+            payTb.layout(0, 0, 1200, 144);
+            payDecor.attach();
+            XposedBridge.invoke(payAct, "onPostResume", new Class<?>[0]);
+            Handler.drain();
+            check(!(Boolean) eligible.invoke(null, payAct),
+                    "NativeTopBarCards.eligible rejects Kinda/offline/collect " + payAct.getClass().getSimpleName());
+            check(payTb.getBackground() == payBg && payTb.getViewTreeObserver().listeners.isEmpty(),
+                    "NativeTopBarCards leaves " + payAct.getClass().getSimpleName() + " toolbar untouched");
+            payDecor.detach();
+        }
+
+        Activity hostWithKinda = new Activity();
+        ViewGroup hostDecor = (ViewGroup) hostWithKinda.getWindow().getDecorView();
+        com.tencent.kinda.framework.app.KindaPlatformLayout embeddedKinda =
+                new com.tencent.kinda.framework.app.KindaPlatformLayout(hostWithKinda);
+        ActionBarContainer embeddedBar = new ActionBarContainer(hostWithKinda);
+        Toolbar embeddedTb = new Toolbar(hostWithKinda);
+        embeddedBar.addView(embeddedTb);
+        embeddedKinda.addView(embeddedBar);
+        hostDecor.addView(embeddedKinda);
+        hostDecor.layout(0, 0, 1200, 2670);
+        embeddedKinda.layout(0, 0, 1200, 2610);
+        embeddedBar.layout(0, 134, 1200, 278);
+        embeddedTb.layout(0, 0, 1200, 144);
+        check(NativeTopBarCards.findTopBar(hostDecor) == null,
+                "NativeTopBarCards.findTopBar ignores toolbars nested inside KindaPlatformLayout");
+    }
+
+    private static void nativeBarsTopAnchoringAndGuards() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+        SystemBarsCoordinator.forcedTop = 134;
+        try {
+            // 1. ListView at top=0 (MMPreference-style subpage) re-anchors item 0 below padded bar height.
+            Activity lvAct = new Activity();
+            lvAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup lvDecor = (ViewGroup) lvAct.getWindow().getDecorView();
+            ActionBarOverlayLayout lvOverlay = new ActionBarOverlayLayout(lvAct);
+            android.widget.FrameLayout lvContent = new android.widget.FrameLayout(lvAct);
+            android.widget.ListView listView = new android.widget.ListView(lvAct);
+            View firstRow = new View(lvAct);
+            listView.addView(firstRow);
+            lvContent.addView(listView);
+            ActionBarContainer lvBar = new ActionBarContainer(lvAct);
+            Toolbar lvToolbar = new Toolbar(lvAct);
+            lvBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            lvToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup lvBack = new ViewGroup(lvAct); lvBack.setId(700); lvBack.setClickable(true);
+            ImageView lvLeft = new ImageView(lvAct); lvLeft.setImageDrawable(new ColorDrawable(-1));
+            lvBack.addView(lvLeft);
+            lvToolbar.addView(lvBack);
+            lvBar.addView(lvToolbar);
+            lvOverlay.addView(lvContent);
+            lvOverlay.addView(lvBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            lvDecor.addView(lvOverlay);
+            lvDecor.layout(0, 0, 1200, 2670);
+            lvOverlay.layout(0, 0, 1200, 2670);
+            lvContent.layout(0, 144, 1200, 2670);
+            listView.layout(0, 0, 1200, 2526);
+            firstRow.layout(0, 0, 1200, 160);
+            lvBar.layout(0, 0, 1200, 144);
+            lvToolbar.layout(0, 0, 1200, 144);
+            lvBack.layout(0, 0, 168, 144);
+            lvLeft.layout(36, 36, 108, 108);
+            lvOverlay.setOverlayMode(false);
+            lvDecor.attach();
+
+            NativeTopBarCards.init();
+            XposedBridge.invoke(lvAct, "onPostResume", new Class<?>[0]);
+            lvContent.layout(0, 0, 1200, 2670);
+            listView.layout(0, 0, 1200, 2670);
+            firstRow.layout(0, 0, 1200, 160);
+            lvBar.layout(0, 134, 1200, 278);
+            lvToolbar.layout(0, 0, 1200, 144);
+            lvBack.layout(0, 0, 168, 144);
+            lvLeft.layout(36, 36, 108, 108);
+            android.view.ViewTreeObserver.OnPreDrawListener lvListener =
+                    lvToolbar.getViewTreeObserver().listeners.get(0);
+            check(!lvListener.onPreDraw(), "frame 2 pads ListView and defers selection until post-measure");
+            check(listView.getPaddingTop() == 278 && listView.selectionFromTopCalls == 0
+                            && firstRow.getTop() == 0,
+                    "frame 2 does not call setSelectionFromTop while mListPadding.top is still stale 0");
+
+            // Measure/layout pass updates ListView mListPadding.top = 278 before frame 3 draws.
+            listView.layout(0, 0, 1200, 2670);
+            firstRow.layout(0, 0, 1200, 160);
+            check(listView.listPaddingTop == 278, "layout pass updates ListView listPaddingTop");
+            check(!lvListener.onPreDraw(), "frame 3 runs post-measure setSelectionFromTop and skips unanchored frame");
+            check(listView.selectionFromTopCalls == 1 && firstRow.getTop() == 278,
+                    "ListView subpage re-anchors row 0 to y=278 after mListPadding.top updates (got top="
+                            + firstRow.getTop() + ")");
+            check(lvListener.onPreDraw(), "frame 4 settles after row 0 clears top bar");
+
+            // Host setPadding writeback (e.g. bottom inset update with top=0) preserves 278 added clearance.
+            XposedBridge.invoke(listView, "setPadding",
+                    new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 0, 0, 72);
+            check(listView.getPaddingTop() == 278 && listView.getPaddingBottom() == 72,
+                    "scroller padding guard preserves added 278 top clearance across host bottom-inset writebacks");
+
+            // Host rewriting container background to transparent while promoted must not drop promoted state.
+            lvBar.setBackground(new ColorDrawable(0));
+            lvListener.onPreDraw();
+            NativeTopBarCards.Dressing lvDressing = (NativeTopBarCards.Dressing) lvToolbar.getBackground();
+            check(lvDressing.promoted && listView.getPaddingTop() == 278,
+                    "transparent host bar redraw keeps promoted state and top clearance");
+
+            // Already-scrolled ListView (firstVisiblePosition > 0) must not jump back to position 0.
+            int beforeCalls = listView.selectionFromTopCalls;
+            listView.firstVisiblePosition = 3;
+            lvListener.onPreDraw();
+            check(listView.selectionFromTopCalls == beforeCalls,
+                    "scrolled ListView never jumps back to top");
+            XposedBridge.invoke(lvAct, "onDestroy", new Class<?>[0]);
+            check(listView.getPaddingTop() == 0, "destroy restores ListView top padding to 0");
+            XposedBridge.invoke(listView, "setPadding",
+                    new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 48, 0, 0);
+            check(listView.getPaddingTop() == 48, "scroller padding guard detaches cleanly on destroy");
+
+            // 2. RecyclerView subpage with canScrollVertically(-1)==true after padding, plus non-scrollable fallback.
+            Activity rvAct = new Activity();
+            rvAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup rvDecor = (ViewGroup) rvAct.getWindow().getDecorView();
+            ActionBarOverlayLayout rvOverlay = new ActionBarOverlayLayout(rvAct);
+            android.widget.FrameLayout rvContent = new android.widget.FrameLayout(rvAct);
+            androidx.recyclerview.widget.RecyclerView rv = new androidx.recyclerview.widget.RecyclerView(rvAct);
+            View rvFirst = new View(rvAct);
+            rv.addView(rvFirst);
+            rvContent.addView(rv);
+            ActionBarContainer rvBar = new ActionBarContainer(rvAct);
+            Toolbar rvToolbar = new Toolbar(rvAct);
+            rvBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            rvToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup rvBack = new ViewGroup(rvAct); rvBack.setId(700); rvBack.setClickable(true);
+            ImageView rvLeft = new ImageView(rvAct); rvLeft.setImageDrawable(new ColorDrawable(-1));
+            rvBack.addView(rvLeft);
+            rvToolbar.addView(rvBack);
+            rvBar.addView(rvToolbar);
+            rvOverlay.addView(rvContent);
+            rvOverlay.addView(rvBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            rvDecor.addView(rvOverlay);
+            rvDecor.layout(0, 0, 1200, 2670);
+            rvOverlay.layout(0, 0, 1200, 2670);
+            rvContent.layout(0, 144, 1200, 2670);
+            rv.layout(0, 0, 1200, 2526);
+            rvFirst.layout(0, 0, 1200, 160);
+            rvBar.layout(0, 0, 1200, 144);
+            rvToolbar.layout(0, 0, 1200, 144);
+            rvBack.layout(0, 0, 168, 144);
+            rvLeft.layout(36, 36, 108, 108);
+            rvOverlay.setOverlayMode(false);
+            rvDecor.attach();
+
+            XposedBridge.invoke(rvAct, "onPostResume", new Class<?>[0]);
+            rvContent.layout(0, 0, 1200, 2670);
+            rv.layout(0, 0, 1200, 2670);
+            rvFirst.layout(0, 0, 1200, 160);
+            rvBar.layout(0, 134, 1200, 278);
+            rvToolbar.layout(0, 0, 1200, 144);
+            rvBack.layout(0, 0, 168, 144);
+            rvLeft.layout(36, 36, 108, 108);
+            android.view.ViewTreeObserver.OnPreDrawListener rvListener =
+                    rvToolbar.getViewTreeObserver().listeners.get(0);
+            check(!rvListener.onPreDraw() && rv.getPaddingTop() == 278,
+                    "frame 2 pads RecyclerView to 278");
+            check(rv.canScrollVertically(-1), "padded RecyclerView now reports canScrollVertically(-1)==true");
+            check(!rvListener.onPreDraw() && rv.scrollByY == -278 && rvFirst.getTop() == 278,
+                    "frame 3 scrolls RecyclerView item 0 down to y=278 despite canScrollVertically(-1) (got top="
+                            + rvFirst.getTop() + ")");
+            check(rvListener.onPreDraw(), "frame 4 RecyclerView settles");
+            XposedBridge.invoke(rvAct, "onDestroy", new Class<?>[0]);
+
+            // Short/non-scrollable RecyclerView where scrollBy does not shift falls back to scrollToPosition(0).
+            Activity shortRvAct = new Activity();
+            shortRvAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup shortDecor = (ViewGroup) shortRvAct.getWindow().getDecorView();
+            ActionBarOverlayLayout shortOv = new ActionBarOverlayLayout(shortRvAct);
+            android.widget.FrameLayout shortContent = new android.widget.FrameLayout(shortRvAct);
+            androidx.recyclerview.widget.RecyclerView shortRv = new androidx.recyclerview.widget.RecyclerView(shortRvAct);
+            shortRv.blockScrollBy = true;
+            View shortFirst = new View(shortRvAct);
+            shortRv.addView(shortFirst);
+            shortContent.addView(shortRv);
+            ActionBarContainer shortBar = new ActionBarContainer(shortRvAct);
+            Toolbar shortToolbar = new Toolbar(shortRvAct);
+            shortBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            shortToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup shortBack = new ViewGroup(shortRvAct); shortBack.setId(700); shortBack.setClickable(true);
+            ImageView shortLeft = new ImageView(shortRvAct); shortLeft.setImageDrawable(new ColorDrawable(-1));
+            shortBack.addView(shortLeft);
+            shortToolbar.addView(shortBack);
+            shortBar.addView(shortToolbar);
+            shortOv.addView(shortContent);
+            shortOv.addView(shortBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            shortDecor.addView(shortOv);
+            shortDecor.layout(0, 0, 1200, 2670);
+            shortOv.layout(0, 0, 1200, 2670);
+            shortContent.layout(0, 144, 1200, 2670);
+            shortRv.layout(0, 0, 1200, 2526);
+            shortFirst.layout(0, 0, 1200, 160);
+            shortBar.layout(0, 0, 1200, 144);
+            shortToolbar.layout(0, 0, 1200, 144);
+            shortBack.layout(0, 0, 168, 144);
+            shortLeft.layout(36, 36, 108, 108);
+            shortOv.setOverlayMode(false);
+            shortDecor.attach();
+
+            XposedBridge.invoke(shortRvAct, "onPostResume", new Class<?>[0]);
+            shortContent.layout(0, 0, 1200, 2670);
+            shortRv.layout(0, 0, 1200, 2670);
+            shortFirst.layout(0, 0, 1200, 160);
+            shortBar.layout(0, 134, 1200, 278);
+            shortToolbar.layout(0, 0, 1200, 144);
+            shortBack.layout(0, 0, 168, 144);
+            shortLeft.layout(36, 36, 108, 108);
+            android.view.ViewTreeObserver.OnPreDrawListener shortListener =
+                    shortToolbar.getViewTreeObserver().listeners.get(0);
+            shortListener.onPreDraw();
+            shortListener.onPreDraw();
+            check(shortRv.scrollToPositionCalls >= 1 && shortFirst.getTop() == 278,
+                    "blocked scrollBy RecyclerView falls back to scrollToPosition(0) (got top="
+                            + shortFirst.getTop() + ")");
+            XposedBridge.invoke(shortRvAct, "onDestroy", new Class<?>[0]);
+
+            // 3. ListView inside MMPullDownView + already-edge-to-edge subpage + status-padded toolbar.
+            Activity pullAct = new Activity();
+            pullAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup pullDecor = (ViewGroup) pullAct.getWindow().getDecorView();
+            ActionBarOverlayLayout pullOverlay = new ActionBarOverlayLayout(pullAct);
+            android.widget.FrameLayout pullContent = new android.widget.FrameLayout(pullAct);
+            com.tencent.mm.ui.base.MMPullDownView pullView = new com.tencent.mm.ui.base.MMPullDownView(pullAct);
+            android.widget.ListView pullList = new android.widget.ListView(pullAct);
+            View pullRow = new View(pullAct);
+            pullList.addView(pullRow);
+            pullView.addView(pullList);
+            pullContent.addView(pullView);
+            ActionBarContainer pullBar = new ActionBarContainer(pullAct);
+            Toolbar pullToolbar = new Toolbar(pullAct);
+            pullBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            pullToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup pullBack = new ViewGroup(pullAct); pullBack.setId(700); pullBack.setClickable(true);
+            ImageView pullLeft = new ImageView(pullAct); pullLeft.setImageDrawable(new ColorDrawable(-1));
+            pullBack.addView(pullLeft);
+            pullToolbar.addView(pullBack);
+            pullBar.addView(pullToolbar);
+            pullOverlay.addView(pullContent);
+            pullOverlay.addView(pullBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            pullDecor.addView(pullOverlay);
+            pullDecor.layout(0, 0, 1200, 2670);
+            pullOverlay.layout(0, 0, 1200, 2670);
+            pullContent.layout(0, 144, 1200, 2670);
+            pullView.layout(0, 0, 1200, 2526);
+            pullList.layout(0, 120, 1200, 2646);
+            pullView.scrollY = 120;
+            pullRow.layout(0, 0, 1200, 160);
+            pullBar.layout(0, 0, 1200, 144);
+            pullToolbar.layout(0, 0, 1200, 144);
+            pullBack.layout(0, 0, 168, 144);
+            pullLeft.layout(36, 36, 108, 108);
+            pullOverlay.setOverlayMode(false);
+            pullDecor.attach();
+
+            XposedBridge.invoke(pullAct, "onPostResume", new Class<?>[0]);
+            pullContent.layout(0, 0, 1200, 2670);
+            pullView.layout(0, 0, 1200, 2670);
+            pullList.layout(0, 120, 1200, 2790);
+            pullRow.layout(0, 0, 1200, 160);
+            pullBar.layout(0, 134, 1200, 278);
+            pullToolbar.layout(0, 0, 1200, 144);
+            pullBack.layout(0, 0, 168, 144);
+            pullLeft.layout(36, 36, 108, 108);
+            pullToolbar.getViewTreeObserver().listeners.get(0).onPreDraw();
+            check(pullList.getPaddingTop() == 278,
+                    "MMPullDownView-wrapped ListView receives full 278px top padding (got " + pullList.getPaddingTop() + ")");
+            XposedBridge.invoke(pullAct, "onDestroy", new Class<?>[0]);
+
+            // Toolbar carrying internal status paddingTop=134 (height=278) does NOT double-count strip to 412.
+            Activity e2eAct = new Activity();
+            e2eAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup e2eDecor = (ViewGroup) e2eAct.getWindow().getDecorView();
+            ActionBarOverlayLayout e2eOv = new ActionBarOverlayLayout(e2eAct);
+            android.widget.FrameLayout e2eContent = new android.widget.FrameLayout(e2eAct);
+            android.widget.ListView e2eList = new android.widget.ListView(e2eAct);
+            e2eContent.addView(e2eList);
+            ActionBarContainer e2eBar = new ActionBarContainer(e2eAct);
+            Toolbar e2eToolbar = new Toolbar(e2eAct);
+            e2eBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            e2eToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup e2eBack = new ViewGroup(e2eAct); e2eBack.setId(700); e2eBack.setClickable(true);
+            ImageView e2eLeft = new ImageView(e2eAct); e2eLeft.setImageDrawable(new ColorDrawable(-1));
+            e2eBack.addView(e2eLeft);
+            e2eToolbar.addView(e2eBack);
+            e2eBar.addView(e2eToolbar);
+            e2eOv.addView(e2eContent);
+            e2eOv.addView(e2eBar, new android.widget.FrameLayout.LayoutParams(1200, 278));
+            e2eDecor.addView(e2eOv);
+            e2eDecor.layout(0, 0, 1200, 2670);
+            e2eOv.layout(0, 0, 1200, 2670);
+            e2eContent.layout(0, 0, 1200, 2670);
+            e2eList.layout(0, 0, 1200, 2670);
+            e2eBar.layout(0, 0, 1200, 278);
+            e2eToolbar.layout(0, 0, 1200, 278);
+            e2eToolbar.setPadding(0, 134, 0, 0);
+            e2eBack.layout(0, 134, 168, 278);
+            e2eLeft.layout(36, 36, 108, 108);
+            e2eOv.setOverlayMode(false);
+            e2eDecor.attach();
+
+            XposedBridge.invoke(e2eAct, "onPostResume", new Class<?>[0]);
+            e2eToolbar.getViewTreeObserver().listeners.get(0).onPreDraw();
+            check(e2eList.getPaddingTop() == 278,
+                    "edge-to-edge subpage with toolbar paddingTop=134 pads exactly 278 without double-counting (got "
+                            + e2eList.getPaddingTop() + ")");
+            XposedBridge.invoke(e2eAct, "onDestroy", new Class<?>[0]);
+
+            // 4. Fixed top search/tab sibling in FrameLayout blocks promotion, while offscreen ViewPager tabs switch cleanly.
+            Activity fixedAct = new Activity();
+            fixedAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup fixedDecor = (ViewGroup) fixedAct.getWindow().getDecorView();
+            ActionBarOverlayLayout fixedOv = new ActionBarOverlayLayout(fixedAct);
+            android.widget.FrameLayout fixedContent = new android.widget.FrameLayout(fixedAct);
+            android.widget.ListView fixedList = new android.widget.ListView(fixedAct);
+            android.widget.TextView fixedHeader = new android.widget.TextView(fixedAct);
+            fixedHeader.setText("Search");
+            fixedContent.addView(fixedList);
+            fixedContent.addView(fixedHeader);
+            ActionBarContainer fixedBar = new ActionBarContainer(fixedAct);
+            Toolbar fixedToolbar = new Toolbar(fixedAct);
+            fixedBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            fixedToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup fixedBack = new ViewGroup(fixedAct); fixedBack.setId(700); fixedBack.setClickable(true);
+            ImageView fixedLeft = new ImageView(fixedAct); fixedLeft.setImageDrawable(new ColorDrawable(-1));
+            fixedBack.addView(fixedLeft);
+            fixedToolbar.addView(fixedBack);
+            fixedBar.addView(fixedToolbar);
+            fixedOv.addView(fixedContent);
+            fixedOv.addView(fixedBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            fixedDecor.addView(fixedOv);
+            fixedDecor.layout(0, 0, 1200, 2670);
+            fixedOv.layout(0, 0, 1200, 2670);
+            fixedContent.layout(0, 278, 1200, 2670);
+            fixedList.layout(0, 0, 1200, 2392);
+            fixedHeader.layout(0, 0, 1200, 120);
+            fixedBar.layout(0, 134, 1200, 278);
+            fixedToolbar.layout(0, 0, 1200, 144);
+            fixedBack.layout(0, 0, 168, 144);
+            fixedLeft.layout(36, 36, 108, 108);
+            fixedOv.setOverlayMode(false);
+            fixedDecor.attach();
+
+            XposedBridge.invoke(fixedAct, "onPostResume", new Class<?>[0]);
+            NativeTopBarCards.Dressing fixedDressing = (NativeTopBarCards.Dressing) fixedToolbar.getBackground();
+            check(fixedDressing != null && !fixedDressing.promoted && !fixedOv.isInOverlayMode()
+                            && fixedList.getPaddingTop() == 0,
+                    "fixed top header sibling overlaid on FrameLayout scroller blocks unsafe promotion");
+            XposedBridge.invoke(fixedAct, "onDestroy", new Class<?>[0]);
+
+            Activity pagerAct = new Activity();
+            pagerAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup pagerDecor = (ViewGroup) pagerAct.getWindow().getDecorView();
+            ActionBarOverlayLayout pagerOv = new ActionBarOverlayLayout(pagerAct);
+            android.widget.FrameLayout pagerContent = new android.widget.FrameLayout(pagerAct);
+            CustomViewPager pager = new CustomViewPager(pagerAct);
+            android.widget.ListView tab0 = new android.widget.ListView(pagerAct);
+            android.widget.ListView tab1 = new android.widget.ListView(pagerAct);
+            pager.addView(tab0);
+            pager.addView(tab1);
+            pagerContent.addView(pager);
+            ActionBarContainer pagerBar = new ActionBarContainer(pagerAct);
+            Toolbar pagerToolbar = new Toolbar(pagerAct);
+            pagerBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            pagerToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup pagerBack = new ViewGroup(pagerAct); pagerBack.setId(700); pagerBack.setClickable(true);
+            ImageView pagerLeft = new ImageView(pagerAct); pagerLeft.setImageDrawable(new ColorDrawable(-1));
+            pagerBack.addView(pagerLeft);
+            pagerToolbar.addView(pagerBack);
+            pagerBar.addView(pagerToolbar);
+            pagerOv.addView(pagerContent);
+            pagerOv.addView(pagerBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            pagerDecor.addView(pagerOv);
+            pagerDecor.layout(0, 0, 1200, 2670);
+            pagerOv.layout(0, 0, 1200, 2670);
+            pagerContent.layout(0, 144, 1200, 2670);
+            pager.layout(0, 0, 1200, 2526);
+            tab0.layout(0, 0, 1200, 2526);
+            tab1.layout(1200, 0, 2400, 2526);
+            pagerBar.layout(0, 0, 1200, 144);
+            pagerToolbar.layout(0, 0, 1200, 144);
+            pagerBack.layout(0, 0, 168, 144);
+            pagerLeft.layout(36, 36, 108, 108);
+            pagerOv.setOverlayMode(false);
+            pager.setCurrentItem(0);
+            pagerDecor.attach();
+
+            XposedBridge.invoke(pagerAct, "onPostResume", new Class<?>[0]);
+            pagerContent.layout(0, 0, 1200, 2670);
+            pager.layout(0, 0, 1200, 2670);
+            tab0.layout(0, 0, 1200, 2670);
+            tab1.layout(1200, 0, 2400, 2670);
+            pagerBar.layout(0, 134, 1200, 278);
+            pagerToolbar.layout(0, 0, 1200, 144);
+            pagerBack.layout(0, 0, 168, 144);
+            pagerLeft.layout(36, 36, 108, 108);
+            android.view.ViewTreeObserver.OnPreDrawListener pagerListener =
+                    pagerToolbar.getViewTreeObserver().listeners.get(0);
+            pagerListener.onPreDraw();
+            check(tab0.getPaddingTop() == 278 && tab1.getPaddingTop() == 0,
+                    "ViewPager subpage pads active tab0 without touching offscreen tab1");
+            pager.setCurrentItem(1);
+            pagerListener.onPreDraw();
+            check(tab1.getPaddingTop() == 278 && tab0.getPaddingTop() == 0,
+                    "switching ViewPager tab moves 278px clearance from tab0 to tab1");
+            XposedBridge.invoke(pagerAct, "onDestroy", new Class<?>[0]);
+            Handler.drain();
+
+            // 5. Real WeChat 8.0.76 MMWeUIBounceView subpage hierarchies (MainSettingsUI, MallIndexUIv2, static).
+            // A) MainSettingsUI: FrostedContentView -> MMWeUIBounceView -> [dummy NestedScrollView(0px child), FrameLayout -> RelativeLayout -> RecyclerView]
+            Activity setAct = new Activity();
+            setAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup setDecor = (ViewGroup) setAct.getWindow().getDecorView();
+            ActionBarOverlayLayout setOv = new ActionBarOverlayLayout(setAct);
+            android.widget.FrameLayout setContent = new android.widget.FrameLayout(setAct);
+            FrostedContentView setFrosted = new FrostedContentView(setAct);
+            com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView setBounce =
+                    new com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView(setAct);
+            androidx.core.widget.NestedScrollView setDummyScroll =
+                    new androidx.core.widget.NestedScrollView(setAct);
+            android.widget.LinearLayout setDummyChild = new android.widget.LinearLayout(setAct);
+            setDummyScroll.addView(setDummyChild);
+            android.widget.FrameLayout setInnerFrame = new android.widget.FrameLayout(setAct);
+            android.widget.RelativeLayout setInnerRel = new android.widget.RelativeLayout(setAct);
+            androidx.recyclerview.widget.RecyclerView setRv = new androidx.recyclerview.widget.RecyclerView(setAct);
+            View setRow = new View(setAct);
+            setRv.addView(setRow);
+            setInnerRel.addView(setRv);
+            setInnerFrame.addView(setInnerRel);
+            setBounce.addView(setDummyScroll);
+            setBounce.addView(setInnerFrame);
+            setFrosted.addView(setBounce);
+            setContent.addView(setFrosted);
+            ActionBarContainer setBar = new ActionBarContainer(setAct);
+            Toolbar setToolbar = new Toolbar(setAct);
+            setBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            setToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup setBack = new ViewGroup(setAct); setBack.setId(700); setBack.setClickable(true);
+            ImageView setLeft = new ImageView(setAct); setLeft.setImageDrawable(new ColorDrawable(-1));
+            setBack.addView(setLeft);
+            setToolbar.addView(setBack);
+            setBar.addView(setToolbar);
+            setOv.addView(setContent);
+            setOv.addView(setBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            setDecor.addView(setOv);
+
+            setDecor.layout(0, 0, 1200, 2670);
+            setOv.layout(0, 0, 1200, 2670);
+            setContent.layout(0, 278, 1200, 2670);
+            setFrosted.layout(0, 0, 1200, 2392);
+            setBounce.layout(0, 0, 1200, 2392);
+            setDummyScroll.layout(0, 0, 1200, 2392);
+            setDummyChild.layout(0, 0, 1200, 0);
+            setInnerFrame.layout(0, 0, 1200, 2392);
+            setInnerRel.layout(0, 0, 1200, 2392);
+            setRv.layout(0, 0, 1200, 2392);
+            setRow.layout(0, 0, 1200, 160);
+            setBar.layout(0, 134, 1200, 278);
+            setToolbar.layout(0, 0, 1200, 144);
+            setBack.layout(0, 0, 168, 144);
+            setLeft.layout(36, 36, 108, 108);
+            setOv.setOverlayMode(false);
+            setDecor.attach();
+
+            XposedBridge.invoke(setAct, "onPostResume", new Class<?>[0]);
+            setContent.layout(0, 0, 1200, 2670);
+            setFrosted.layout(0, 0, 1200, 2670);
+            setBounce.layout(0, 0, 1200, 2670);
+            setDummyScroll.layout(0, 0, 1200, 2670);
+            setDummyChild.layout(0, 0, 1200, 0);
+            setInnerFrame.layout(0, 0, 1200, 2670);
+            setInnerRel.layout(0, 0, 1200, 2670);
+            setRv.layout(0, 0, 1200, 2670);
+            setRow.layout(0, 0, 1200, 160);
+            setBar.layout(0, 134, 1200, 278);
+            setToolbar.layout(0, 0, 1200, 144);
+            setBack.layout(0, 0, 168, 144);
+            setLeft.layout(36, 36, 108, 108);
+            android.view.ViewTreeObserver.OnPreDrawListener setListener =
+                    setToolbar.getViewTreeObserver().listeners.get(0);
+            check(!setListener.onPreDraw(), "MainSettingsUI frame 2 pads RecyclerView, skipping dummy NestedScrollView");
+            check(setDummyScroll.getPaddingTop() == 0 && setRv.getPaddingTop() == 278 && !setRv.getClipToPadding(),
+                    "MainSettingsUI skips MMWeUIBounceView NestedScrollView backdrop and pads RecyclerView by 278");
+            check(!setListener.onPreDraw() && setRow.getTop() == 278,
+                    "MainSettingsUI frame 3 anchors row 0 to y=278 below top bar (got top=" + setRow.getTop() + ")");
+            check(setListener.onPreDraw(), "MainSettingsUI frame 4 settles");
+            XposedBridge.invoke(setAct, "onDestroy", new Class<?>[0]);
+
+            // B) MallIndexUIv2: MMWeUIBounceView -> [dummy NestedScrollView, FrameLayout -> RelativeLayout -> ListView]
+            Activity mallAct = new Activity();
+            mallAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup mallDecor = (ViewGroup) mallAct.getWindow().getDecorView();
+            ActionBarOverlayLayout mallOv = new ActionBarOverlayLayout(mallAct);
+            android.widget.FrameLayout mallContent = new android.widget.FrameLayout(mallAct);
+            FrostedContentView mallFrosted = new FrostedContentView(mallAct);
+            com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView mallBounce =
+                    new com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView(mallAct);
+            androidx.core.widget.NestedScrollView mallDummyScroll =
+                    new androidx.core.widget.NestedScrollView(mallAct);
+            android.widget.LinearLayout mallDummyChild = new android.widget.LinearLayout(mallAct);
+            mallDummyScroll.addView(mallDummyChild);
+            android.widget.FrameLayout mallInnerFrame = new android.widget.FrameLayout(mallAct);
+            android.widget.RelativeLayout mallInnerRel = new android.widget.RelativeLayout(mallAct);
+            android.widget.ListView mallLv = new android.widget.ListView(mallAct);
+            View mallRow = new View(mallAct);
+            mallLv.addView(mallRow);
+            mallInnerRel.addView(mallLv);
+            mallInnerFrame.addView(mallInnerRel);
+            mallBounce.addView(mallDummyScroll);
+            mallBounce.addView(mallInnerFrame);
+            mallFrosted.addView(mallBounce);
+            mallContent.addView(mallFrosted);
+            ActionBarContainer mallBar = new ActionBarContainer(mallAct);
+            Toolbar mallToolbar = new Toolbar(mallAct);
+            mallBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            mallToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup mallBack = new ViewGroup(mallAct); mallBack.setId(700); mallBack.setClickable(true);
+            ImageView mallLeft = new ImageView(mallAct); mallLeft.setImageDrawable(new ColorDrawable(-1));
+            mallBack.addView(mallLeft);
+            mallToolbar.addView(mallBack);
+            mallBar.addView(mallToolbar);
+            mallOv.addView(mallContent);
+            mallOv.addView(mallBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            mallDecor.addView(mallOv);
+
+            mallDecor.layout(0, 0, 1200, 2670);
+            mallOv.layout(0, 0, 1200, 2670);
+            mallContent.layout(0, 278, 1200, 2670);
+            mallFrosted.layout(0, 0, 1200, 2392);
+            mallBounce.layout(0, 0, 1200, 2392);
+            mallDummyScroll.layout(0, 0, 1200, 2392);
+            mallDummyChild.layout(0, 0, 1200, 0);
+            mallInnerFrame.layout(0, 0, 1200, 2392);
+            mallInnerRel.layout(0, 0, 1200, 2392);
+            mallLv.layout(0, 0, 1200, 2392);
+            mallRow.layout(0, 0, 1200, 160);
+            mallBar.layout(0, 134, 1200, 278);
+            mallToolbar.layout(0, 0, 1200, 144);
+            mallBack.layout(0, 0, 168, 144);
+            mallLeft.layout(36, 36, 108, 108);
+            mallOv.setOverlayMode(false);
+            mallDecor.attach();
+
+            XposedBridge.invoke(mallAct, "onPostResume", new Class<?>[0]);
+            mallContent.layout(0, 0, 1200, 2670);
+            mallFrosted.layout(0, 0, 1200, 2670);
+            mallBounce.layout(0, 0, 1200, 2670);
+            mallDummyScroll.layout(0, 0, 1200, 2670);
+            mallDummyChild.layout(0, 0, 1200, 0);
+            mallInnerFrame.layout(0, 0, 1200, 2670);
+            mallInnerRel.layout(0, 0, 1200, 2670);
+            mallLv.layout(0, 0, 1200, 2670);
+            mallRow.layout(0, 0, 1200, 160);
+            mallBar.layout(0, 134, 1200, 278);
+            mallToolbar.layout(0, 0, 1200, 144);
+            mallBack.layout(0, 0, 168, 144);
+            mallLeft.layout(36, 36, 108, 108);
+            android.view.ViewTreeObserver.OnPreDrawListener mallListener =
+                    mallToolbar.getViewTreeObserver().listeners.get(0);
+            check(!mallListener.onPreDraw(), "MallIndexUIv2 frame 2 pads ListView instead of dummy NestedScrollView");
+            check(mallDummyScroll.getPaddingTop() == 0 && mallLv.getPaddingTop() == 278,
+                    "MallIndexUIv2 leaves NestedScrollView backdrop at pt=0 and pads ListView to 278");
+            mallLv.layout(0, 0, 1200, 2670);
+            mallRow.layout(0, 0, 1200, 160);
+            check(!mallListener.onPreDraw() && mallRow.getTop() == 278,
+                    "MallIndexUIv2 frame 3 anchors row 0 to y=278 after mListPadding.top updates");
+            check(mallListener.onPreDraw(), "MallIndexUIv2 frame 4 settles");
+            XposedBridge.invoke(mallAct, "onDestroy", new Class<?>[0]);
+
+            // C) Static page inside MMWeUIBounceView (only dummy NestedScrollView + static FrameLayout): not promoted.
+            Activity statAct = new Activity();
+            statAct.getResources().getDisplayMetrics().density = 3f;
+            ViewGroup statDecor = (ViewGroup) statAct.getWindow().getDecorView();
+            ActionBarOverlayLayout statOv = new ActionBarOverlayLayout(statAct);
+            android.widget.FrameLayout statContent = new android.widget.FrameLayout(statAct);
+            com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView statBounce =
+                    new com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView(statAct);
+            androidx.core.widget.NestedScrollView statDummyScroll =
+                    new androidx.core.widget.NestedScrollView(statAct);
+            android.widget.LinearLayout statDummyChild = new android.widget.LinearLayout(statAct);
+            statDummyScroll.addView(statDummyChild);
+            android.widget.FrameLayout statBody = new android.widget.FrameLayout(statAct);
+            android.widget.TextView statText = new android.widget.TextView(statAct);
+            statText.setText("Static");
+            statBody.addView(statText);
+            statBounce.addView(statDummyScroll);
+            statBounce.addView(statBody);
+            statContent.addView(statBounce);
+            ActionBarContainer statBar = new ActionBarContainer(statAct);
+            Toolbar statToolbar = new Toolbar(statAct);
+            statBar.setBackground(new ColorDrawable(0xFFEDEDED));
+            statToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            ViewGroup statBack = new ViewGroup(statAct); statBack.setId(700); statBack.setClickable(true);
+            ImageView statLeft = new ImageView(statAct); statLeft.setImageDrawable(new ColorDrawable(-1));
+            statBack.addView(statLeft);
+            statToolbar.addView(statBack);
+            statBar.addView(statToolbar);
+            statOv.addView(statContent);
+            statOv.addView(statBar, new android.widget.FrameLayout.LayoutParams(1200, 144));
+            statDecor.addView(statOv);
+
+            statDecor.layout(0, 0, 1200, 2670);
+            statOv.layout(0, 0, 1200, 2670);
+            statContent.layout(0, 278, 1200, 2670);
+            statBounce.layout(0, 0, 1200, 2392);
+            statDummyScroll.layout(0, 0, 1200, 2392);
+            statDummyChild.layout(0, 0, 1200, 0);
+            statBody.layout(0, 0, 1200, 2392);
+            statText.layout(0, 0, 1200, 160);
+            statBar.layout(0, 134, 1200, 278);
+            statToolbar.layout(0, 0, 1200, 144);
+            statBack.layout(0, 0, 168, 144);
+            statLeft.layout(36, 36, 108, 108);
+            statOv.setOverlayMode(false);
+            statDecor.attach();
+
+            XposedBridge.invoke(statAct, "onPostResume", new Class<?>[0]);
+            NativeTopBarCards.Dressing statDressing = (NativeTopBarCards.Dressing) statToolbar.getBackground();
+            check(statDressing != null && !statDressing.promoted && !statOv.isInOverlayMode()
+                            && statDummyScroll.getPaddingTop() == 0,
+                    "static MMWeUIBounceView page without real scroller does not promote");
+            XposedBridge.invoke(statAct, "onDestroy", new Class<?>[0]);
+
+            // 6. NativeTopBarCards.eligible rejects any *Chatting* subclass activity.
+            java.lang.reflect.Method eligible = NativeTopBarCards.class.getDeclaredMethod("eligible", Activity.class);
+            eligible.setAccessible(true);
+            check(!(Boolean) eligible.invoke(null, new BizChattingUI()),
+                    "NativeTopBarCards.eligible rejects *Chatting* activity classes");
+        } finally {
+            SystemBarsCoordinator.forcedTop = 0;
+        }
+    }
+
+    private static void homeTopBarTitleNoFlash() throws Throwable {
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_HIDE_TITLE, true);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+
+        LauncherUI activity = new LauncherUI();
+        activity.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        ActionBarOverlayLayout overlay = new ActionBarOverlayLayout(activity);
+        ViewGroup content = new ViewGroup(activity); content.setId(android.R.id.content);
+        CustomViewPager pager = new CustomViewPager(activity);
+        ActionBarContainer bar = new ActionBarContainer(activity);
+        Toolbar toolbar = new Toolbar(activity);
+
+        TextView text1 = new TextView(activity);
+        text1.setId(android.R.id.text1);
+        text1.setText("微信");
+        TextView directTitle = new TextView(activity);
+        directTitle.setText("微信");
+        ViewGroup profile = new ViewGroup(activity);
+        profile.setTag("w\u0435\u0445_top_profile");
+        TextView profileName = new TextView(activity);
+        profileName.setText("Nick");
+        profile.addView(profileName);
+
+        ViewGroup plusAction = new ViewGroup(activity); plusAction.setClickable(true);
+        WeImageView plusIcon = new WeImageView(activity); plusIcon.setImageDrawable(new ColorDrawable(-1));
+        plusAction.addView(plusIcon);
+
+        FrostedContentView convFrosted = new FrostedContentView(activity);
+        ConversationListView convList = new ConversationListView(activity);
+        android.widget.RelativeLayout replicaBar = new android.widget.RelativeLayout(activity);
+        View upIndicator = new View(activity);
+        upIndicator.setId(700);
+        replicaBar.addView(upIndicator);
+        convList.addView(replicaBar);
+        convFrosted.addView(convList);
+
+        FrostedContentView contactsFrosted = new FrostedContentView(activity);
+        android.widget.ListView contactsList = new android.widget.ListView(activity);
+        contactsFrosted.addView(contactsList);
+
+        FrostedContentView discoverFrosted = new FrostedContentView(activity);
+        android.widget.ListView discoverList = new android.widget.ListView(activity);
+        discoverFrosted.addView(discoverList);
+
+        pager.addView(convFrosted);
+        pager.addView(contactsFrosted);
+        pager.addView(discoverFrosted);
+        content.addView(pager);
+        toolbar.addView(text1);
+        toolbar.addView(directTitle);
+        toolbar.addView(profile);
+        toolbar.addView(plusAction);
+        bar.addView(toolbar);
+        overlay.addView(content);
+        overlay.addView(bar);
+        decor.addView(overlay);
+
+        decor.layout(0, 0, 1200, 2670);
+        overlay.layout(0, 0, 1200, 2670);
+        content.layout(0, 0, 1200, 2670);
+        pager.layout(0, 0, 1200, 2670);
+        bar.layout(0, 0, 1200, 278);
+        toolbar.layout(0, 134, 1200, 278);
+        text1.layout(200, 36, 400, 108);
+        directTitle.layout(200, 36, 400, 108);
+        profile.layout(0, 12, 300, 132);
+        plusAction.layout(1056, 0, 1200, 144);
+        plusIcon.layout(24, 36, 96, 108);
+        convFrosted.layout(0, 0, 1200, 2670);
+        convFrosted.setPadding(0, 278, 0, 0);
+        convList.layout(0, 0, 1200, 2670);
+        replicaBar.layout(0, 134, 1200, 278);
+        upIndicator.layout(0, 0, 138, 144);
+        contactsFrosted.layout(1200, 0, 2400, 2670);
+        discoverFrosted.layout(2400, 0, 3600, 2670);
+        pager.setCurrentItem(0);
+        decor.attach();
+
+        HomeTopBarCards.init();
+        XposedBridge.invoke(activity, "onResume", new Class<?>[0]);
+        Handler.drain();
+
+        android.view.ViewTreeObserver.OnPreDrawListener listener =
+                toolbar.getViewTreeObserver().listeners.get(0);
+        listener.onPreDraw();
+        check(text1.getVisibility() == View.INVISIBLE && directTitle.getVisibility() == View.INVISIBLE
+                        && profileName.getVisibility() == View.VISIBLE && replicaBar.getAlpha() == 0f,
+                "initial home attach hides all title views and pull-down replica while leaving profile visible");
+
+        // 1. Returning from chat while ChatWindowInsetsCoordinator.topOwned is still true:
+        //    both synchronous host writebacks and direct pre-draw drift are suppressed without flashing "微信".
+        ChatWindowInsetsCoordinator.topOwned = true;
+        try {
+            XposedBridge.invoke(text1, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
+            XposedBridge.invoke(directTitle, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
+            XposedBridge.invoke(replicaBar, "setAlpha", new Class<?>[]{float.class}, 1f);
+            check(text1.getVisibility() == View.INVISIBLE && directTitle.getVisibility() == View.INVISIBLE
+                            && replicaBar.getAlpha() == 0f,
+                    "title and replica guards synchronously block visibility/alpha flash when returning from chat");
+
+            text1.setVisibility(View.VISIBLE);
+            replicaBar.setAlpha(0.9f);
+            check(listener.onPreDraw(), "chat-owned pre-draw still yields true to embedded chat");
+            check(text1.getVisibility() == View.INVISIBLE && replicaBar.getAlpha() == 0f,
+                    "onPreDraw re-hides drifted title and replica even while chatOwnsTop is true");
+        } finally {
+            ChatWindowInsetsCoordinator.topOwned = false;
+        }
+
+        // 2. Entering Discover ("发现"): host setText("发现") + setVisibility(VISIBLE) on existing and new title views
+        //    must stay INVISIBLE from the very first call (zero 1-frame flash).
+        pager.setCurrentItem(2);
+        XposedBridge.invoke(text1, "setText", new Class<?>[]{CharSequence.class}, "发现");
+        XposedBridge.invoke(text1, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
+        check(text1.getVisibility() == View.INVISIBLE && "发现".equals(String.valueOf(text1.getText())),
+                "switching to Discover keeps guarded title INVISIBLE synchronously across setText and setVisibility");
+
+        TextView lateDiscoverTitle = new TextView(activity);
+        lateDiscoverTitle.setId(android.R.id.text1);
+        toolbar.addView(lateDiscoverTitle);
+        lateDiscoverTitle.layout(450, 36, 750, 108);
+        XposedBridge.invoke(lateDiscoverTitle, "setText", new Class<?>[]{CharSequence.class}, "发现");
+        XposedBridge.invoke(lateDiscoverTitle, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
+        check(lateDiscoverTitle.getVisibility() == View.INVISIBLE,
+                "newly added Discover title TextView is hidden synchronously before first draw");
+
+        // 3. Returning from Moments to Discover: onResume hides drifted titles synchronously before Handler.drain().
+        text1.setVisibility(View.VISIBLE);
+        XposedBridge.invoke(activity, "onResume", new Class<?>[0]);
+        check(text1.getVisibility() == View.INVISIBLE,
+                "returning from Moments via onResume hides drifted Discover title synchronously before next frame");
+        Handler.drain();
+
+        // 4. Disabling hideTitle & overlay restores latest host visibility/alpha and detaches guards cleanly.
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_HIDE_TITLE, false);
+        wex.ui.core.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, false);
+        HomeTopBarCards.refresh();
+        Handler.drain();
+        check(text1.getVisibility() == View.VISIBLE && lateDiscoverTitle.getVisibility() == View.VISIBLE
+                        && Math.abs(replicaBar.getAlpha() - 0.9f) < 0.01f,
+                "disabling hideTitle and overlay restores latest host title visibility and replica alpha");
+
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+        text1.setVisibility(View.INVISIBLE);
+        XposedBridge.invoke(text1, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
+        check(text1.getVisibility() == View.VISIBLE, "title visibility guard detaches cleanly on destroy");
+    }
+
+    private static void homeTopBarStableOnSidebarScaleAndPullDown() {
+        Activity activity = new Activity();
+        activity.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        ViewGroup contentHost = new ViewGroup(activity);
+        ActionBarContainer bar = new ActionBarContainer(activity);
+        Toolbar toolbar = new Toolbar(activity);
+        ViewGroup profile = new ViewGroup(activity);
+        profile.setTag("w\u0435\u0445_top_profile");
+        ViewGroup menuView = new ViewGroup(activity);
+        ViewGroup searchAction = new ViewGroup(activity); searchAction.setClickable(true);
+        WeImageView searchIcon = new WeImageView(activity); searchIcon.setImageDrawable(new ColorDrawable(-1));
+        ViewGroup plusAction = new ViewGroup(activity); plusAction.setClickable(true);
+        WeImageView plusIcon = new WeImageView(activity); plusIcon.setImageDrawable(new ColorDrawable(-1));
+        decor.addView(contentHost);
+        contentHost.addView(bar);
+        bar.addView(toolbar);
+        toolbar.addView(profile);
+        toolbar.addView(menuView);
+        menuView.addView(searchAction); searchAction.addView(searchIcon);
+        menuView.addView(plusAction); plusAction.addView(plusIcon);
+
+        decor.layout(0, 0, 1200, 2670);
+        contentHost.layout(0, 0, 1200, 2670);
+        bar.layout(0, 134, 1200, 278);
+        toolbar.layout(0, 0, 1200, 144);
+        profile.layout(0, 12, 300, 132);
+        menuView.layout(912, 0, 1200, 144);
+        searchAction.layout(0, 0, 144, 144); searchIcon.layout(48, 36, 120, 108);
+        plusAction.layout(144, 0, 288, 144); plusIcon.layout(24, 36, 96, 108);
+        decor.attach();
+
+        HomeTopBarCards.Cards cards = new HomeTopBarCards.Cards(toolbar);
+        check(cards.layout(toolbar) && cards.rightButtons.size() == 2,
+                "baseline home top bar shows search and plus circular cards");
+        float restSearchLeft = cards.rightButtons.get(0).left;
+        float restPlusRight = cards.rightButtons.get(1).right;
+        float restMenuTx = menuView.getTranslationX();
+        float restSearchIconTx = searchIcon.getTranslationX();
+        float restPlusIconTx = plusIcon.getTranslationX();
+
+        // 1. Swiping into the home sidebar scales the entire content tree (scale=0.95) and translates it:
+        //    cards and icon shifts must stay in local toolbar space with zero drift from getLocationInWindow().
+        contentHost.setScaleX(0.95f);
+        contentHost.setScaleY(0.95f);
+        contentHost.setTranslationX(21f);
+        contentHost.setTranslationY(24f);
+        check(!cards.layout(toolbar),
+                "sidebar 0.95x scaling triggers zero false card geometry change or drift");
+        check(cards.rightButtons.size() == 2
+                        && Math.abs(cards.rightButtons.get(0).left - restSearchLeft) < 0.1f
+                        && Math.abs(cards.rightButtons.get(1).right - restPlusRight) < 0.1f,
+                "sidebar scaling keeps search/plus card positions identical in local toolbar coordinates");
+        check(Math.abs(menuView.getTranslationX() - restMenuTx) < 0.1f
+                        && Math.abs(searchIcon.getTranslationX() - restSearchIconTx) < 0.1f
+                        && Math.abs(plusIcon.getTranslationX() - restPlusIconTx) < 0.1f,
+                "sidebar scaling keeps search/plus icons centered inside their cards without offset");
+        contentHost.setScaleX(1f);
+        contentHost.setScaleY(1f);
+        contentHost.setTranslationX(0f);
+        contentHost.setTranslationY(0f);
+
+        // 2. Pulling down to the Recent page translates the bar down and may clear clickable flags:
+        //    both search and plus circles must remain visible and icons stay centered.
+        bar.setTranslationY(240f);
+        searchAction.setClickable(false);
+        plusAction.setClickable(false);
+        cards.layout(toolbar);
+        check(cards.rightButtons.size() == 2
+                        && Math.abs(cards.rightButtons.get(0).left - restSearchLeft) < 0.1f
+                        && Math.abs(cards.rightButtons.get(1).right - restPlusRight) < 0.1f,
+                "pull-down non-clickable actions preserve search and plus card backgrounds");
+        check(Math.abs(menuView.getTranslationX() - restMenuTx) < 0.1f
+                        && Math.abs(searchIcon.getTranslationX() - restSearchIconTx) < 0.1f
+                        && Math.abs(plusIcon.getTranslationX() - restPlusIconTx) < 0.1f,
+                "pull-down non-clickable actions keep icons aligned with their cards");
+
+        // 3. Fresh Cards instance encountering already non-clickable icons still falls back cleanly.
+        cards.stop();
+        menuView.setTranslationX(0f);
+        searchIcon.setTranslationX(0f);
+        plusIcon.setTranslationX(0f);
+        HomeTopBarCards.Cards coldCards = new HomeTopBarCards.Cards(toolbar);
+        check(coldCards.layout(toolbar) && coldCards.rightButtons.size() == 2
+                        && Math.abs(coldCards.rightButtons.get(1).right - restPlusRight) < 0.1f,
+                "cold icon fallback preserves right circles even before clickable state returns");
+
+        // 4. Hiding an action via GONE or alpha=0 still removes its circle properly.
+        searchAction.setAlpha(0f);
+        check(coldCards.layout(toolbar) && coldCards.rightButtons.size() == 1,
+                "transparent action removes its circle instead of drawing an empty card");
+        coldCards.stop();
+    }
+
+    private static void unifiedPressFeedbackAcrossTopBars() throws Throwable {
+        // 1. Home top bar circular action buttons get HeaderButtonRipple + press scale + clean restore.
+        LauncherUI home = new LauncherUI();
+        home.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup decor = (ViewGroup) home.getWindow().getDecorView();
+        Toolbar toolbar = new Toolbar(home);
+        ViewGroup menuView = new ViewGroup(home);
+        ViewGroup searchAction = new ViewGroup(home);
+        searchAction.setClickable(true);
+        android.graphics.drawable.RippleDrawable searchRipple =
+                new android.graphics.drawable.RippleDrawable();
+        searchAction.setBackground(searchRipple);
+        ImageView searchIcon = new ImageView(home);
+        searchIcon.setImageDrawable(new ColorDrawable(-1));
+        searchAction.addView(searchIcon);
+        menuView.addView(searchAction);
+        toolbar.addView(menuView);
+        decor.addView(toolbar);
+        decor.layout(0, 0, 1200, 2670);
+        toolbar.layout(0, 134, 1200, 278);
+        menuView.layout(912, 0, 1200, 144);
+        searchAction.layout(144, 0, 288, 144);
+        searchIcon.layout(36, 36, 108, 108);
+        decor.attach();
+
+        HomeTopBarCards.Cards cards = new HomeTopBarCards.Cards(toolbar);
+        check(cards.layout(toolbar) && searchAction.getForeground() instanceof HeaderButtonRipple
+                        && searchAction.getBackground() == null,
+                "Home top bar binds HeaderButtonRipple and suppresses native RippleDrawable");
+        searchAction.getForeground().setState(new int[]{android.R.attr.state_pressed});
+        check(Math.abs(searchAction.getScaleX() - HeaderButtonRipple.PRESSED_SCALE) < 0.005f
+                        && Math.abs(cards.press.scaleFor(searchAction) - HeaderButtonRipple.PRESSED_SCALE) < 0.005f,
+                "Home top bar circular button scales to " + HeaderButtonRipple.PRESSED_SCALE + " on press");
+        searchAction.getForeground().setState(new int[0]);
+        check(Math.abs(searchAction.getScaleX() - 1f) < 0.005f,
+                "Home top bar circular button returns to 1f on release");
+        cards.stop();
+        check(searchAction.getForeground() == null && searchAction.getBackground() == searchRipple
+                        && searchAction.getScaleX() == 1f,
+                "Home top bar stop() restores foreground, native ripple background, and scale");
+
+        // 2. Native subpage top bar circular buttons get HeaderButtonRipple + clean restore.
+        Activity sub = new Activity();
+        sub.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup subDecor = (ViewGroup) sub.getWindow().getDecorView();
+        ViewGroup subContent = new ViewGroup(sub); subContent.setId(android.R.id.content);
+        ActionBarContainer subBar = new ActionBarContainer(sub);
+        Toolbar subToolbar = new Toolbar(sub);
+        ViewGroup subBack = new ViewGroup(sub); subBack.setId(700); subBack.setClickable(true);
+        android.graphics.drawable.StateListDrawable backNativeBg =
+                new android.graphics.drawable.StateListDrawable();
+        subBack.setBackground(backNativeBg);
+        ImageView subLeft = new ImageView(sub); subLeft.setImageDrawable(new ColorDrawable(-1));
+        ImageView subMore = new ImageView(sub); subMore.setImageDrawable(new ColorDrawable(-1));
+        subMore.setClickable(true);
+        subBack.addView(subLeft);
+        subToolbar.addView(subBack);
+        subToolbar.addView(subMore);
+        subBar.addView(subToolbar);
+        subDecor.addView(subContent);
+        subDecor.addView(subBar);
+        subDecor.layout(0, 0, 1200, 2670);
+        subContent.layout(0, 278, 1200, 2670);
+        subBar.layout(0, 0, 1200, 278);
+        subToolbar.layout(0, 134, 1200, 278);
+        subBack.layout(0, 0, 144, 144);
+        subLeft.layout(24, 36, 96, 108);
+        subMore.layout(1056, 0, 1200, 144);
+        subDecor.attach();
+
+        NativeTopBarCards.Dressing dressing = new NativeTopBarCards.Dressing(sub, subToolbar, subContent);
+        dressing.update(java.util.List.of(subLeft, subMore));
+        check(subBack.getForeground() instanceof HeaderButtonRipple && subBack.getBackground() == null
+                        && subMore.getForeground() instanceof HeaderButtonRipple,
+                "Native subpage top bar binds HeaderButtonRipple across back and menu circles");
+        subMore.getForeground().setState(new int[]{android.R.attr.state_pressed});
+        check(Math.abs(subMore.getScaleX() - HeaderButtonRipple.PRESSED_SCALE) < 0.005f,
+                "Native subpage circular button scales cleanly on press");
+        subMore.getForeground().setState(new int[0]);
+        dressing.dispose();
+        check(subBack.getForeground() == null && subBack.getBackground() == backNativeBg
+                        && subMore.getForeground() == null && subMore.getScaleX() == 1f,
+                "Native subpage dispose() restores foreground, state-list background, and scale");
+
+        // 3. Moments top bar back + camera circles get unified press scale and preserve long-click.
+        ImproveSnsTimelineUI sns = new ImproveSnsTimelineUI();
+        sns.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup snsDecor = (ViewGroup) sns.getWindow().getDecorView();
+        ViewGroup snsContent = new ViewGroup(sns); snsContent.setId(android.R.id.content);
+        ActionBarContainer snsBar = new ActionBarContainer(sns);
+        Toolbar snsToolbar = new Toolbar(sns);
+        ViewGroup snsBack = new ViewGroup(sns); snsBack.setId(700); snsBack.setClickable(true);
+        WeImageView snsArrow = new WeImageView(sns); snsArrow.setImageDrawable(new ColorDrawable(-1));
+        WeImageView snsCam = new WeImageView(sns); snsCam.setImageDrawable(new ColorDrawable(-1));
+        snsCam.setClickable(true);
+        snsBack.addView(snsArrow);
+        snsToolbar.addView(snsBack);
+        snsToolbar.addView(snsCam);
+        snsBar.addView(snsToolbar);
+        snsDecor.addView(snsContent);
+        snsDecor.addView(snsBar);
+        snsDecor.layout(0, 0, 1200, 2670);
+        snsContent.layout(0, 0, 1200, 2670);
+        snsBar.layout(0, 0, 1200, 278);
+        snsToolbar.layout(0, 134, 1200, 278);
+        snsBack.layout(0, 0, 120, 144); snsArrow.layout(24, 0, 96, 144);
+        snsCam.layout(1032, 0, 1200, 144);
+        snsDecor.attach();
+
+        MomentsTopBarCards.Session snsSession = new MomentsTopBarCards.Session(sns, snsToolbar);
+        snsSession.sync();
+        check(snsBack.getForeground() instanceof HeaderButtonRipple
+                        && snsCam.getForeground() instanceof HeaderButtonRipple,
+                "Moments top bar binds unified HeaderButtonRipple on back and camera circles");
+        snsCam.getForeground().setState(new int[]{android.R.attr.state_pressed});
+        check(Math.abs(snsCam.getScaleX() - HeaderButtonRipple.PRESSED_SCALE) < 0.005f,
+                "Moments camera button scales cleanly on press");
+        snsCam.getForeground().setState(new int[0]);
+        snsSession.dispose();
+        check(snsBack.getForeground() == null && snsCam.getForeground() == null && snsCam.getScaleX() == 1f,
+                "Moments top bar dispose() restores foregrounds and scale");
+    }
+
+    private static final class BizChattingUI extends Activity {
+        @Override public String getPackageName() { return "com.tencent.mm"; }
     }
 }

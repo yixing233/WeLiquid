@@ -16,6 +16,7 @@ public final class FeatureDiagnostics {
         out.append("footerEnabled=").append(FloatingChatFooterFeature.enabled()).append(" panelAbove=").append(FloatingChatFooterFeature.panelAbove()).append('\n');
         out.append("toolbarEnabled=").append(ChatToolbarFeature.isEnabled()).append('\n');
         out.append("bubbleEnabled=").append(BubbleSettings.enabled()).append(" mode=").append(BubbleSettings.mode()).append('\n');
+        out.append("avatarCornerEnabled=").append(AvatarCornerFeature.enabled()).append(" percent=").append(AvatarCornerFeature.percent()).append('\n');
         return out.toString();
     }
 }

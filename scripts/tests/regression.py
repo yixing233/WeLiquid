@@ -68,6 +68,11 @@ def static_checks():
     assert "floating_chat_header_enabled" in read("java_src/wex/ui/core/feature/FloatingChatHeaderFeature.java")
     assert 'flag("floating_chat_footer_enabled", false, FloatingChatFooterFeature::refresh)' in model
     assert "floating_chat_footer_enabled" in read("java_src/wex/ui/core/feature/FloatingChatFooterFeature.java")
+    # 头像圆角：bootstrap 初始化、面板模型读写、M3 设置页、即时生效免重启
+    assert "AvatarCornerFeature.init(" in read("java_src/wex/ui/core/feature/FeatureBootstrap.java")
+    assert "AvatarCornerFeature.KEY_ENABLED" in model and "AvatarCornerFeature.KEY_PERCENT" in model
+    assert '"avatar_corner"' in spec and '"avatar_corner_enabled"' in spec and '"avatar_corner_percent"' in spec
+    assert '!key.startsWith("avatar_corner_")' in read("java_src/wex/ui/core/feature/SettingsChanges.java")
     # 聊天卡片材质：顶栏和输入栏共用首页底栏那套玻璃，且只作为卡片自身背景填充。
     glass = read("java_src/wex/ui/core/feature/ChatGlassSurface.java")
     assert "NavigationBarFeature.KEY_EFFECT" in glass and "NavigationBarFeature.KEY_BLUR" in glass

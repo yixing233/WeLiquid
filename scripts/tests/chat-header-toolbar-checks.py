@@ -21,7 +21,7 @@ SOURCES["android/content/res/Resources.java"] = '''package android.content.res; 
 SOURCES["android/util/DisplayMetrics.java"] = '''package android.util; public class DisplayMetrics {public float density=1f;public int widthPixels=400,heightPixels=800;}'''
 SOURCES["android/content/res/Configuration.java"] = '''package android.content.res;public class Configuration {public int uiMode;}'''
 SOURCES["android/content/res/AssetManager.java"] = '''package android.content.res;public class AssetManager {public java.io.InputStream open(String name)throws java.io.IOException{return new java.io.ByteArrayInputStream(new byte[0]);}}'''
-SOURCES["android/R.java"] = '''package android;public class R {public static class id {public static final int content=16908290;}}'''
+SOURCES["android/R.java"] = '''package android;public class R {public static class attr {public static final int state_pressed=16842919;}public static class id {public static final int content=16908290;}}'''
 SOURCES["android/app/Activity.java"] = SOURCES["android/app/Activity.java"].replace("protected void onResume()", "public android.view.View findViewById(int id){return window.getDecorView().findViewById(id);}protected void onResume()")
 SOURCES["android/os/Handler.java"] = SOURCES["android/os/Handler.java"].replace("delayed.add(r);return true;", "if(delay==0)immediate.add(r);else delayed.add(r);return true;").replace("int cap=100;", "int cap=1000;")
 SOURCES["android/graphics/Rect.java"] = '''package android.graphics;public class Rect {public int left,top,right,bottom;public Rect(){}public Rect(Rect other){set(other);}public void set(Rect other){left=other.left;top=other.top;right=other.right;bottom=other.bottom;}public boolean isEmpty(){return right<=left||bottom<=top;}public int width(){return right-left;}public int height(){return bottom-top;}}'''
@@ -34,12 +34,12 @@ SOURCES["android/text/TextPaint.java"] = '''package android.text;public class Te
 SOURCES["android/text/TextUtils.java"] = '''package android.text;public class TextUtils {public enum TruncateAt {END}public static CharSequence concat(CharSequence... parts){StringBuilder b=new StringBuilder();for(CharSequence c:parts)b.append(c);return b.toString();}public static CharSequence ellipsize(CharSequence t,TextPaint p,float w,TruncateAt a){int n=(int)(w/10f);return t.length()<=n?t:t.subSequence(0,Math.max(0,n-1))+"...";}public static boolean isEmpty(CharSequence s){return s==null||s.length()==0;}}'''
 SOURCES["android/graphics/BitmapFactory.java"] = '''package android.graphics;public class BitmapFactory {public static Bitmap decodeFile(String p){return null;}}'''
 SOURCES["android/graphics/ColorFilter.java"] = '''package android.graphics;public class ColorFilter {}'''
-SOURCES["android/graphics/PixelFormat.java"] = '''package android.graphics;public class PixelFormat {public static final int OPAQUE=-1;}'''
+SOURCES["android/graphics/PixelFormat.java"] = '''package android.graphics;public class PixelFormat {public static final int TRANSLUCENT=-3,OPAQUE=-1;}'''
 SOURCES["android/graphics/RectF.java"] = '''package android.graphics;public class RectF {public float left,top,right,bottom;public RectF(){}public RectF(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}public void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}public void set(RectF s){left=s.left;top=s.top;right=s.right;bottom=s.bottom;}public boolean isEmpty(){return right<=left||bottom<=top;}public void setEmpty(){left=top=right=bottom=0;}public float centerX(){return (left+right)/2f;}public float centerY(){return (top+bottom)/2f;}public float width(){return right-left;}public float height(){return bottom-top;}public void union(RectF s){if(s.left<left)left=s.left;if(s.top<top)top=s.top;if(s.right>right)right=s.right;if(s.bottom>bottom)bottom=s.bottom;}public void offset(float dx,float dy){left+=dx;top+=dy;right+=dx;bottom+=dy;}}'''
-SOURCES["android/graphics/Canvas.java"] = '''package android.graphics;public class Canvas {public final java.util.List<RectF> roundRects=new java.util.ArrayList<>();public final java.util.List<boolean[]> roundPaints=new java.util.ArrayList<>();public void save(){}public void translate(float x,float y){}public void clipRect(int l,int t,int r,int b){}public void drawBitmap(Bitmap b,Rect src,RectF dst,Paint p){}public void restore(){}public void drawRoundRect(RectF rect,float rx,float ry,Paint p){roundRects.add(new RectF(rect.left,rect.top,rect.right,rect.bottom));roundPaints.add(new boolean[]{p.hasShadow,p.color==0});}}'''
+SOURCES["android/graphics/Canvas.java"] = '''package android.graphics;public class Canvas {public final java.util.List<RectF> roundRects=new java.util.ArrayList<>();public final java.util.List<boolean[]> roundPaints=new java.util.ArrayList<>();public int save(){return 0;}public void restoreToCount(int count){}public void scale(float sx,float sy,float px,float py){}public void clipPath(Path p){}public void drawCircle(float cx,float cy,float r,Paint p){}public void translate(float x,float y){}public void clipRect(int l,int t,int r,int b){}public void drawBitmap(Bitmap b,Rect src,RectF dst,Paint p){}public void restore(){}public void drawRoundRect(RectF rect,float rx,float ry,Paint p){roundRects.add(new RectF(rect.left,rect.top,rect.right,rect.bottom));roundPaints.add(new boolean[]{p.hasShadow,p.color==0});}}'''
 SOURCES["android/graphics/RectF.java"] = SOURCES["android/graphics/RectF.java"].replace(
     "public void union(RectF s)", "public void union(float l,float t,float r,float b){union(new RectF(l,t,r,b));}public void union(RectF s)")
-SOURCES["android/graphics/drawable/Drawable.java"] = '''package android.graphics.drawable;public class Drawable {private android.graphics.Rect bounds=new android.graphics.Rect();public void draw(android.graphics.Canvas c){}public android.graphics.Rect getBounds(){return bounds;}public void setBounds(android.graphics.Rect b){bounds=b;}public void setBounds(int l,int t,int r,int b){bounds=new android.graphics.Rect();bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;}public Object getCallback(){return null;}public void setAlpha(int a){}public void setColorFilter(android.graphics.ColorFilter c){}public int getOpacity(){return 0;}}'''
+SOURCES["android/graphics/drawable/Drawable.java"] = '''package android.graphics.drawable;public class Drawable {private android.graphics.Rect bounds=new android.graphics.Rect();public void draw(android.graphics.Canvas c){}public android.graphics.Rect getBounds(){return bounds;}public void setBounds(android.graphics.Rect b){bounds=b;}public void setBounds(int l,int t,int r,int b){bounds=new android.graphics.Rect();bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;}public Object getCallback(){return null;}public void invalidateSelf(){}public boolean isStateful(){return false;}public boolean setState(int[] state){return onStateChange(state);}protected boolean onStateChange(int[] state){return false;}public void setHotspot(float x,float y){}public void setAlpha(int a){}public void setColorFilter(android.graphics.ColorFilter c){}public int getOpacity(){return 0;}}'''
 SOURCES["android/graphics/drawable/GradientDrawable.java"] = SOURCES["android/graphics/drawable/GradientDrawable.java"].replace("public int color,changes;", "public void setStroke(int width,int color){}public int color,changes;")
 for name in ("BitmapDrawable", "NinePatchDrawable", "LayerDrawable"):
     SOURCES[f"android/graphics/drawable/{name}.java"] = f"package android.graphics.drawable;public class {name} extends Drawable {{}}"
@@ -69,9 +69,8 @@ SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace("p
  public View(Context c)''')
 SOURCES["android/animation/StateListAnimator.java"] = '''package android.animation;public class StateListAnimator {public int clones;}'''
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
-    "public float translationZ;",
-    "public float translationX;public float getTranslationX(){return translationX;}public void setTranslationX(float value){translationX=value;}public float translationZ;"
-).replace("float x=l,y=t;", "float x=l+translationX,y=t;").replace("x+=v.l;", "x+=v.l+v.translationX;")
+    "float x=l,y=t;", "float x=l+translationX,y=t+translationY;"
+).replace("x+=v.l;y+=v.t;", "x+=v.l+v.translationX;y+=v.t+v.translationY;")
 # The title text fit re-lays out the host title after restoring its limit.
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace("public float translationZ;", "public void requestLayout(){}public float translationZ;", 1)
 SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].replace("public void addView(View v){", "public void addView(View v,int index){addView(v,index,v.params==null?new LayoutParams(-1,-2):v.params);}public void addView(View v){").replace("public LayoutParams(int w,int h){width=w;height=h;}", "public LayoutParams(int w,int h){width=w;height=h;}public LayoutParams(LayoutParams p){this(p.width,p.height);}").replace("public MarginLayoutParams(int w,int h){super(w,h);}", "public MarginLayoutParams(int w,int h){super(w,h);}public MarginLayoutParams(MarginLayoutParams p){super(p);setMargins(p.leftMargin,p.topMargin,p.rightMargin,p.bottomMargin);}public void setMargins(int l,int t,int r,int b){leftMargin=l;topMargin=t;rightMargin=r;bottomMargin=b;}")
@@ -81,7 +80,7 @@ SOURCES["android/widget/LinearLayout.java"] = '''package android.widget;public c
  @Override protected void onLayout(int l,int t,int r,int b){int x=getPaddingLeft();for(android.view.View v:children)if(v.getVisibility()!=GONE){x+=leftMargin(v);v.layout(x,getPaddingTop()+topMargin(v),x+v.getMeasuredWidth(),getPaddingTop()+topMargin(v)+v.getMeasuredHeight());x+=v.getMeasuredWidth()+rightMargin(v);}}}'''
 SOURCES["android/widget/FrameLayout.java"] = '''package android.widget;public class FrameLayout extends android.view.ViewGroup {public FrameLayout(android.content.Context c){super(c);}public static class LayoutParams extends android.view.ViewGroup.MarginLayoutParams {public LayoutParams(int w,int h){super(w,h);}}}'''
 SOURCES["android/widget/HorizontalScrollView.java"] = '''package android.widget;public class HorizontalScrollView extends FrameLayout {public HorizontalScrollView(android.content.Context c){super(c);}public void setHorizontalScrollBarEnabled(boolean v){}}'''
-SOURCES["android/widget/TextView.java"] = '''package android.widget;public class TextView extends android.view.View {private CharSequence text;private int maxWidth=Integer.MAX_VALUE;public TextView(android.content.Context c){super(c);}public void setText(CharSequence s){text=s;}public CharSequence getText(){return text;}public void setMaxWidth(int width){maxWidth=width;}public int getMaxWidth(){return maxWidth;}public android.text.TextPaint getPaint(){return new android.text.TextPaint();}public void setTextSize(int unit,float size){}public void setTextColor(int color){}public void setSingleLine(boolean v){}}'''
+SOURCES["android/widget/TextView.java"] = '''package android.widget;public class TextView extends android.view.View {private CharSequence text;private int maxWidth=Integer.MAX_VALUE;private int textColor=0xFF000000;public TextView(android.content.Context c){super(c);}public void setText(CharSequence s){text=s;}public CharSequence getText(){return text;}public void setMaxWidth(int width){maxWidth=width;}public int getMaxWidth(){return maxWidth;}public android.text.TextPaint getPaint(){return new android.text.TextPaint();}public void setTextSize(int unit,float size){}public void setTextColor(int color){textColor=color;}public int getCurrentTextColor(){return textColor;}public void setSingleLine(boolean v){}}'''
 SOURCES["android/widget/EditText.java"] = '''package android.widget;public class EditText extends TextView {public EditText(android.content.Context c){super(c);}}'''
 SOURCES["android/widget/ImageView.java"] = '''package android.widget;public class ImageView extends android.view.View {private android.graphics.drawable.Drawable drawable;public ImageView(android.content.Context c){super(c);}public void setImageDrawable(android.graphics.drawable.Drawable d){drawable=d;}public android.graphics.drawable.Drawable getDrawable(){return drawable;}}'''
 SOURCES["com/tencent/mm/ui/widget/WXActionMenuView.java"] = '''package com.tencent.mm.ui.widget;public class WXActionMenuView extends android.view.ViewGroup {public WXActionMenuView(android.content.Context c){super(c);}}'''
@@ -107,7 +106,9 @@ SOURCES["wex/ui/core/feature/ViewBackdropSampler.java"] = "package wex.ui.core.f
 SOURCES["wex/ui/core/feature/ProgressiveTopBlur.java"] = """package wex.ui.core.feature;
 public class ProgressiveTopBlur {
     static final float HEIGHT_FACTOR=1.18f;
-    void draw(android.graphics.Canvas c, ViewBackdropSampler s, int left, int w, int t, int b, float d, boolean dark, float a){}
+    public static int draws,lastLeft,lastWidth,lastTop,lastBottom;
+    public static void reset(){draws=0;lastLeft=lastWidth=lastTop=lastBottom=0;}
+    void draw(android.graphics.Canvas c, ViewBackdropSampler s, int left, int w, int t, int b, float d, boolean dark, float a){draws++;lastLeft=left;lastWidth=w;lastTop=t;lastBottom=b;}
     void release(){}
 }"""
 SOURCES["wex/ui/core/feature/LiquidGlassDecoration.java"] = '''package wex.ui.core.feature;
@@ -126,14 +127,28 @@ import android.view.View;import android.graphics.drawable.Drawable;
 public class FloatingHeaderStyle {
  public static int cards,edges;public static class CardState {View view;Drawable background;float elevation;CardState(View v){view=v;background=v.getBackground();elevation=v.getElevation();}}
  public static class WindowHeaderState {}public static class SeparatedState {}public static class TopEdgeState {}public static class TitleSource {public static int installs;public static void install(Class<?> type){installs++;}}
+ static int sheetTopInWindow(View host,View backdrop,View header){
+  int hostY=0;if(host!=null&&host.isAttachedToWindow()){int[] pos=new int[2];host.getLocationInWindow(pos);hostY=pos[1];}
+  int rootY=0;if(header!=null&&header.isAttachedToWindow()){int[] pos=new int[2];header.getLocationInWindow(pos);rootY=pos[1];}
+  int sheetTop=hostY;if(backdrop!=null&&backdrop.isAttachedToWindow()){int[] pos=new int[2];backdrop.getLocationInWindow(pos);if(pos[1]>sheetTop&&(header==null||pos[1]<=rootY))sheetTop=pos[1];}
+  return Math.max(0,sheetTop);
+ }
+ static boolean isInsetSheet(View host,View backdrop,View header){
+  int sheetTop=sheetTopInWindow(host,backdrop,header);if(sheetTop<=0)return false;
+  View ref=host!=null?host:(backdrop!=null?backdrop:header);if(ref==null)return false;
+  float density=ref.getResources().getDisplayMetrics().density;if(density<=0f)density=1f;
+  int statusBar=SystemBarsCoordinator.bars(ref).top;
+  return sheetTop>Math.max(statusBar+Math.round(24f*density),Math.round(72f*density));
+ }
  public static TopEdgeState applyTopEdgeToEdge(View v,android.app.Activity a,TopEdgeState s){edges++;return s==null?new TopEdgeState():s;}
  public static WindowHeaderState applyWindowHeader(View l,View h,android.app.Activity a,WindowHeaderState s){return s==null?new WindowHeaderState():s;}
  public static CardState applyCard(View v,CardState s,int corner,int elevation){cards++;if(s==null)s=new CardState(v);v.setElevation(elevation);return s;}
  public static CardState applyCard(View v,CardState s,int corner,int elevation,int glass,int blur){cards++;if(s==null)s=new CardState(v);v.setElevation(elevation);return s;}
  public static SeparatedState applySeparated(View v,SeparatedState s,int corner,int gap,int elevation,View backdrop){return new SeparatedState();}
- public static void restoreSeparated(SeparatedState s){}public static void restoreSeparated(SeparatedState s,boolean d){}public static void restoreWindowHeader(WindowHeaderState s){}public static void restoreTopEdge(TopEdgeState s){}
+ public static void restoreSeparated(SeparatedState s){}public static void restoreSeparated(SeparatedState s,boolean d){}public static void restoreWindowHeader(WindowHeaderState s){}public static void restoreWindowHeader(WindowHeaderState s,boolean d){}public static void restoreTopEdge(TopEdgeState s){}public static void restoreTopEdge(TopEdgeState s,boolean d){}
  public static void restore(CardState s){if(s!=null){s.view.setBackground(s.background);s.view.setElevation(s.elevation);}}
  public static int clamped=-1;public static void clampCard(CardState s,int height){clamped=height;}
+ public static void invalidateSeparated(android.widget.RelativeLayout r){}
 }'''
 SOURCES["com/tencent/mm/ui/chatting/variants/ChattingMainUI.java"] = '''package com.tencent.mm.ui.chatting.variants;
 public class ChattingMainUI extends android.app.Activity {}'''
@@ -246,7 +261,7 @@ def main():
                 file = src / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(value, encoding="utf-8")
-            production = [FEATURE / name for name in ("FloatingChatHeaderFeature.java", "ChatToolbarFeature.java", "ChatToolbarLifecycle.java", "ChatToolbarViews.java")]
+            production = [FEATURE / name for name in ("FloatingChatHeaderFeature.java", "ChatToolbarFeature.java", "ChatToolbarLifecycle.java", "ChatToolbarViews.java", "HeaderButtonRipple.java", "FloatingButtonPress.java")]
             if variant == "separated-geometry":
                 production.append(FEATURE / "FloatingHeaderStyle.java")
             if variant == "pre-fix-header":

@@ -38,16 +38,24 @@ if ($origApktoolText -match '(?m)^\s*versionName:\s*(.+?)\s*$') {
   if ($candidate) { $baseVersion = $candidate }
 }
 $now = Get-Date
+$stamp = $now.ToString('yyyyMMdd-HHmm')
 if ([string]::IsNullOrWhiteSpace($VersionName)) {
   $gitShort = $null
+  $dirtyTag = ''
   try {
     $gitOut = (& git rev-parse --short=7 HEAD 2>$null)
     if ($LASTEXITCODE -eq 0 -and $gitOut) {
       $trimmed = ($gitOut | Select-Object -First 1).ToString().Trim()
-      if ($trimmed -match '^[0-9a-fA-F]{7,}$') { $gitShort = $trimmed.ToLowerInvariant() }
+      if ($trimmed -match '^[0-9a-fA-F]{7,}$') {
+        $gitShort = $trimmed.ToLowerInvariant()
+        $dirtyOut = (& git status --porcelain 2>$null)
+        if ($LASTEXITCODE -eq 0 -and ($dirtyOut | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+          $dirtyTag = '-dirty'
+        }
+      }
     }
   } catch { }
-  $effectiveVersionName = if ($gitShort) { "$baseVersion-$($now.ToString('yyyyMMdd')).$gitShort" } else { "$baseVersion-$($now.ToString('yyyyMMdd'))" }
+  $effectiveVersionName = if ($gitShort) { "$baseVersion-$stamp.$gitShort$dirtyTag" } else { "$baseVersion-$stamp" }
 } else {
   $effectiveVersionName = $VersionName.Trim()
 }
@@ -323,7 +331,7 @@ $code = Invoke-Tool -Exe $JAR -Arguments @("--create", "--file", $classesJar, "-
 if ($code -ne 0) { throw "类文件打包失败（退出码 $code）" }
 $code = Invoke-Tool -Exe $JAVA -Arguments @(
   "-cp", $D8, "com.android.tools.r8.D8",
-  "--lib", $ANDROID_JAR, "--min-api", "33", "--output", $DEX, $classesJar)
+  "--release", "--lib", $ANDROID_JAR, "--min-api", "33", "--output", $DEX, $classesJar)
 if ($code -ne 0) { throw "d8 失败（退出码 $code）" }
 
 # ============================================================ 4. apktool

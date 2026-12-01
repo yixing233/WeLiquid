@@ -16,7 +16,9 @@ import android.os.SystemClock;
 import android.text.Layout;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
+import android.view.Window;
 import android.widget.AbsListView;
 import android.widget.ImageView;
 import android.widget.ScrollView;
@@ -68,13 +70,17 @@ final class HomeTopBarCards {
     private static final String LAUNCHER = "com.tencent.mm.ui.LauncherUI";
     private static final String TOOLBAR = "androidx.appcompat.widget.Toolbar";
     private static final String ACTION_BAR = "androidx.appcompat.widget.ActionBarContainer";
+    private static final String ACTION_MENU = "androidx.appcompat.widget.ActionMenuView";
     /** TopBarFeature's profile tag; note the Cyrillic е / х the smali uses. */
     private static final String PROFILE_TAG = "w\u0435\u0445_top_profile";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Session> SESSIONS = new WeakHashMap<>();
     private static final WeakHashMap<View, int[]> LIFTED_TOP = new WeakHashMap<>();
+    private static final WeakHashMap<View, int[]> PADDED_TOP = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> OWNED_OVERLAYS = new WeakHashMap<>();
-    private static int selfPaddingDepth, selfOverlayDepth;
+    private static final WeakHashMap<View, int[]> HIDDEN_TITLES = new WeakHashMap<>();
+    private static final WeakHashMap<View, float[]> HIDDEN_REPLICAS = new WeakHashMap<>();
+    private static int selfPaddingDepth, selfOverlayDepth, selfTitleDepth, selfReplicaDepth;
     private static boolean initialized, guardsInstalled;
     /** Read on init and on {@link #refresh()} only: pre-draw never touches the settings store. */
     private static volatile boolean enabled;
@@ -84,6 +90,7 @@ final class HomeTopBarCards {
     /** TopBarFeature's custom replacement for "微信" (top_title); it is the chats title too. */
     private static volatile String customTitle = "";
     private static volatile int glassMode = ChatGlassSurface.PLAIN, glassBlur;
+    private static volatile View activeToolbar;
 
     private HomeTopBarCards() { }
 
@@ -92,6 +99,8 @@ final class HomeTopBarCards {
         guardsInstalled = true;
         installPaddingGuard();
         installOverlayGuard();
+        installTitleGuard();
+        installReplicaGuard();
     }
 
     static void ownPaddingTop(View view, int[] savedTop) {
@@ -102,6 +111,38 @@ final class HomeTopBarCards {
 
     static void releasePaddingTop(View view) {
         if (view != null) LIFTED_TOP.remove(view);
+    }
+
+    static View activeRootView() {
+        View tb = activeToolbar;
+        if (tb != null && tb.isAttachedToWindow()) {
+            View root = tb.getRootView();
+            if (root != null && root.getWidth() > 0 && root.getHeight() > 0) {
+                return root;
+            }
+        }
+        for (Activity act : SESSIONS.keySet()) {
+            if (act == null || act.isFinishing() || act.isDestroyed()) {
+                continue;
+            }
+            Window win = act.getWindow();
+            View decor = win == null ? null : win.getDecorView();
+            if (decor != null && decor.isAttachedToWindow()
+                    && decor.getWidth() > 0 && decor.getHeight() > 0) {
+                return decor;
+            }
+        }
+        return null;
+    }
+
+    static void ownAddedPaddingTop(View view, int[] state) {
+        if (view == null || state == null) return;
+        ensureGuardsInstalled();
+        PADDED_TOP.put(view, state);
+    }
+
+    static void releaseAddedPaddingTop(View view) {
+        if (view != null) PADDED_TOP.remove(view);
     }
 
     static void setPaddingTopUnchecked(View view, int top) {
@@ -135,16 +176,21 @@ final class HomeTopBarCards {
         ensureGuardsInstalled();
         XC_MethodHook resumed = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (param.hasThrowable() || !(param.thisObject instanceof Activity)) return;
-                Activity activity = (Activity) param.thisObject;
-                // One store read per home resume: a notification cold start may read before storage mounts.
-                if (LAUNCHER.equals(activity.getClass().getName())) {
-                    Session existing = SESSIONS.get(activity);
-                    if (existing != null && existing.alive() && enabled && overlayContent) {
-                        existing.recheckUnderlayNow();
+                try {
+                    if (param.hasThrowable() || !(param.thisObject instanceof Activity)) return;
+                    Activity activity = (Activity) param.thisObject;
+                    // One store read per home resume: a notification cold start may read before storage mounts.
+                    if (LAUNCHER.equals(activity.getClass().getName())) {
+                        Session existing = SESSIONS.get(activity);
+                        if (existing != null && existing.alive() && enabled) {
+                            existing.onHostResume();
+                        }
+                        MAIN.post(() -> {
+                            try { readConfig(); attach(activity, 0); }
+                            catch (Throwable error) { log("首页接入失败 " + error.getClass().getSimpleName()); }
+                        });
                     }
-                    MAIN.post(() -> { readConfig(); attach(activity, 0); });
-                }
+                } catch (Throwable error) { log("首页恢复监听失败 " + error.getClass().getSimpleName()); }
             }
         };
         XposedBridge.hookAllMethods(Activity.class, "onResume", resumed);
@@ -157,8 +203,10 @@ final class HomeTopBarCards {
         }
         XposedBridge.hookAllMethods(Activity.class, "onDestroy", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                Session session = SESSIONS.remove(param.thisObject);
-                if (session != null) session.dispose();
+                try {
+                    Session session = SESSIONS.remove(param.thisObject);
+                    if (session != null) session.dispose();
+                } catch (Throwable ignored) { }
             }
         });
     }
@@ -166,8 +214,10 @@ final class HomeTopBarCards {
     /** Settings or card material changed. */
     static void refresh() {
         MAIN.post(() -> {
-            readConfig();
-            for (Session session : new ArrayList<>(SESSIONS.values())) session.sync();
+            try {
+                readConfig();
+                for (Session session : new ArrayList<>(SESSIONS.values())) session.sync();
+            } catch (Throwable ignored) { }
         });
     }
 
@@ -185,15 +235,26 @@ final class HomeTopBarCards {
     private static void installPaddingGuard() {
         XC_MethodHook guard = new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
-                if (!isMainThread() || selfPaddingDepth > 0 || LIFTED_TOP.isEmpty()
-                        || !(param.thisObject instanceof View)) return;
+                if (selfPaddingDepth > 0 || (LIFTED_TOP.isEmpty() && PADDED_TOP.isEmpty())
+                        || !(param.thisObject instanceof View) || !isMainThread()) return;
+                if (param.args == null || param.args.length < 2 || !(param.args[1] instanceof Integer)) return;
+                int top = (Integer) param.args[1];
                 int[] saved = LIFTED_TOP.get(param.thisObject);
-                if (saved == null) return;
-                if (param.args != null && param.args.length >= 2 && param.args[1] instanceof Integer) {
-                    int top = (Integer) param.args[1];
+                if (saved != null) {
                     if (top != 0) {
                         saved[0] = top;
                         param.args[1] = 0;
+                    }
+                    return;
+                }
+                int[] padded = PADDED_TOP.get(param.thisObject);
+                if (padded != null && padded.length >= 5) {
+                    int added = padded[4];
+                    if (added > 0 && top != padded[1]) {
+                        padded[0] = top;
+                        int wanted = top + added;
+                        padded[1] = wanted;
+                        param.args[1] = wanted;
                     }
                 }
             }
@@ -222,11 +283,141 @@ final class HomeTopBarCards {
             setOverlay.setAccessible(true);
             XposedBridge.hookMethod(setOverlay, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
-                    if (!isMainThread() || selfOverlayDepth > 0 || OWNED_OVERLAYS.isEmpty()
-                            || !(param.thisObject instanceof View)) return;
+                    if (selfOverlayDepth > 0 || OWNED_OVERLAYS.isEmpty()
+                            || !(param.thisObject instanceof View) || !isMainThread()) return;
                     if (OWNED_OVERLAYS.containsKey(param.thisObject) && param.args != null
                             && param.args.length == 1 && Boolean.FALSE.equals(param.args[0])) {
                         param.args[0] = Boolean.TRUE;
+                    }
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
+    private static void setTitleVisibility(View view, int visibility) {
+        selfTitleDepth++;
+        try {
+            view.setVisibility(visibility);
+        } finally {
+            selfTitleDepth--;
+        }
+    }
+
+    private static void setReplicaAlpha(View view, float alpha) {
+        selfReplicaDepth++;
+        try {
+            view.setAlpha(alpha);
+        } finally {
+            selfReplicaDepth--;
+        }
+    }
+
+    private static boolean isCandidateTitle(TextView tv) {
+        if (tv.getId() == android.R.id.text1) return true;
+        return tv.getParent() instanceof View && is(tv.getParent().getClass(), TOOLBAR);
+    }
+
+    private static boolean isActionMenu(View node) {
+        return is(node.getClass(), ACTION_MENU);
+    }
+
+    private static Session sessionForTitle(TextView tv) {
+        if (SESSIONS.isEmpty()) return null;
+        View current = tv;
+        for (int depth = 0; current != null && depth < 12; depth++) {
+            if (PROFILE_TAG.equals(current.getTag()) || isActionMenu(current)) return null;
+            for (Session session : SESSIONS.values()) {
+                if (session != null && session.toolbarRef.get() == current) return session;
+            }
+            current = current.getParent() instanceof View ? (View) current.getParent() : null;
+        }
+        return null;
+    }
+
+    private static void installTitleGuard() {
+        try {
+            Method setVisibility = View.class.getDeclaredMethod("setVisibility", int.class);
+            XposedBridge.hookMethod(setVisibility, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!enabled || !hideTitle || selfTitleDepth > 0 || SESSIONS.isEmpty()
+                            || !(param.thisObject instanceof View)) return;
+                    if (param.args == null || param.args.length != 1 || !(param.args[0] instanceof Integer)) return;
+                    View view = (View) param.thisObject;
+                    int vis = (Integer) param.args[0];
+                    if (vis != View.VISIBLE) {
+                        if (!HIDDEN_TITLES.isEmpty() && isMainThread()) {
+                            int[] state = HIDDEN_TITLES.get(view);
+                            if (state != null) state[0] = vis;
+                        }
+                        return;
+                    }
+                    if (!(view instanceof TextView)) {
+                        if (!HIDDEN_TITLES.isEmpty() && isMainThread()) {
+                            int[] state = HIDDEN_TITLES.get(view);
+                            if (state != null) {
+                                state[0] = vis;
+                                param.args[0] = View.INVISIBLE;
+                            }
+                        }
+                        return;
+                    }
+                    if (!isMainThread()) return;
+                    int[] state = HIDDEN_TITLES.get(view);
+                    if (state != null) {
+                        state[0] = vis;
+                        param.args[0] = View.INVISIBLE;
+                        return;
+                    }
+                    View tb = activeToolbar;
+                    TextView tv = (TextView) view;
+                    if (tb != null && (tv.getId() == android.R.id.text1 || tv.getParent() == tb)) {
+                        Session owner = sessionForTitle(tv);
+                        if (owner != null) {
+                            int[] saved = owner.hiddenTitles.get(tv);
+                            if (saved == null) {
+                                saved = new int[]{View.VISIBLE};
+                                owner.hiddenTitles.put(tv, saved);
+                            } else {
+                                saved[0] = View.VISIBLE;
+                            }
+                            HIDDEN_TITLES.put(tv, saved);
+                            param.args[0] = View.INVISIBLE;
+                        }
+                    }
+                }
+            });
+        } catch (Throwable ignored) { }
+        try {
+            Class<?> toolbarType = Class.forName(TOOLBAR, false, HostTargetResolver.hostClassLoader());
+            XposedBridge.hookAllMethods(toolbarType, "setTitle", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!enabled || !hideTitle || selfTitleDepth > 0 || SESSIONS.isEmpty()
+                            || !(param.thisObject instanceof View) || !isMainThread()) return;
+                    View tb = (View) param.thisObject;
+                    for (Session session : SESSIONS.values()) {
+                        if (session != null && session.toolbarRef.get() == tb) {
+                            session.syncTitle(tb);
+                            break;
+                        }
+                    }
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
+    private static void installReplicaGuard() {
+        try {
+            Method setAlpha = View.class.getDeclaredMethod("setAlpha", float.class);
+            XposedBridge.hookMethod(setAlpha, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (selfReplicaDepth > 0 || !enabled || !overlayContent
+                            || HIDDEN_REPLICAS.isEmpty() || !(param.thisObject instanceof View) || !isMainThread()) return;
+                    if (param.args == null || param.args.length != 1 || !(param.args[0] instanceof Float)) return;
+                    float[] state = HIDDEN_REPLICAS.get(param.thisObject);
+                    if (state != null) {
+                        float requested = (Float) param.args[0];
+                        if (requested > 0f) state[0] = requested;
+                        if (requested != 0f) param.args[0] = 0f;
                     }
                 }
             });
@@ -307,9 +498,8 @@ final class HomeTopBarCards {
         ViewTreeObserver observer;
         final List<ClipState> clips = new ArrayList<>();
         int geometryLogs;
-        /** The title we made INVISIBLE, and the visibility it had; restored on other tabs and on dispose. */
-        WeakReference<TextView> hiddenTitle;
-        int hiddenVisibility = View.VISIBLE;
+        /** The title views we made INVISIBLE, and the visibility each had; restored when gone or disabled. */
+        final WeakHashMap<TextView, int[]> hiddenTitles = new WeakHashMap<>();
         // ---- content under the bar (top_cards_overlay) ----
         FloatingHeaderStyle.WindowHeaderState windowHeader;
         WeakReference<View> trackedOverlay, trackedBody;
@@ -361,6 +551,7 @@ final class HomeTopBarCards {
         void sync() {
             View toolbar = toolbarRef.get();
             if (toolbar == null || !enabled) { dispose(); return; }
+            activeToolbar = toolbar;
             if (cards == null) {
                 cards = new Cards(toolbar);
                 cards.wrap(toolbar.getBackground());
@@ -384,6 +575,17 @@ final class HomeTopBarCards {
             if (cards.layout(toolbar) && geometryLogs++ < 4) log("geometry " + cards.describe());
             if (overlayContent) syncUnderlay(toolbar, toolbar.isShown()); else releaseUnderlay();
             toolbar.invalidate();
+        }
+
+        void onHostResume() {
+            View toolbar = toolbarRef.get();
+            if (toolbar == null || cards == null) return;
+            watch(toolbar);
+            syncTitle(toolbar);
+            if (overlayContent) {
+                enforceReplicas();
+                recheckUnderlayNow();
+            }
         }
 
         void recheckUnderlayNow() {
@@ -568,38 +770,44 @@ final class HomeTopBarCards {
         }
 
         @Override public boolean onPreDraw() {
-            View toolbar = toolbarRef.get();
-            if (toolbar == null || cards == null) return true;
-            Drawable current = toolbar.getBackground();
-            if (current != cards) {
-                // WeChat replaced the toolbar background (theme or tab change): keep it underneath.
-                cards.wrap(current);
-                toolbar.setBackground(cards);
-            }
-            Activity a = activityRef.get();
-            boolean chatOwnsTop = a != null && a.getWindow() != null
-                    && ChatWindowInsetsCoordinator.isTopOwned(a.getWindow());
-            if (chatOwnsTop) {
+            try {
+                View toolbar = toolbarRef.get();
+                if (toolbar == null || cards == null) return true;
+                Drawable current = toolbar.getBackground();
+                if (current != cards) {
+                    // WeChat replaced the toolbar background (theme or tab change): keep it underneath.
+                    cards.wrap(current);
+                    toolbar.setBackground(cards);
+                }
+                Activity a = activityRef.get();
+                boolean chatOwnsTop = a != null && a.getWindow() != null
+                        && ChatWindowInsetsCoordinator.isTopOwned(a.getWindow());
+                boolean titleMutated = syncTitle(toolbar);
+                if (overlayContent) enforceReplicas();
+                if (chatOwnsTop) {
+                    preDrawSkips = 0;
+                    return true;
+                }
+                if (!toolbar.isShown() || toolbar.getWidth() <= 0) {
+                    toolbarHidden = true;
+                    preDrawSkips = 0;
+                    if (overlayContent) syncUnderlay(toolbar, false);
+                    return true;
+                }
+                boolean moved = cards.layout(toolbar);
+                boolean layoutMutated = overlayContent && syncUnderlay(toolbar, true);
+                if (moved) toolbar.invalidate();
+                settleGlass(toolbar);
+                if ((layoutMutated || titleMutated) && preDrawSkips < 2) {
+                    preDrawSkips++;
+                    return false;
+                }
+                preDrawSkips = 0;
+                return true;
+            } catch (Throwable error) {
                 preDrawSkips = 0;
                 return true;
             }
-            if (!toolbar.isShown() || toolbar.getWidth() <= 0) {
-                toolbarHidden = true;
-                preDrawSkips = 0;
-                if (overlayContent) syncUnderlay(toolbar, false);
-                return true;
-            }
-            syncTitle(toolbar);
-            boolean moved = cards.layout(toolbar);
-            boolean layoutMutated = overlayContent && syncUnderlay(toolbar, true);
-            if (moved) toolbar.invalidate();
-            settleGlass(toolbar);
-            if (layoutMutated && preDrawSkips < 2) {
-                preDrawSkips++;
-                return false;
-            }
-            preDrawSkips = 0;
-            return true;
         }
 
         /** True when the view's horizontal centre is on screen: it belongs to the current page. */
@@ -831,7 +1039,7 @@ final class HomeTopBarCards {
         private static final String FROSTED = "com.tencent.mm.ui.FrostedContentView";
 
         /** The pull-down page header's copy of the action bar, and its alpha before we hid it. */
-        final WeakHashMap<View, Float> replicas = new WeakHashMap<>();
+        final WeakHashMap<View, float[]> replicas = new WeakHashMap<>();
         int replicaLogs;
 
         /**
@@ -847,17 +1055,34 @@ final class HomeTopBarCards {
             // released (restoring and re-hiding it every scan made it flash).
             View current = findReplica(list);
             if (current == null) return;
-            if (!replicas.containsKey(current)) {
-                replicas.put(current, current.getAlpha());
+            float[] state = replicas.get(current);
+            float curAlpha = current.getAlpha();
+            if (state == null) {
+                state = new float[]{curAlpha};
+                replicas.put(current, state);
                 if (replicaLogs++ < 2) log("下拉页顶栏副本已隐藏 " + current.getClass().getSimpleName());
+            } else if (curAlpha > 0f) {
+                state[0] = curAlpha;
             }
-            if (current.getAlpha() != 0f) current.setAlpha(0f);
+            HIDDEN_REPLICAS.put(current, state);
+            if (curAlpha != 0f) setReplicaAlpha(current, 0f);
+        }
+
+        private void enforceReplicas() {
+            for (Map.Entry<View, float[]> entry : replicas.entrySet()) {
+                View view = entry.getKey();
+                HIDDEN_REPLICAS.put(view, entry.getValue());
+                float cur = view.getAlpha();
+                if (cur > 0f) entry.getValue()[0] = cur;
+                if (cur != 0f) setReplicaAlpha(view, 0f);
+            }
         }
 
         private void restoreReplica() {
-            for (java.util.Map.Entry<View, Float> entry : replicas.entrySet()) {
+            for (Map.Entry<View, float[]> entry : replicas.entrySet()) {
                 View view = entry.getKey();
-                if (view.getAlpha() == 0f) view.setAlpha(entry.getValue());
+                HIDDEN_REPLICAS.remove(view);
+                if (view.getAlpha() == 0f) setReplicaAlpha(view, entry.getValue()[0]);
             }
             replicas.clear();
         }
@@ -1136,39 +1361,72 @@ final class HomeTopBarCards {
          * (no relayout per frame), and the left card, which only measures shown views, then
          * wraps the profile alone (or disappears when there is none).
          */
-        private void syncTitle(View toolbar) {
-            TextView title = findTitle(toolbar);
-            TextView hidden = hiddenTitle == null ? null : hiddenTitle.get();
-            if (hidden != null && hidden != title) { restoreTitle(); hidden = null; }
-            if (title == null) return;
-            if (hideTitle) {
-                if (hidden == null) { hiddenTitle = new WeakReference<>(title); hiddenVisibility = title.getVisibility(); }
-                if (title.getVisibility() == View.VISIBLE) title.setVisibility(View.INVISIBLE);
-            } else if (hidden != null) {
-                restoreTitle();
+        private boolean syncTitle(View toolbar) {
+            if (!hideTitle) {
+                restoreTitles();
+                return false;
             }
+            List<TextView> titles = findTitles(toolbar);
+            for (Iterator<Map.Entry<TextView, int[]>> it = hiddenTitles.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<TextView, int[]> entry = it.next();
+                TextView prev = entry.getKey();
+                if (!titles.contains(prev)) {
+                    HIDDEN_TITLES.remove(prev);
+                    if (prev.getVisibility() == View.INVISIBLE) setTitleVisibility(prev, entry.getValue()[0]);
+                    it.remove();
+                }
+            }
+            boolean mutated = false;
+            for (TextView title : titles) {
+                if (hideTitleView(title)) mutated = true;
+            }
+            return mutated;
         }
 
-        private void restoreTitle() {
-            TextView hidden = hiddenTitle == null ? null : hiddenTitle.get();
-            if (hidden != null && hidden.getVisibility() == View.INVISIBLE) hidden.setVisibility(hiddenVisibility);
-            hiddenTitle = null; hiddenVisibility = View.VISIBLE;
+        private boolean hideTitleView(TextView title) {
+            int current = title.getVisibility();
+            int[] state = hiddenTitles.get(title);
+            if (state == null) {
+                state = new int[]{current};
+                hiddenTitles.put(title, state);
+            } else if (current != View.INVISIBLE) {
+                state[0] = current;
+            }
+            HIDDEN_TITLES.put(title, state);
+            if (current == View.VISIBLE) {
+                setTitleVisibility(title, View.INVISIBLE);
+                return true;
+            }
+            return false;
         }
 
-        private TextView findTitle(View toolbar) {
+        private void restoreTitles() {
+            for (Map.Entry<TextView, int[]> entry : hiddenTitles.entrySet()) {
+                TextView hidden = entry.getKey();
+                HIDDEN_TITLES.remove(hidden);
+                if (hidden.getVisibility() == View.INVISIBLE) setTitleVisibility(hidden, entry.getValue()[0]);
+            }
+            hiddenTitles.clear();
+        }
+
+        private List<TextView> findTitles(View toolbar) {
+            List<TextView> found = new ArrayList<>();
             View profile = toolbar.findViewWithTag(PROFILE_TAG);
             ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(toolbar);
             for (int visited = 0; !queue.isEmpty() && visited < 160; visited++) {
                 View view = queue.removeFirst();
-                if (view == profile) continue;
+                if (view == profile || isActionMenu(view)) continue;
                 // Our own INVISIBLE title must still be found, so isShown() is not checked here.
-                if (view.getId() == android.R.id.text1 && view instanceof TextView) return (TextView) view;
+                if (view instanceof TextView && (view.getId() == android.R.id.text1 || view.getParent() == toolbar)) {
+                    found.add((TextView) view);
+                    continue;
+                }
                 if (view instanceof ViewGroup) {
                     ViewGroup group = (ViewGroup) view;
                     for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
                 }
             }
-            return null;
+            return found;
         }
 
         private static boolean isChatsTitle(CharSequence value) {
@@ -1183,9 +1441,10 @@ final class HomeTopBarCards {
         void dispose() {
             if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
             observer = null;
-            restoreTitle();
+            restoreTitles();
             releaseUnderlay();
             View toolbar = toolbarRef.get();
+            if (activeToolbar == toolbar) activeToolbar = null;
             if (cards != null) {
                 cards.stop();
                 if (toolbar != null && toolbar.getBackground() == cards) toolbar.setBackground(cards.original());
@@ -1223,10 +1482,14 @@ final class HomeTopBarCards {
         private final ChatGlassSurface glass;
         private final LiquidGlassDecoration leftShadow = new LiquidGlassDecoration();
         private final List<LiquidGlassDecoration> rightShadows = new ArrayList<>();
+        final FloatingButtonPress.Group press = new FloatingButtonPress.Group();
         final List<RectF> rightButtons = new ArrayList<>();
         private final List<RectF> nextButtons = new ArrayList<>();
+        private final List<View> rightActionViews = new ArrayList<>();
+        private final List<View> nextActionViews = new ArrayList<>();
         private final WeakHashMap<View, IconShift> shiftedIcons = new WeakHashMap<>();
         private final WeakHashMap<View, ViewShift> shiftedViews = new WeakHashMap<>();
+        private final WeakHashMap<View, Boolean> knownActions = new WeakHashMap<>();
         final RectF left = new RectF(), right = new RectF();
         private final RectF nextLeft = new RectF(), nextRight = new RectF();
         private final float density;
@@ -1241,6 +1504,8 @@ final class HomeTopBarCards {
         /** Backdrop owner for the band while the cards themselves are plain (no card sampler runs). */
         private ChatGlassSurface bandBackdrop;
         private final int[] hostAt = new int[2], barAt = new int[2];
+        private WeakReference<View> hiddenUpIndicator;
+        private float hiddenUpIndicatorAlpha = 1f;
 
         Cards(View toolbar) {
             glass = new ChatGlassSurface(toolbar);
@@ -1280,10 +1545,13 @@ final class HomeTopBarCards {
         }
 
         void stop() {
+            press.clear(); rightActionViews.clear(); nextActionViews.clear();
             glass.stop(); leftShadow.release(); band.release(); releaseBandBackdrop();
             for (LiquidGlassDecoration shadow : rightShadows) shadow.release();
             restoreShiftedIcons();
             restoreShiftedViews();
+            restoreUpIndicator();
+            knownActions.clear();
         }
 
         /** No card content at all: the bar of a page with its own full-height header ("我"). */
@@ -1307,6 +1575,7 @@ final class HomeTopBarCards {
             int width = toolbar.getWidth(), height = toolbar.getHeight();
             nextLeft.setEmpty(); nextRight.setEmpty();
             nextButtons.clear();
+            nextActionViews.clear();
             if (width > 0 && height > 0) {
                 float top = toolbar.getPaddingTop(), bottom = height - toolbar.getPaddingBottom();
                 float available = Math.max(0f, bottom - top);
@@ -1317,6 +1586,7 @@ final class HomeTopBarCards {
                     float targetLeft = edge, targetRight = width - edge;
                     View profile = toolbar.findViewWithTag(PROFILE_TAG);
                     View shownProfile = profile != null && profile.isShown() ? profile : null;
+                    syncUpIndicator(toolbar, shownProfile != null);
                     View titleView = findVisibleTitle(toolbar, width, profile);
                     // Left card: profile and title in one card. Either may be missing (profile off,
                     // title hidden by the host), then the card wraps whichever is there.
@@ -1357,11 +1627,17 @@ final class HomeTopBarCards {
                 } else {
                     restoreShiftedIcons();
                     restoreShiftedViews();
+                    restoreUpIndicator();
+                    press.clear();
                 }
             } else {
                 restoreShiftedIcons();
                 restoreShiftedViews();
+                restoreUpIndicator();
+                press.clear();
             }
+            rightActionViews.clear();
+            rightActionViews.addAll(nextActionViews);
             if (nextLeft.equals(left) && nextRight.equals(right)
                     && nextButtons.equals(rightButtons)) return false;
             left.set(nextLeft); right.set(nextRight);
@@ -1396,21 +1672,45 @@ final class HomeTopBarCards {
             ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(toolbar);
             for (int visited = 0; !queue.isEmpty() && visited < 160; visited++) {
                 View view = queue.removeFirst();
-                if (view == profile || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) continue;
-                if (view != toolbar && view.isClickable() && view.getWidth() <= width * 0.35f) {
-                    RectF b = unshiftedBounds(toolbar, view);
-                    if (b.centerX() > width * 0.55f) {
-                        slots.add(new ActionSlot(new RectF(b), view, firstIcon(view)));
+                if (view == profile || view == titleView || !view.isShown()
+                        || view.getWidth() <= 0 || view.getHeight() <= 0
+                        || effectiveAlpha(toolbar, view) <= 0.01f) continue;
+                boolean actionCandidate = view != toolbar
+                        && (view.isClickable() || knownActions.containsKey(view))
+                        && view.getWidth() <= width * 0.35f;
+                if (actionCandidate) {
+                    View icon = firstIcon(view);
+                    if (view.isClickable() || icon != null) {
+                        RectF b = unshiftedBounds(toolbar, view);
+                        if (b.centerX() > width * 0.55f) {
+                            if (view.isClickable()) knownActions.put(view, Boolean.TRUE);
+                            slots.add(new ActionSlot(new RectF(b), view, icon));
+                        }
+                        continue; // an action's own children are part of it
                     }
-                    continue; // an action's own children are part of it
                 }
                 if (view instanceof ViewGroup) {
                     ViewGroup group = (ViewGroup) view;
                     for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
                 }
             }
+            if (slots.isEmpty()) {
+                collectRightIconSlots(toolbar, profile, titleView, width, slots);
+            }
             slots.sort((a, b) -> Float.compare(a.anchor.centerX(), b.anchor.centerX()));
-            if (slots.isEmpty()) { restoreShiftedIcons(); return null; }
+            float minCenterGap = 16f * density;
+            for (int i = 1; i < slots.size(); ) {
+                ActionSlot prev = slots.get(i - 1), curr = slots.get(i);
+                if (curr.anchor.centerX() - prev.anchor.centerX() < minCenterGap) {
+                    boolean keepCurr = (prev.icon == null && curr.icon != null)
+                            || (!prev.action.isClickable() && curr.action.isClickable() && curr.icon != null);
+                    if (keepCurr) slots.set(i - 1, curr);
+                    slots.remove(i);
+                } else {
+                    i++;
+                }
+            }
+            if (slots.isEmpty()) { restoreShiftedIcons(); press.clear(); return null; }
 
             float gap = Math.max(2f, Math.round(density * 2f));
             float span = slots.get(slots.size() - 1).anchor.centerX() - slots.get(0).anchor.centerX();
@@ -1419,7 +1719,7 @@ final class HomeTopBarCards {
             for (int i = 1; i < slots.size(); i++) {
                 radius = Math.min(radius, (slots.get(i).anchor.centerX() - slots.get(i - 1).anchor.centerX() - gap) / 2f);
             }
-            if (radius < 12f * density) { restoreShiftedIcons(); return null; }
+            if (radius < 12f * density) { restoreShiftedIcons(); press.clear(); return null; }
 
             float groupDx = (targetRight - radius) - slots.get(slots.size() - 1).anchor.centerX();
             for (int i = 0; i < slots.size(); i++) {
@@ -1427,12 +1727,17 @@ final class HomeTopBarCards {
             }
 
             Set<View> activeIcons = new HashSet<>();
+            Set<View> livePress = new HashSet<>();
+            boolean dark = SettingsTheme.isDark(toolbar.getContext());
             for (int i = 0; i < slots.size(); i++) {
                 ActionSlot slot = slots.get(i);
                 float x = slot.anchor.centerX() + groupDx;
                 RectF circle = new RectF(x - radius, centerY - radius, x + radius, centerY + radius);
                 if (nextRight.isEmpty()) nextRight.set(circle); else nextRight.union(circle);
                 nextButtons.add(circle);
+                nextActionViews.add(slot.action);
+                View bound = press.bind(toolbar, slot.action, circle, radius, dark, this::invalidateSelf);
+                if (bound != null) livePress.add(bound);
                 View icon = slot.icon;
                 if (icon != null && icon != slot.action) {
                     activeIcons.add(icon);
@@ -1444,6 +1749,7 @@ final class HomeTopBarCards {
                     shift.align(toolbar, circle);
                 }
             }
+            press.prune(livePress);
             for (Iterator<Map.Entry<View, IconShift>> it = shiftedIcons.entrySet().iterator(); it.hasNext(); ) {
                 Map.Entry<View, IconShift> entry = it.next();
                 if (!activeIcons.contains(entry.getKey())) {
@@ -1452,6 +1758,62 @@ final class HomeTopBarCards {
                 }
             }
             return slots.get(0).action;
+        }
+
+        private void collectRightIconSlots(View toolbar, View profile, View titleView,
+                                           int width, List<ActionSlot> slots) {
+            ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(toolbar);
+            for (int visited = 0; !queue.isEmpty() && visited < 160; visited++) {
+                View view = queue.removeFirst();
+                if (view == profile || view == titleView || !view.isShown()
+                        || view.getWidth() <= 0 || view.getHeight() <= 0
+                        || effectiveAlpha(toolbar, view) <= 0.01f) continue;
+                if (view instanceof ImageView && ((ImageView) view).getDrawable() != null
+                        && view.getWidth() <= width * 0.35f) {
+                    RectF iconBounds = unshiftedBounds(toolbar, view);
+                    if (iconBounds.centerX() > width * 0.55f) {
+                        View action = iconOwner(toolbar, view, profile, titleView, width);
+                        RectF anchor = action == view ? iconBounds : unshiftedBounds(toolbar, action);
+                        slots.add(new ActionSlot(new RectF(anchor), action, view));
+                    }
+                    continue;
+                }
+                if (view instanceof ViewGroup) {
+                    ViewGroup group = (ViewGroup) view;
+                    for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+
+        private static View iconOwner(View toolbar, View icon, View profile, View titleView, int width) {
+            View owner = icon;
+            for (int depth = 0; depth < 2; depth++) {
+                if (!(owner.getParent() instanceof View)) break;
+                View parent = (View) owner.getParent();
+                if (parent == toolbar || contains(parent, profile) || contains(parent, titleView)
+                        || parent.getWidth() > width * 0.35f || countIcons(parent) != 1) break;
+                owner = parent;
+            }
+            return owner;
+        }
+
+        private static int countIcons(View root) {
+            if (root instanceof ImageView && ((ImageView) root).getDrawable() != null) return 1;
+            if (!(root instanceof ViewGroup)) return 0;
+            ViewGroup group = (ViewGroup) root;
+            int total = 0;
+            for (int i = 0; i < group.getChildCount() && total <= 2; i++) total += countIcons(group.getChildAt(i));
+            return total;
+        }
+
+        private static float effectiveAlpha(View toolbar, View view) {
+            float alpha = 1f;
+            for (View current = view; current != null && current != toolbar;
+                 current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+                alpha *= current.getAlpha();
+                if (alpha <= 0.01f) return 0f;
+            }
+            return alpha;
         }
 
         private void shiftView(View view, float tx, View toolbar, Set<View> activeShifts) {
@@ -1477,6 +1839,44 @@ final class HomeTopBarCards {
         private void restoreShiftedViews() {
             for (ViewShift shift : shiftedViews.values()) shift.restore();
             shiftedViews.clear();
+        }
+
+        private void syncUpIndicator(View toolbar, boolean hide) {
+            if (!hide) {
+                restoreUpIndicator();
+                return;
+            }
+            int id = toolbar.getResources().getIdentifier(
+                    "actionbar_up_indicator", "id", toolbar.getContext().getPackageName());
+            if (id == 0) {
+                id = toolbar.getResources().getIdentifier("actionbar_up_indicator", "id", "com.tencent.mm");
+            }
+            View indicator = id == 0 ? null : toolbar.findViewById(id);
+            if (indicator == null) {
+                restoreUpIndicator();
+                return;
+            }
+            View previous = hiddenUpIndicator == null ? null : hiddenUpIndicator.get();
+            if (previous != indicator) {
+                restoreUpIndicator();
+                hiddenUpIndicator = new WeakReference<>(indicator);
+                hiddenUpIndicatorAlpha = indicator.getAlpha();
+            } else if (indicator.getAlpha() > 0f) {
+                hiddenUpIndicatorAlpha = indicator.getAlpha();
+            }
+            if (indicator.getAlpha() != 0f) {
+                indicator.setAlpha(0f);
+            }
+        }
+
+        private void restoreUpIndicator() {
+            View previous = hiddenUpIndicator == null ? null : hiddenUpIndicator.get();
+            if (previous != null) {
+                if (previous.getAlpha() == 0f) {
+                    previous.setAlpha(hiddenUpIndicatorAlpha);
+                }
+                hiddenUpIndicator = null;
+            }
         }
 
         private float ownedShiftX(View toolbar, View view) {
@@ -1684,10 +2084,24 @@ final class HomeTopBarCards {
         }
 
         private static RectF bounds(View toolbar, View view) {
+            float x = 0f, y = 0f;
+            View current = view;
+            for (int depth = 0; current != null && current != toolbar && depth < 32; depth++) {
+                ViewParent parent = current.getParent();
+                if (!(parent instanceof View)) break;
+                View parentView = (View) parent;
+                x += current.getLeft() + current.getTranslationX() - parentView.getScrollX();
+                y += current.getTop() + current.getTranslationY() - parentView.getScrollY();
+                current = parentView;
+            }
+            if (current == toolbar) {
+                return new RectF(x, y, x + view.getWidth(), y + view.getHeight());
+            }
             int[] origin = new int[2], at = new int[2];
             toolbar.getLocationInWindow(origin); view.getLocationInWindow(at);
-            float x = at[0] - origin[0], y = at[1] - origin[1];
-            return new RectF(x, y, x + view.getWidth(), y + view.getHeight());
+            FloatingButtonPress.unscale(toolbar, view, at);
+            float wx = at[0] - origin[0], wy = at[1] - origin[1];
+            return new RectF(wx, wy, wx + view.getWidth(), wy + view.getHeight());
         }
 
         private static void clampX(RectF rect, float min, float max) {
@@ -1712,7 +2126,13 @@ final class HomeTopBarCards {
             }
             card(canvas, leftShadow, left, dark);
             for (int i = 0; i < rightButtons.size(); i++) {
-                card(canvas, rightShadows.get(i), rightButtons.get(i), dark);
+                RectF rect = rightButtons.get(i);
+                View action = i < rightActionViews.size() ? rightActionViews.get(i) : null;
+                float s = action != null ? press.scaleFor(action) : 1f;
+                int save = s != 1f && !rect.isEmpty() ? canvas.save() : Integer.MIN_VALUE;
+                if (save != Integer.MIN_VALUE) canvas.scale(s, s, rect.centerX(), rect.centerY());
+                card(canvas, rightShadows.get(i), rect, dark);
+                if (save != Integer.MIN_VALUE) canvas.restoreToCount(save);
             }
         }
 

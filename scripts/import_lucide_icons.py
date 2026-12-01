@@ -57,9 +57,12 @@ COMPOSE = [
     "cloud-rain-wind", "zap", "sun-snow", "snowflake", "cloud-fog", "haze", "tornado",
     "question-mark", "user-plus", "aperture", "clapperboard", "star", "puzzle", "rotate-cw",
     "circle-x", "message-circle-check",
-    # Settings overview: one icon per feature page.
+    # Settings overview & desktop entry: Lucide icons across all UI surfaces.
     "panel-top", "panel-bottom", "folders", "panel-left", "check-check", "app-window",
     "toolbox", "keyboard", "message-circle", "layers", "wallpaper", "globe", "bug",
+    "arrow-up", "external-link", "sliders-horizontal", "circle-check", "triangle-alert",
+    "book-open", "heart", "scale", "git-branch", "palette", "sparkles", "shapes",
+    "cpu", "plug", "code", "file-text", "layout-grid", "circle-user",
 ]
 
 NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")

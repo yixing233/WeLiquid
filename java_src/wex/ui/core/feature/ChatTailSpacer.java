@@ -63,6 +63,20 @@ final class ChatTailSpacer implements InvocationHandler {
         }
     }
 
+    void seed(int value) {
+        View view = recycler.get();
+        if (view == null || !view.isShown() || view.getHeight() <= 0 || value <= 0) return;
+        if (height == value && pending == value && stable >= 2) return;
+        captureEnd(view);
+        int oldHeight = height;
+        height = value;
+        pending = value;
+        pendingViewport = view.getHeight();
+        stable = 2;
+        if (oldHeight != value) invalidate();
+        if (followEnd && value > oldHeight) followScroll = Math.max(followScroll, value - oldHeight);
+    }
+
     boolean update(int value) {
         return update(value, false);
     }

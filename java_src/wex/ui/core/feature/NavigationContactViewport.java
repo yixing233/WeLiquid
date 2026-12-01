@@ -30,10 +30,15 @@ final class NavigationContactViewport {
 
     /** Never call getItem/h: those create a fragment. g only reads the current cached fragment. */
     static ViewGroup currentList(View pager, Object adapter) {
-        return currentList(pager, adapter, null, 0);
+        return currentList(pager, adapter, null, 0, false);
     }
 
     static ViewGroup currentList(View pager, Object adapter, NavigationContactViewport diagnostic, int nativeHeight) {
+        return currentList(pager, adapter, diagnostic, nativeHeight, false);
+    }
+
+    static ViewGroup currentList(View pager, Object adapter, NavigationContactViewport diagnostic, int nativeHeight,
+                                 boolean allowHorizontalScroll) {
         String reason = "pager";
         View candidate = pager;
         if (diagnostic != null) diagnostic.clearProbe();
@@ -66,7 +71,13 @@ final class NavigationContactViewport {
             int[] pagePosition = new int[2], pagerPosition = new int[2];
             page.getLocationInWindow(pagePosition); pager.getLocationInWindow(pagerPosition);
             reason = "page-bounds";
-            if (pagePosition[0] != pagerPosition[0] || page.getWidth() != pager.getWidth()) return null;
+            if (page.getWidth() != pager.getWidth()) return null;
+            if (allowHorizontalScroll) {
+                if (page.getTranslationX() != 0f
+                        || Math.abs(pagePosition[0] - pagerPosition[0]) > pager.getWidth()) return null;
+            } else if (pagePosition[0] != pagerPosition[0]) {
+                return null;
+            }
             reason = "path";
             if (ancestry == null) return null;
             if (diagnostic != null) {

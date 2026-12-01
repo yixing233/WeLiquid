@@ -117,8 +117,9 @@ final class HostProfileBridge {
         if (readInProgress() || HostDatabaseBridge.profileReadInProgress() || !accepts(candidate)) return;
         boolean changed = storage.get() != candidate;
         long now = System.nanoTime();
+        long cooldown = "IDENTITY_READY".equals(status) ? 60_000_000_000L : 2_000_000_000L;
         synchronized (HostProfileBridge.class) {
-            if (!changed && lastHostSignal != 0L && now - lastHostSignal < 2_000_000_000L) return;
+            if (!changed && lastHostSignal != 0L && now - lastHostSignal < cooldown) return;
             lastHostSignal = now;
         }
         // Throttle before any DB capture work, not after scanning.

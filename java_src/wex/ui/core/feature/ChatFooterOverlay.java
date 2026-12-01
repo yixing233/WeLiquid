@@ -8,6 +8,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
 import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.IdentityHashMap;
@@ -177,6 +179,7 @@ final class ChatFooterOverlay {
         // A native closed panel can remain VISIBLE behind negative margins.
         // Only a witnessed switch identifies an open panel.
         boolean open = mode == 2 || mode == 3;
+        if (open && panel != null && panel.isShown()) clearPanelBackdrops(panel);
         if (open && (panel == null || !panel.isShown() || panel.getHeight() <= 0
                 || panel.isLayoutRequested())) return awaitGeometry();
         int card = inputHeight(panel);
@@ -204,6 +207,7 @@ final class ChatFooterOverlay {
         if (!(footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return false;
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) footer.getLayoutParams();
         int top = -(next.visible + next.gap), bottom = -next.height - top;
+        boolean firstCommit = applied == null;
         boolean retarget = expansion != null && !next.same(applied);
         float from = retarget ? screenTop() : startTop;
         changed = params.topMargin != top || params.bottomMargin != bottom
@@ -214,11 +218,13 @@ final class ChatFooterOverlay {
             params.leftMargin = next.side; params.rightMargin = next.side;
             footer.setLayoutParams(params);
         }
+        if (firstCommit) seedTail(next.visible + next.gap);
         if (animateNext || retarget) {
             animateNext = false;
             startExpansion(from);
         }
         clearBackdrops(footer, 0, 0);
+        if (open && panel != null && panel.isShown()) clearPanelBackdrops(panel);
         return changed;
     }
 
@@ -338,7 +344,7 @@ final class ChatFooterOverlay {
         ViewGroup group = (ViewGroup) view;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
-            if (!child.isShown()) continue;
+            if (!child.isShown() || PANEL.equals(child.getClass().getName())) continue;
             int top = offset + child.getTop();
             Drawable background = child.getBackground();
             boolean inCard = top < applied.card && top + child.getHeight() <= applied.card + 12;
@@ -355,8 +361,46 @@ final class ChatFooterOverlay {
         }
     }
 
-    private void updateTail() {
-        if (!(footer.getParent() instanceof ViewGroup)) return;
+    /**
+     * Clears opaque backdrops throughout AppPanel / SmileyPanelImpl containers so the
+     * expanded emoji and more panels share the exact glass/surface material of the input card,
+     * while preserving small icon tile cards, tab pills, handles and backspace buttons.
+     */
+    private void clearPanelBackdrops(View panel) {
+        if (panel == null || !panel.isShown()) return;
+        int panelWidth = panel.getWidth() > 0 ? panel.getWidth() : footer.getWidth();
+        clearPanelSubtree(panel, panelWidth, 0, new int[]{0});
+    }
+
+    private void clearPanelSubtree(View node, int panelWidth, int depth, int[] visited) {
+        if (node == null || depth > 10 || visited[0] >= 256 || !node.isShown()) return;
+        visited[0]++;
+        if (node instanceof ImageView || node instanceof TextView) return;
+        int width = node.getWidth();
+        if (depth > 0 && panelWidth > 0 && width < panelWidth * 0.6f) return;
+        if (depth == 0 || node instanceof ViewGroup || node.getHeight() >= Math.round(12 * density())) {
+            clearDrawableBackdrop(node);
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = 0; i < group.getChildCount() && visited[0] < 256; i++) {
+                clearPanelSubtree(group.getChildAt(i), panelWidth, depth + 1, visited);
+            }
+        }
+    }
+
+    private void clearDrawableBackdrop(View node) {
+        Drawable background = node.getBackground();
+        if (background != null && !(background instanceof ChatGlassSurface) && background != cleared.get(node)) {
+            backgrounds.put(node, background);
+            Drawable replacement = new ColorDrawable(0);
+            cleared.put(node, replacement);
+            node.setBackground(replacement);
+        }
+    }
+
+    private View ensureTailList() {
+        if (!(footer.getParent() instanceof ViewGroup)) return null;
         ViewGroup parent = (ViewGroup) footer.getParent();
         if (clipParent != parent) {
             if (tail != null) { tail.release(); tail = null; }
@@ -369,13 +413,26 @@ final class ChatFooterOverlay {
             if (parent.getChildAt(i) != footer) list = ChatTailSpacer.recycler(parent.getChildAt(i));
         if (list == null) {
             if (tail != null) { tail.release(); tail = null; }
-            return;
+            return null;
         }
         if (tail == null || tail.view() != list) {
             if (tail != null) tail.release();
             tail = ChatTailSpacer.obtain(list);
         }
-        if (tail == null) return;
+        return tail == null ? null : list;
+    }
+
+    private void seedTail(int expectedObstruction) {
+        if (expectedObstruction <= 0) return;
+        View list = ensureTailList();
+        if (list == null || tail == null) return;
+        tail.seed(Math.min(list.getHeight(), expectedObstruction));
+    }
+
+    private void updateTail() {
+        View list = ensureTailList();
+        if (list == null || tail == null) return;
+        ViewGroup parent = (ViewGroup) footer.getParent();
         int[] footerAt = new int[2], listAt = new int[2];
         footer.getLocationOnScreen(footerAt); list.getLocationOnScreen(listAt);
         // Screen coordinates already include IME translation and viewport resize.

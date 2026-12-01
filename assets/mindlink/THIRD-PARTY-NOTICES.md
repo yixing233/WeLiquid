@@ -35,8 +35,8 @@ MindLink 是 [Wex](https://github.com/Ql1121/Wex) 的反编译修改工程，并
   | `TabBgDrawHook`、`GlobalWallpaper`、`TabBgSettingsCard` | `features/items/beautify/ApplyGlobalBackground.kt` | DecorView 全屏 `ImageView` 蒙层、`bringToFront` + `elevation`、扫一扫/拍摄/图片查看页排除 |
   | `HomeSidebar`、`HomeSidebarCards`、`HomeSidebarSlot`、`HomeSidebarState` | `features/items/beautify/home_screen_panel/HomeSidePanel*.kt` | 顶栏入口呼出、按需构建卡片、默认收起 |
   | `NavigationBarFeature`、`NavigationBarViews`、`ViewBackdropSampler`、`LiquidGlassMotion` | `features/items/beautify/ReplaceNavigationBar.kt`、`ui/content/FloatingBottomBar.kt`、`ui/content/ViewBackdrop.kt` | 四个原生页面及点击语义、真实宿主内容采样、滚动显隐、弹性选中胶囊与底栏布局 |
-  | `ChatTopBarTransparent` | `features/items/chat/FloatingChatHeader.kt` | 聊天顶栏透明档位与头像/昵称同步 |
-  | `ChatFooterTransparent` | `features/items/chat/FloatingChatFooter.kt`、`DisableChatBackgroundDimming.kt` | 输入栏背景清理与持续透明守卫 |
+  | `FloatingChatHeaderFeature`、`FloatingHeaderStyle`、`ChatTopBarTransparent` | `features/items/chat/FloatingChatHeader.kt` | 聊天顶栏悬浮胶囊、透明档位与头像/昵称同步 |
+  | `FloatingChatFooterFeature`、`ChatFooterOverlay`、`ChatFooterTransparent` | `features/items/chat/FloatingChatFooter.kt`、`DisableChatBackgroundDimming.kt` | 悬浮输入栏卡片、输入栏背景清理与持续透明守卫 |
 
   以上 Java 文件为 **改写/适配**，不是逐字复制：WeKit 使用 Kotlin + Compose + DexKit 声明式
   hook，本项目这些宿主功能为 apktool 反编译工程下的 Java 实现 + smali 注入。
@@ -64,20 +64,20 @@ MindLink 是 [Wex](https://github.com/Ql1121/Wex) 的反编译修改工程，并
   本地重现脚本为 `ui-compose/sidepanel/tools/import_wekit_sidepanel.py`，仅读取已授权参考与缓存，
   不执行参考源码，也不下载第三方数据。完整 GPL 许可见本项目 `LICENSE`。
 
-## 二、桌面页面设计参考
+## 二、桌面与渐进模糊设计参考
 
 - HyperChanger（https://github.com/ColdP/HyperChanger，Copyright 2026 btm_m，Apache-2.0）：
-  `ui-compose/` 的真实 Kotlin 设置与关于页沿用其分组与页面结构；
-  `DesktopScaffold.kt` 的顶栏/渐进 Backdrop 模糊和 `AboutMaterialBackground.kt` 的
-  AGSL 网格噪声材质由其实现移植、适配。保留来源与许可，不复制其 logo、字标、
-  作者头像或 MIUI 私有混色接口。
+  `ui-compose/sidepanel/` 的真实 Kotlin 设置与桌面关于页沿用其分组与页面结构；
+  `LiquidTopScaffold.kt` 的渐进顶栏模糊与微信内顶栏使用的 `ProgressiveTopBlur.java`
+  （渐进 Backdrop 模糊，`ProgressiveBlurLayer`）由其实现移植、适配。保留来源与许可，
+  不复制其 logo、字标、作者头像或 MIUI 私有混色接口。
   上游 NOTICE 保留的历史署名为「HyperChanger，Copyright 2026 btm_m」；
   上游曾以 MIT 分发，当前使用版本按 Apache-2.0 分发。此处保留其历史许可说明。
   本项目桌面不使用该 NOTICE 另列的 HyperMusicCover 锁屏实现。
-- 桌面实际使用 Material3 的 Theme、Scaffold、TopAppBar、Card、ListItem、
-  IconButton/Text 与 Compose LazyColumn，以及独立的 Compose/Kotlin 运行时；
-  页面所需的少量线性图标由本地 ImageVector 提供，不引入整套图标包。
-  依赖版本、锁文件与校验和见 `ui-compose/`。
+- 桌面入口、微信内设置与侧栏共用 `ui-compose/sidepanel` 的 Material3（Theme、Surface、
+  TopAppBar、Card、ListItem、IconButton/Text）与 Compose LazyColumn 运行时；
+  页面图标由本地 `LucideIcons.kt` 的 `ImageVector` 提供，不引入整套图标包。
+  依赖版本、锁文件与校验和见 `ui-compose/sidepanel/`。
 
 ## 三、第三方库
 
@@ -88,14 +88,14 @@ MindLink 是 [Wex](https://github.com/Ql1121/Wex) 的反编译修改工程，并
   两段许可原文均随 APK 分发于 `assets/mindlink/licenses/LUCIDE-ISC.txt`
 - Copyright (c) 2026 Lucide Icons and Contributors
 - 版本：lucide-static 1.77.0 的 `icon-nodes.json`
-- 使用范围：全模块唯一的线性矢量图标来源，共 86 个不同图标。由 `scripts/import_lucide_icons.py`
+- 使用范围：全模块唯一的线性矢量图标来源，共 74 个 Compose `ImageVector` 及 View 侧图标。由 `scripts/import_lucide_icons.py`
   把 SVG 元素（path/circle/rect/line/polyline 等，含弧线）统一转换为绝对坐标的 M/L/C/Z，生成：
   - `java_src/wex/ui/core/feature/LucideIcons.java`：View 侧 49 个键（聊天工具栏、「+」菜单、顶栏、
     音乐播放器、旧设置面板、Java 侧栏），运行期用 `Path` + `Canvas.drawPath` 描边渲染；
     播放/暂停/收藏等实心态为同一轮廓的填充 + 同色描边（Lucide 无官方实心套）。
   - `java_src/wex/ui/core/feature/NavigationIcons.java`：首页底栏 4 个页签（house、book-user、compass、user）。
-  - `ui-compose/sidepanel/src/main/java/dev/mindlink/ui/LucideIcons.kt`：侧栏与「Mdl 设置」Compose 界面的
-    56 个 `ImageVector`。
+  - `ui-compose/sidepanel/src/main/java/dev/mindlink/ui/LucideIcons.kt`：桌面入口、致谢页、「Mdl 设置」与
+    侧滑面板 Compose 界面的 74 个 `ImageVector`。
   生成时逐图与原 SVG 光栅化比对，像素一致（仅抗锯齿边缘差异）。
 - 完整许可文本：https://github.com/lucide-icons/lucide/blob/main/LICENSE
 
@@ -143,11 +143,19 @@ MindLink 是 [Wex](https://github.com/Ql1121/Wex) 的反编译修改工程，并
 - 使用范围：随反编译工程保留的运行时依赖
   （`smali/androidx/`、`smali/kotlin/`、`lib/*/libandroidx.graphics.path.so`），
   主要服务于 Wex 原有的 Compose 界面与协程运行时。
-  桌面 `ui-compose/app` 的真实 Material3 1.9.0（AndroidX 1.4.0）/Compose 1.11.1 payload 与侧栏
-  `ui-compose/sidepanel` 的缓存 WeKit Material3 1.5.0-alpha28 / Compose 1.13.0-alpha01
-  payload 使用独立 boot-parent classloader，不混入原反编译运行时或互相混用 ABI。
+  桌面入口、微信内「Mdl 设置」与侧栏均已统一由 `ui-compose/sidepanel` 的缓存 Material3
+  1.5.0-alpha28 / Compose 1.13.0-alpha01 payload 提供界面（使用独立 boot-parent
+  classloader，不混入原反编译运行时）；`ui-compose/app` 仅保留空清单占位。
   侧栏离线依赖完整版本锁定与原始字节校验见 `ui-compose/sidepanel/gradle.lockfile`、
   `ui-compose/sidepanel/runtime-checksums.json`，不包含 Coil 或新网络/支付客户端。
+- 完整许可文本：https://www.apache.org/licenses/LICENSE-2.0.txt
+
+### 10. libxposed API
+
+- 项目：https://github.com/libxposed/api （兼容框架：https://github.com/LSPosed/LSPosed ）
+- 许可：Apache License 2.0
+- 使用范围：`libxposed-api/` 与 `xposed_compat/`，提供 libxposed API 101 模块入口、
+  Hook 桥接与桌面激活状态查询服务。
 - 完整许可文本：https://www.apache.org/licenses/LICENSE-2.0.txt
 
 ## 四、免责与合规说明
@@ -155,4 +163,4 @@ MindLink 是 [Wex](https://github.com/Ql1121/Wex) 的反编译修改工程，并
 - 本项目不含任何来自微信（腾讯）的源代码；所有针对宿主的行为均通过 Xposed hook 在运行时完成。
 - 本项目不包含上述第三方项目的商标。Lucide 的矢量路径按其 ISC 许可随源码分发。
 - 若您是上述作品的权利人，认为本项目的署名方式不准确，请通过
-  https://github.com/lanqin-mimi/MindLink/issues 联系，我们会在核实后更正。
+  https://github.com/yixing233/MindLink/issues 联系，我们会在核实后更正。

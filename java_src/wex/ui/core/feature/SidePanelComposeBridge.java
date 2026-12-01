@@ -40,10 +40,12 @@ import java.util.Objects;
  * image: imageAssetId?:string,imageKey?:string,heightDp:int (80..800, step 8),
  * scaleMode?:crop|fit|fill_bounds|auto_ratio,imageWidthPx?:int,imageHeightPx?:int,importing?:boolean.
  * horizontal_actions / vertical_actions: actions:ArrayList<Bundle> {id:string,kind:string enum name}.
+ * floatingWindows?:Bundle {available:boolean, count:int, items:ArrayList<Bundle> {index:int, title:string, subtitle?:string, iconKey?:string}}.
  *
  * Callback keys (Runnable, executed on the UI thread, absent means unavailable):
  * open_profile,open_status,refresh_status,open_settings,open_panel,close_panel,enter_edit,
- * save_edit,discard_edit,add_card,scan,payment_code,card_settings:<cardId>,delete:<cardId>,
+ * save_edit,discard_edit,add_card,scan,payment_code,open_floating_windows,open_floating_window:<index>,
+ * card_settings:<cardId>,delete:<cardId>,
  * gesture_start,gesture_end,move_card:<cardId>:<destinationIndex>,
  * refresh_weather:<cardId>,toggle_wallet:<cardId>,refresh_hitokoto:<cardId>,select_image:<cardId>,
  * run:<cardId>:<actionId>,delete_action:<cardId>:<actionId>,add_action:<cardId>,
@@ -102,6 +104,12 @@ public final class SidePanelComposeBridge {
                 if (require((Bundle) card, "id", String.class).trim().isEmpty())
                     throw new IllegalArgumentException("Card ids must not be blank");
                 require((Bundle) card, "cardType", String.class);
+            }
+            if (this.values.containsKey("floatingWindows")) {
+                Bundle floatingWindows = require(this.values, "floatingWindows", Bundle.class);
+                require(floatingWindows, "available", Boolean.class);
+                require(floatingWindows, "count", Integer.class);
+                require(floatingWindows, "items", ArrayList.class);
             }
             LinkedHashMap<String, Bitmap> safeImages = new LinkedHashMap<>();
             if (images != null) {

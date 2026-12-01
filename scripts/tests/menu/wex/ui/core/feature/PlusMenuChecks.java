@@ -122,6 +122,7 @@ public final class PlusMenuChecks {
         check(group.getChildCount() == 2, "exactly two extra rows");
         View read = group.getChildAt(0), settings = group.getChildAt(1);
         check(READ.equals(read.getTag()) && SETTINGS.equals(settings.getTag()), "stable read then settings order");
+        check("WeLiquid".equals(label(settings).getText().toString()), "settings row label is WeLiquid");
         for (View row : new View[]{read, settings}) {
             check(row.getMinimumHeight() == 180, "measured native WRAP_CONTENT height");
             check(row.getLayoutParams().height == -2, "text can grow instead of clipping");

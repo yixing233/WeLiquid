@@ -1381,7 +1381,8 @@ public final class ChatToolbarFeature {
             XC_MethodHook guard = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if (SELF_BG.get() != null || !(param.thisObject instanceof View)) {
+                    if (KEEP_TRANSPARENT.isEmpty() || SELF_BG.get() != null
+                            || !(param.thisObject instanceof View)) {
                         return;
                     }
                     View view = (View) param.thisObject;

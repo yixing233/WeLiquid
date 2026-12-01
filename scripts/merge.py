@@ -26,6 +26,7 @@ def load_checker():
 
 CHECK = load_checker()
 PAYLOADS = ("compose-payload", "sidepanel-compose-payload")
+ALLOWED_ABIS = frozenset({"arm64-v8a"})
 # WeChat host view IDs are literals in the module's findViewById paths. They are not
 # resources from the module package and therefore cannot appear in resources.arsc.
 HOST_VIEW_RESOURCE_IDS = frozenset({
@@ -53,6 +54,11 @@ def deflated(name, data):
     return item, data
 
 
+def is_allowed_native(name):
+    parts = name.split("/")
+    return len(parts) >= 3 and parts[0] == "lib" and parts[1] in ALLOWED_ABIS
+
+
 def signature_entry(name):
     return name.upper().startswith("META-INF/") and name.upper().endswith((".RSA", ".DSA", ".EC", ".SF", ".MF"))
 
@@ -61,6 +67,8 @@ def copy_assets_and_native(entries, archive):
     for item in archive.infolist():
         name = item.filename
         if name.startswith("lib/") and not item.is_dir():
+            if not is_allowed_native(name):
+                continue
             data = archive.read(name)
             CHECK.require(name not in entries or entries[name][1] == data,
                           "Native library differs from existing runtime: " + name)
@@ -155,6 +163,13 @@ def merge(args):
     entries = {}
     with CHECK.checked_zip(args.stage) as stage:
         for item in stage.infolist():
+            if item.filename.startswith("lib/"):
+                if item.is_dir():
+                    parts = item.filename.rstrip("/").split("/")
+                    if len(parts) >= 2 and parts[1] not in ALLOWED_ABIS:
+                        continue
+                elif not is_allowed_native(item.filename):
+                    continue
             entries[item.filename] = item, stage.read(item.filename)
     root_dex = {name for name in entries if re.fullmatch(r"classes\d*\.dex", name)}
     if dual or sidepanel_only:
@@ -175,7 +190,7 @@ def merge(args):
     next_dex = max((dex_order(name) for name in root_dex), default=0) + 1
     for path in java_paths:
         name = f"classes{next_dex if next_dex != 1 else ''}.dex"
-        entries[name] = stored(name, path.read_bytes())
+        entries[name] = deflated(name, path.read_bytes())
         next_dex += 1
     payloads = {}
     if args.ui_apk:
@@ -207,21 +222,33 @@ def merge(args):
             copy_assets_and_native(entries, sidepanel)
         asset = "assets/compose-runtime-inventory.json"
         CHECK.require(asset not in entries, "Reserved runtime inventory asset conflict")
-        entries[asset] = stored(asset, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        entries[asset] = deflated(asset, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
     temporary = args.output.with_name(args.output.name + ".partial")
     CHECK.require(not temporary.exists(), "Merge temporary output already exists")
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    payload_starts = tuple("assets/" + prefix + "/" for prefix in PAYLOADS)
     try:
         with zipfile.ZipFile(temporary, "x") as output:
             for name, (item, data) in entries.items():
                 if not signature_entry(name):
-                    if name.startswith(tuple("assets/" + prefix + "/" for prefix in PAYLOADS)) \
-                            and name.endswith(".bin"):
-                        output.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+                    should_deflate = (
+                        (name.startswith(payload_starts) and name.endswith(".bin"))
+                        or re.fullmatch(r"classes\d*\.dex", name) is not None
+                        or name == "assets/compose-runtime-inventory.json"
+                    )
+                    if should_deflate:
+                        out_item, _ = deflated(name, data)
+                        output.writestr(out_item, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
                     else:
                         output.writestr(item, data)
         with CHECK.checked_zip(temporary) as output:
             verify_payloads(output, payloads)
+            for name in output.namelist():
+                if re.fullmatch(r"classes\d*\.dex", name):
+                    CHECK.require(output.getinfo(name).compress_type == zipfile.ZIP_DEFLATED,
+                                  "Root DEX is not DEFLATED: " + name)
+                elif name.startswith("lib/") and not output.getinfo(name).is_dir():
+                    CHECK.require(is_allowed_native(name), "Disallowed native ABI packaged: " + name)
             if dual or sidepanel_only:
                 CHECK.require({name for name in output.namelist() if re.fullmatch(r"classes\d*\.dex", name)} == {"classes.dex", "classes2.dex"},
                               "Merged root must contain exactly primary + feature classes2.dex")

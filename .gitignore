@@ -1,11 +1,43 @@
+# apktool / 原包敏感与产物
 original/
 META-INF/
 !unknown/META-INF/
+AndroidManifest.xml.orig
+*.orig
+
+# 签名密钥与敏感凭据（绝不入库）
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.bks
+*.pem
+*.key
+*.pk8
+*.cer
+*.crt
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+!.env.example
+google-services.json
+
+# 构建产物、打包文件与本地二进制工具
 *.apk
+*.aab
+*.ap_
 *.idsig
+*.dex
+*.hprof
 build/
+**/build/
+out/
+captures/
+.cxx/
+.externalNativeBuild/
+tools/apktool*.jar
 
 # 本机工具/构建中间产物
 .gradle/
@@ -14,11 +46,31 @@ build/
 .zcode/
 hs_err_pid*.log
 replay_pid*.log
-__pycache__/
-*.pyc
+*.log
+*.tmp
+*.bak
 ui-compose/local.properties
 **/local.properties
 ui-compose/generated-res/
 
-# apktool 回编产生的备份
-AndroidManifest.xml.orig
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# IDE 与操作系统本地文件
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# 临时调试目录
+scratch/
+tmp/

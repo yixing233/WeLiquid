@@ -70,6 +70,9 @@ final class SettingsPanelModel {
         });
         flag(MomentsTopBarCards.KEY_ENABLED, true, MomentsTopBarCards::refresh);
         flag(MomentsTopBarCards.KEY_PROGRESSIVE, true, MomentsTopBarCards::refresh);
+        flag(DiscoverPageCards.KEY_CONTACTS_ENABLED, true, DiscoverPageCards::refresh);
+        flag(DiscoverPageCards.KEY_ENABLED, true, DiscoverPageCards::refresh);
+        flag(DiscoverPageCards.KEY_ME_ENABLED, true, DiscoverPageCards::refresh);
         text("top_title", "");
         text("top_search_hint", "");
         // top_nickname / top_status / top_dot_color 已无功能读取，面板不再提供；已保存的值保持原样。
@@ -149,18 +152,19 @@ final class SettingsPanelModel {
         image("bubble_bg_path_self");
 
         // ---------- 更多 ----------
-        flag("global_bg_enabled", false);
+        flag("global_bg_enabled", false, GlobalBackgroundFeature::refresh);
         image("global_bg_path");
         values.putString("global_bg_opacity", String.valueOf(Math.round(GlobalBackgroundFeature.opacity() * 100f)));
         writers.put("global_bg_opacity", requested -> {
             int percent = clamp(requested, GlobalBackgroundFeature.MIN_OPACITY, GlobalBackgroundFeature.MAX_OPACITY);
             SettingsChanges.saveString("global_bg_opacity", String.valueOf(percent / 100f));
+            GlobalBackgroundFeature.refresh();
             return String.valueOf(Math.round(GlobalBackgroundFeature.opacity() * 100f));
         });
-        flag("global_bg_transparent_status_bar", false);
+        flag("global_bg_transparent_status_bar", false, GlobalBackgroundFeature::refresh);
 
-        // ---------- 全屏壁纸（首页四页蒙层，TabBgDrawHook 读取） ----------
-        flag("tab_bg_enabled", false);
+        // ---------- 全屏壁纸（首页四页蒙层） ----------
+        flag("tab_bg_enabled", false, HomeWallpaperFeature::refresh);
         image(GlobalWallpaper.KEY_PATH);
         values.putString("tab_bg_alpha", String.valueOf(tabAlphaPercent()));
         writers.put("tab_bg_alpha", requested -> {
@@ -172,9 +176,14 @@ final class SettingsPanelModel {
                     break;
                 }
             }
-            TabBgDrawHook.refreshOverlays();
+            HomeWallpaperFeature.refresh();
             return String.valueOf(tabAlphaPercent());
         });
+
+        // ---------- 头像圆角 ----------
+        flag(AvatarCornerFeature.KEY_ENABLED, false, AvatarCornerFeature::refresh);
+        number(AvatarCornerFeature.KEY_PERCENT, AvatarCornerFeature.DEFAULT_PERCENT,
+                AvatarCornerFeature.MIN_PERCENT, AvatarCornerFeature.MAX_PERCENT, AvatarCornerFeature::refresh);
 
         flag(LocationPrivacy.KEY_ENABLED, false);
         actions.put("updateLocation", () -> SettingsShell.updateLocation(activity));

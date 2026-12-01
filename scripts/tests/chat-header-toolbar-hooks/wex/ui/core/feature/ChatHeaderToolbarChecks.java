@@ -349,6 +349,254 @@ public final class ChatHeaderToolbarChecks {
             decor.removeView(island); decor.detach();
         }
 
+        // Multi-button chat header with asymmetric icon padding inside action slots:
+        // icons shift cleanly to their circular pill centers, skip tiny red-dot badges,
+        // keep uniform button diameter across 2+ actions, stay stable across frames, and restore cleanly.
+        {
+            LauncherUI activity = new LauncherUI();
+            ViewGroup decor = root(activity); decor.attach();
+            RelativeLayout island = new RelativeLayout(activity); decor.addView(island);
+            ActionBarContainer header = new ActionBarContainer(activity);
+            androidx.appcompat.widget.Toolbar toolbar = new androidx.appcompat.widget.Toolbar(activity);
+            RelativeLayout parts = new RelativeLayout(activity);
+            toolbar.addView(parts, new ViewGroup.LayoutParams(-1, 60));
+            header.addView(toolbar, new ViewGroup.LayoutParams(-1, 60));
+            island.addView(header, margin(12, 3, 12, 0));
+
+            ViewGroup left = new ViewGroup(activity);
+            ImageView back = new ImageView(activity);
+            back.setPadding(0, 0, 56, 0);
+            left.addView(back, new ViewGroup.LayoutParams(60, 60));
+
+            TextView title = new TextView(activity); title.setText("Chat");
+            RelativeLayout.LayoutParams titleRule = new RelativeLayout.LayoutParams(-2, 60);
+            titleRule.addRule(RelativeLayout.CENTER_IN_PARENT);
+
+            ViewGroup right = new ViewGroup(activity);
+            LinearLayout menuHost = new LinearLayout(activity);
+            RelativeLayout slot0 = new RelativeLayout(activity);
+            ImageView icon0 = new ImageView(activity);
+            icon0.setImageDrawable(new ColorDrawable(-1));
+            icon0.setPadding(16, 8, 4, 8);
+            ImageView dot0 = new ImageView(activity);
+            dot0.setImageDrawable(new ColorDrawable(-1));
+            slot0.addView(icon0, new ViewGroup.LayoutParams(50, 60));
+            slot0.addView(dot0, new ViewGroup.LayoutParams(8, 8));
+            menuHost.addView(slot0, new ViewGroup.LayoutParams(50, 60));
+
+            RelativeLayout slot1 = new RelativeLayout(activity);
+            ImageView icon1 = new ImageView(activity);
+            icon1.setImageDrawable(new ColorDrawable(-1));
+            icon1.setPadding(4, 8, 16, 8);
+            slot1.addView(icon1, new ViewGroup.LayoutParams(50, 60));
+            menuHost.addView(slot1, new ViewGroup.LayoutParams(50, 60));
+            right.addView(menuHost, new ViewGroup.LayoutParams(100, 60));
+
+            RelativeLayout.LayoutParams leftRule = new RelativeLayout.LayoutParams(60, 60);
+            leftRule.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            parts.addView(left, 0, leftRule);
+            parts.addView(title, 1, titleRule);
+            RelativeLayout.LayoutParams rightRule = new RelativeLayout.LayoutParams(100, 60);
+            rightRule.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            parts.addView(right, 2, rightRule);
+
+            header.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(60, View.MeasureSpec.EXACTLY));
+            header.layout(0, 0, 600, 60);
+            right.layout(500, 0, 600, 60); menuHost.layout(0, 0, 100, 60);
+            slot0.layout(0, 0, 50, 60); icon0.layout(0, 0, 50, 60); dot0.layout(40, 6, 48, 14);
+            slot1.layout(50, 0, 100, 60); icon1.layout(0, 0, 50, 60);
+            title.layout(260, 0, 340, 60);
+
+            Object state = apply.invoke(null, header, null, corner, gap, elevation);
+            check(state != null, "multi-button asymmetric padding separated state built");
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            View decoration = decorationOf(state);
+            java.lang.reflect.Field buttonsField = decoration.getClass().getDeclaredField("rightButtons");
+            buttonsField.setAccessible(true);
+            @SuppressWarnings("unchecked") List<android.graphics.RectF> buttons =
+                    (List<android.graphics.RectF>) buttonsField.get(decoration);
+            check(buttons.size() == 2 && Math.abs(buttons.get(0).width() - buttons.get(1).width()) < 0.1f,
+                    "multi-button circular cards share uniform diameter");
+
+            int[] rootAt = new int[2], icon0At = new int[2], icon1At = new int[2];
+            parts.getLocationInWindow(rootAt);
+            icon0.getLocationInWindow(icon0At);
+            icon1.getLocationInWindow(icon1At);
+            float vis0 = icon0At[0] - rootAt[0] + icon0.getPaddingLeft()
+                    + (icon0.getWidth() - icon0.getPaddingLeft() - icon0.getPaddingRight()) / 2f;
+            float vis1 = icon1At[0] - rootAt[0] + icon1.getPaddingLeft()
+                    + (icon1.getWidth() - icon1.getPaddingLeft() - icon1.getPaddingRight()) / 2f;
+            check(Math.abs(vis0 - buttons.get(0).centerX()) < 0.6f,
+                    "button 0 asymmetric icon aligns with card 0 center: vis=" + vis0 + " card=" + buttons.get(0).centerX());
+            check(Math.abs(vis1 - buttons.get(1).centerX()) < 0.6f,
+                    "button 1 asymmetric icon aligns with card 1 center: vis=" + vis1 + " card=" + buttons.get(1).centerX());
+            check(dot0.getTranslationX() == 0f, "tiny red-dot badge is not shifted as primary action icon");
+            check(!slot0.getClipChildren() && !menuHost.getClipChildren(),
+                    "action slot ancestor clipping released while icon shift is active");
+
+            restore.invoke(null, state);
+            check(icon0.getTranslationX() == 0f && icon1.getTranslationX() == 0f,
+                    "restore resets shifted multi-button icon translations");
+            check(slot0.getClipChildren() && menuHost.getClipChildren(),
+                    "restore returns action slot ancestor clips");
+            decor.removeView(island); decor.detach();
+        }
+
+        // Back button with unread count badge: expands left card into a smooth capsule
+        // enclosing icon + badge without colliding with title pill, refines badge pill/color/position,
+        // supports multi-digit badges, handles GONE transition back to circle, skips pill bg for
+        // non-numeric text, and restores cleanly.
+        {
+            LauncherUI activity = new LauncherUI();
+            ViewGroup decor = root(activity); decor.attach();
+            RelativeLayout island = new RelativeLayout(activity); decor.addView(island);
+            ActionBarContainer header = new ActionBarContainer(activity);
+            androidx.appcompat.widget.Toolbar toolbar = new androidx.appcompat.widget.Toolbar(activity);
+            RelativeLayout parts = new RelativeLayout(activity);
+            toolbar.addView(parts, new ViewGroup.LayoutParams(-1, 60));
+            header.addView(toolbar, new ViewGroup.LayoutParams(-1, 60));
+            island.addView(header, margin(12, 3, 12, 0));
+
+            LinearLayout left = new LinearLayout(activity);
+            left.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout upWrap = new LinearLayout(activity);
+            upWrap.setOrientation(LinearLayout.HORIZONTAL);
+            ImageView backIcon = new ImageView(activity);
+            backIcon.setImageDrawable(new ColorDrawable(-1));
+            TextView badge = new TextView(activity);
+            badge.setText("2");
+            ColorDrawable badgeOrigBg = new ColorDrawable(0xFFCCCCCC);
+            badge.setBackground(badgeOrigBg);
+            badge.setTextColor(0xFF333333);
+            upWrap.addView(backIcon, new ViewGroup.LayoutParams(40, 60));
+            upWrap.addView(badge, new ViewGroup.LayoutParams(24, 24));
+            left.addView(upWrap, new ViewGroup.LayoutParams(90, 60));
+
+            TextView title = new TextView(activity);
+            title.setText("Chat");
+            RelativeLayout.LayoutParams titleRule = new RelativeLayout.LayoutParams(-2, 60);
+            titleRule.addRule(RelativeLayout.CENTER_IN_PARENT);
+
+            ViewGroup right = new ViewGroup(activity);
+            LinearLayout menuHost = new LinearLayout(activity);
+            ViewGroup action = new ViewGroup(activity);
+            menuHost.addView(action, new ViewGroup.LayoutParams(44, 60));
+            right.addView(menuHost, new ViewGroup.LayoutParams(44, 60));
+
+            RelativeLayout.LayoutParams leftRule = new RelativeLayout.LayoutParams(90, 60);
+            leftRule.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            parts.addView(left, 0, leftRule);
+            parts.addView(title, 1, titleRule);
+            RelativeLayout.LayoutParams rightRule = new RelativeLayout.LayoutParams(44, 60);
+            rightRule.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            parts.addView(right, 2, rightRule);
+
+            header.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(60, View.MeasureSpec.EXACTLY));
+            header.layout(0, 0, 600, 60);
+            left.layout(0, 0, 90, 60); upWrap.layout(0, 0, 90, 60);
+            backIcon.layout(0, 0, 40, 60); badge.layout(50, 12, 74, 36);
+            right.layout(556, 0, 600, 60); menuHost.layout(0, 0, 44, 60); action.layout(0, 0, 44, 60);
+            title.layout(260, 0, 340, 60);
+
+            Object state = apply.invoke(null, header, null, corner, gap, elevation);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            View decoration = decorationOf(state);
+            java.lang.reflect.Field leftField = decoration.getClass().getDeclaredField("left");
+            java.lang.reflect.Field titleField = decoration.getClass().getDeclaredField("title");
+            leftField.setAccessible(true); titleField.setAccessible(true);
+            android.graphics.RectF leftPill = (android.graphics.RectF) leftField.get(decoration);
+            android.graphics.RectF titlePill = (android.graphics.RectF) titleField.get(decoration);
+
+            int[] rootAt = new int[2], badgeAt = new int[2];
+            parts.getLocationInWindow(rootAt);
+            badge.getLocationInWindow(badgeAt);
+            float badgeRight = badgeAt[0] - rootAt[0] + badge.getWidth();
+            float badgeCy = badgeAt[1] - rootAt[1] + badge.getHeight() / 2f;
+            check(leftPill.left == 0f && leftPill.height() == 60f && leftPill.right > 60f
+                            && badgeRight + 8f <= leftPill.right,
+                    "left pill expands into capsule enclosing back icon + badge '2': "
+                            + leftPill.left + ".." + leftPill.right + " badgeRight=" + badgeRight);
+            check(Math.abs((titlePill.left - leftPill.right) - gap) < 0.6f,
+                    "title pill respects capsule right reserve without overlap");
+            check(badge.getBackground() instanceof android.graphics.drawable.GradientDrawable,
+                    "unread badge receives refined GradientDrawable pill background");
+            check(badge.getCurrentTextColor() == 0xE6000000,
+                    "unread badge receives high-contrast text color");
+            check(Math.abs(badgeCy - 30f) < 0.6f,
+                    "unread badge centers vertically inside header capsule: cy=" + badgeCy);
+            float txAfterOne = badge.getTranslationX();
+            float tyAfterOne = badge.getTranslationY();
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            check(Math.abs(badge.getTranslationX() - txAfterOne) < 0.1f
+                            && Math.abs(badge.getTranslationY() - tyAfterOne) < 0.1f,
+                    "badge alignment holds steady across repeated frames without drift");
+
+            // Multi-digit badge ("99+") widens the capsule further.
+            float narrowRight = leftPill.right;
+            badge.setText("99+");
+            badge.layout(50, 12, 92, 36);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            android.graphics.RectF wideLeft = (android.graphics.RectF) leftField.get(decoration);
+            check(wideLeft.right > narrowRight && wideLeft.left == 0f,
+                    "multi-digit unread badge '99+' widens left capsule smoothly");
+
+            // Non-numeric label inside backHost gets capsule containment without pill override.
+            badge.setText("返回");
+            badge.layout(50, 12, 86, 36);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            check(badge.getBackground() == badgeOrigBg && badge.getCurrentTextColor() == 0xFF333333,
+                    "non-numeric text keeps native background and color while enclosed in capsule");
+
+            // Re-enable unread badge, then hide it -> returns cleanly to 60x60 circle and restores badge.
+            badge.setText("2");
+            badge.layout(50, 12, 74, 36);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            badge.setVisibility(View.GONE);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            android.graphics.RectF circleLeft = (android.graphics.RectF) leftField.get(decoration);
+            check(Math.abs(circleLeft.width() - 60f) < 0.6f && Math.abs(circleLeft.height() - 60f) < 0.6f,
+                    "hiding unread badge returns left card to 60x60 circle");
+            check(badge.getBackground() == badgeOrigBg && badge.getCurrentTextColor() == 0xFF333333
+                            && badge.getTranslationX() == 0f && badge.getTranslationY() == 0f,
+                    "hiding unread badge restores its native background, text color, and translations");
+
+            // Show badge again, then full restoreSeparated().
+            badge.setVisibility(View.VISIBLE);
+            badge.layout(50, 12, 74, 36);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            // Verify FloatingButtonPress binds unified HeaderButtonRipple, suppresses RippleDrawable,
+            // scales on press without coordinate drift via unscale(), and restores cleanly.
+            FloatingButtonPress.Group headerPress = new FloatingButtonPress.Group();
+            android.graphics.drawable.RippleDrawable nativeBackRipple =
+                    new android.graphics.drawable.RippleDrawable();
+            upWrap.setBackground(nativeBackRipple);
+            View boundLeft = headerPress.bind(parts, upWrap, leftPill, leftPill.height() / 2f, false,
+                    () -> FloatingHeaderStyle.invalidateSeparated(parts));
+            check(boundLeft == upWrap && upWrap.getForeground() instanceof HeaderButtonRipple
+                            && upWrap.getBackground() == null,
+                    "chat header left capsule binds unified HeaderButtonRipple and suppresses native RippleDrawable");
+            upWrap.getForeground().setState(new int[]{android.R.attr.state_pressed});
+            check(Math.abs(upWrap.getScaleX() - HeaderButtonRipple.PRESSED_SCALE) < 0.005f
+                            && Math.abs(FloatingButtonPress.scaleOf(left) - HeaderButtonRipple.PRESSED_SCALE) < 0.005f,
+                    "pressing chat header capsule scales view and scaleOf lookup to " + HeaderButtonRipple.PRESSED_SCALE);
+            int[] unscaledAt = new int[]{Math.round(upWrap.getPivotX() * (1f - HeaderButtonRipple.PRESSED_SCALE)), 0};
+            FloatingButtonPress.unscale(parts, upWrap, unscaledAt);
+            check(Math.abs(unscaledAt[0]) <= 1, "FloatingButtonPress.unscale compensates active press scale");
+            upWrap.getForeground().setState(new int[0]);
+            check(Math.abs(upWrap.getScaleX() - 1f) < 0.005f, "releasing chat header capsule restores 1f");
+            headerPress.clear();
+            check(upWrap.getForeground() == null && upWrap.getBackground() == nativeBackRipple,
+                    "headerPress.clear restores original foreground and suppressed RippleDrawable");
+            restore.invoke(null, state);
+            check(badge.getBackground() == badgeOrigBg && badge.getCurrentTextColor() == 0xFF333333
+                            && badge.getTranslationX() == 0f && badge.getTranslationY() == 0f
+                            && left.getTranslationX() == 0f && upWrap.getClipChildren(),
+                    "restoreSeparated restores badge styling, translations, backHost position, and clips");
+            decor.removeView(island); decor.detach();
+        }
+
         // A fixed width WeChat gave a view inside the title host (computed for the native
         // header) must not cap the name below the pill: it wraps its content while split.
         {
@@ -552,8 +800,204 @@ public final class ChatHeaderToolbarChecks {
             decor.removeView(island); decor.detach();
         }
         notificationHeaderGeometry();
+        progressiveBlurFullWidthGeometry();
+        halfScreenSheetHeaderGeometry();
         topEdgeAncestorPaddingAndMarginGeometry();
+        LauncherUI linAct = new LauncherUI();
+        android.widget.LinearLayout linParent = new android.widget.LinearLayout(linAct);
+        ActionBarContainer linHeader = new ActionBarContainer(linAct);
+        linParent.addView(linHeader, new ViewGroup.LayoutParams(-1, 132));
+        check(apply.invoke(null, linHeader, null, 24, 8, 4) == null && linParent.getChildCount() == 1,
+                "applySeparated refuses to insert FrameLayout layer into non-RelativeLayout/FrameLayout parent");
         System.out.println("GREEN separated-geometry: " + checks + " assertions (real FloatingHeaderStyle pill geometry: icon-centered circles, visible-action reserves, no title clipping, per-frame host neutralization, shadow outdent, notification parent measurement)");
+    }
+
+    private static void progressiveBlurFullWidthGeometry() throws Throwable {
+        Method apply = FloatingHeaderStyle.class.getDeclaredMethod("applySeparated", View.class, FloatingHeaderStyle.SeparatedState.class, int.class, int.class, int.class);
+        apply.setAccessible(true);
+        Method restore = FloatingHeaderStyle.class.getDeclaredMethod("restoreSeparated", FloatingHeaderStyle.SeparatedState.class);
+        restore.setAccessible(true);
+        int corner = 24, gap = 8, elevation = 4;
+        // 1) Standard side-margined chat header (36..1164 in 1200px host)
+        // 2) Large side-margin exceeding shadowPadding (96..1104 in 1200px host)
+        // 3) Swipe-back translated host container (300..1500 host, 336..1464 header)
+        int[][] cases = {
+                {0, 1200, 36},
+                {0, 1200, 96},
+                {300, 1200, 36},
+        };
+        for (int[] c : cases) {
+            int hostX = c[0], hostW = c[1], sideMargin = c[2];
+            int headerW = hostW - sideMargin * 2;
+            LauncherUI activity = new LauncherUI();
+            ViewGroup decor = root(activity); decor.attach();
+            decor.layout(0, 0, Math.max(hostW, hostX + hostW), 2600);
+            RelativeLayout island = new RelativeLayout(activity);
+            decor.addView(island, new ViewGroup.LayoutParams(hostW, 2600));
+            ActionBarContainer header = new ActionBarContainer(activity);
+            androidx.appcompat.widget.Toolbar toolbar = new androidx.appcompat.widget.Toolbar(activity);
+            RelativeLayout parts = new RelativeLayout(activity);
+            toolbar.addView(parts, new ViewGroup.LayoutParams(-1, 132));
+            header.addView(toolbar, new ViewGroup.LayoutParams(-1, 132));
+            island.addView(header, margin(sideMargin, 108, sideMargin, 0));
+            ViewGroup left = new ViewGroup(activity);
+            ImageView back = new ImageView(activity); back.setPadding(0, 0, 56, 0);
+            left.addView(back, new ViewGroup.LayoutParams(100, 132));
+            TextView title = new TextView(activity); title.setText("标题");
+            RelativeLayout.LayoutParams titleRule = new RelativeLayout.LayoutParams(-2, 132);
+            titleRule.addRule(RelativeLayout.CENTER_IN_PARENT);
+            ViewGroup right = new ViewGroup(activity);
+            LinearLayout menuHost = new LinearLayout(activity);
+            menuHost.addView(new ViewGroup(activity), new ViewGroup.LayoutParams(44, 132));
+            right.addView(menuHost, new ViewGroup.LayoutParams(44, 132));
+            parts.addView(left, 0, new RelativeLayout.LayoutParams(100, 132));
+            parts.addView(title, 1, titleRule);
+            RelativeLayout.LayoutParams rightRule = new RelativeLayout.LayoutParams(44, 132);
+            rightRule.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            parts.addView(right, 2, rightRule);
+            island.layout(hostX, 0, hostX + hostW, 2600);
+            header.layout(sideMargin, 108, sideMargin + headerW, 240);
+            toolbar.layout(0, 0, headerW, 132);
+            parts.layout(0, 0, headerW, 132);
+            left.layout(0, 0, 100, 132);
+            title.layout(100, 0, 300, 132);
+            right.layout(headerW - 44, 0, headerW, 132);
+
+            Object state = apply.invoke(null, header, null, corner, gap, elevation);
+            check(state != null, "full-width band: separated state built sideMargin=" + sideMargin);
+            View decoration = decorationOf(state);
+            ViewGroup layer = (ViewGroup) decoration.getParent();
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) layer.getLayoutParams();
+            layer.layout(lp.leftMargin, lp.topMargin, lp.leftMargin + lp.width, lp.topMargin + lp.height);
+            decoration.layout(0, 0, lp.width, lp.height);
+
+            ProgressiveTopBlur.reset();
+            android.graphics.Canvas canvas = new android.graphics.Canvas();
+            Method draw = decoration.getClass().getDeclaredMethod("onDraw", android.graphics.Canvas.class);
+            draw.setAccessible(true);
+            draw.invoke(decoration, canvas);
+            int[] decAt = new int[2]; decoration.getLocationInWindow(decAt);
+            check(ProgressiveTopBlur.draws == 1,
+                    "full-width band: ProgressiveTopBlur drawn once hostX=" + hostX + " side=" + sideMargin);
+            check(decAt[0] + ProgressiveTopBlur.lastLeft == hostX,
+                    "full-width band: window left matches host left got " + (decAt[0] + ProgressiveTopBlur.lastLeft) + " expected " + hostX);
+            check(ProgressiveTopBlur.lastWidth == hostW,
+                    "full-width band: width spans full host width got " + ProgressiveTopBlur.lastWidth + " expected " + hostW);
+            check(ProgressiveTopBlur.lastLeft >= 0 && ProgressiveTopBlur.lastLeft + ProgressiveTopBlur.lastWidth <= decoration.getWidth(),
+                    "full-width band: band fits cleanly inside decoration hardware layer got "
+                            + ProgressiveTopBlur.lastLeft + ".." + (ProgressiveTopBlur.lastLeft + ProgressiveTopBlur.lastWidth)
+                            + " layerW=" + decoration.getWidth());
+            restore.invoke(null, state);
+            decor.removeView(island); decor.detach();
+        }
+    }
+
+    private static void halfScreenSheetHeaderGeometry() throws Throwable {
+        Method apply = FloatingHeaderStyle.class.getDeclaredMethod("applySeparated",
+                View.class, FloatingHeaderStyle.SeparatedState.class, int.class, int.class, int.class, View.class);
+        apply.setAccessible(true);
+        Method restore = FloatingHeaderStyle.class.getDeclaredMethod("restoreSeparated",
+                FloatingHeaderStyle.SeparatedState.class);
+        restore.setAccessible(true);
+        int corner = 24, gap = 8, elevation = 4;
+
+        SystemBarsCoordinator.forcedTop = 110;
+        LauncherUI activity = new LauncherUI();
+        try {
+            ViewGroup decor = root(activity); decor.attach();
+            decor.layout(0, 0, 1200, 2400);
+            RelativeLayout sheet = new RelativeLayout(activity);
+            sheet.setClipToOutline(true);
+            sheet.setClipChildren(true);
+            decor.addView(sheet, margin(0, 600, 0, 0));
+            RelativeLayout chatLayout = new RelativeLayout(activity);
+            sheet.addView(chatLayout, new ViewGroup.LayoutParams(1200, 1800));
+            ActionBarContainer header = new ActionBarContainer(activity);
+            androidx.appcompat.widget.Toolbar toolbar = new androidx.appcompat.widget.Toolbar(activity);
+            RelativeLayout parts = new RelativeLayout(activity);
+            toolbar.addView(parts, new ViewGroup.LayoutParams(-1, 60));
+            header.addView(toolbar, new ViewGroup.LayoutParams(-1, 60));
+            sheet.addView(header, margin(12, 8, 12, 0));
+
+            ViewGroup left = new ViewGroup(activity);
+            ImageView back = new ImageView(activity); back.setPadding(0, 0, 20, 0);
+            left.addView(back, new ViewGroup.LayoutParams(60, 60));
+            TextView title = new TextView(activity); title.setText("Sheet Chat");
+            RelativeLayout.LayoutParams titleRule = new RelativeLayout.LayoutParams(-2, 60);
+            titleRule.addRule(RelativeLayout.CENTER_IN_PARENT);
+            ViewGroup right = new ViewGroup(activity);
+            LinearLayout menuHost = new LinearLayout(activity);
+            menuHost.addView(new ViewGroup(activity), new ViewGroup.LayoutParams(44, 60));
+            right.addView(menuHost, new ViewGroup.LayoutParams(44, 60));
+            parts.addView(left, 0, new RelativeLayout.LayoutParams(60, 60));
+            parts.addView(title, 1, titleRule);
+            RelativeLayout.LayoutParams rightRule = new RelativeLayout.LayoutParams(44, 60);
+            rightRule.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            parts.addView(right, 2, rightRule);
+
+            int headerW = 1176;
+            sheet.layout(0, 600, 1200, 2400);
+            chatLayout.layout(0, 0, 1200, 1800);
+            header.layout(12, 8, 12 + headerW, 68);
+            toolbar.layout(0, 0, headerW, 60);
+            parts.layout(0, 0, headerW, 60);
+            left.layout(0, 0, 60, 60);
+            title.layout(100, 0, 300, 60);
+            right.layout(headerW - 44, 0, headerW, 60);
+
+            Object state = apply.invoke(null, header, null, corner, gap, elevation, chatLayout);
+            check(state != null, "half-screen sheet: separated state built");
+            View decoration = decorationOf(state);
+            ViewGroup layer = (ViewGroup) decoration.getParent();
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) layer.getLayoutParams();
+            layer.layout(lp.leftMargin, lp.topMargin, lp.leftMargin + lp.width, lp.topMargin + lp.height);
+            decoration.layout(0, 0, lp.width, lp.height);
+
+            ProgressiveTopBlur.reset();
+            android.graphics.Canvas canvas = new android.graphics.Canvas();
+            Method draw = decoration.getClass().getDeclaredMethod("onDraw", android.graphics.Canvas.class);
+            draw.setAccessible(true);
+            draw.invoke(decoration, canvas);
+            int[] decAt = new int[2]; decoration.getLocationInWindow(decAt);
+            int bandTopInWindow = decAt[1] + ProgressiveTopBlur.lastTop;
+            int expectedHeight = Math.round(68 * ProgressiveTopBlur.HEIGHT_FACTOR);
+            check(ProgressiveTopBlur.draws == 1 && bandTopInWindow == 600,
+                    "half-screen sheet: progressive blur starts flush at sheet top 600, got " + bandTopInWindow);
+            check(ProgressiveTopBlur.lastBottom - ProgressiveTopBlur.lastTop == expectedHeight,
+                    "half-screen sheet: blur height stays compact (" + expectedHeight + "), got "
+                            + (ProgressiveTopBlur.lastBottom - ProgressiveTopBlur.lastTop));
+            check(sheet.getClipToOutline() && sheet.getClipChildren(),
+                    "half-screen sheet: preserves sheet rounded clipToOutline and clipChildren");
+
+            // Transitioning from half-screen sheet to full-screen restores full-window progressive blur.
+            sheet.layout(0, 0, 1200, 2400);
+            chatLayout.layout(0, 0, 1200, 2400);
+            header.layout(12, 114, 12 + headerW, 174);
+            toolbar.layout(0, 0, headerW, 60);
+            parts.layout(0, 0, headerW, 60);
+            left.layout(0, 0, 60, 60);
+            title.layout(100, 0, 300, 60);
+            right.layout(headerW - 44, 0, headerW, 60);
+            state = apply.invoke(null, header, state, corner, gap, elevation, chatLayout);
+            lp = (ViewGroup.MarginLayoutParams) layer.getLayoutParams();
+            layer.layout(lp.leftMargin, lp.topMargin, lp.leftMargin + lp.width, lp.topMargin + lp.height);
+            decoration.layout(0, 0, lp.width, lp.height);
+            ProgressiveTopBlur.reset();
+            draw.invoke(decoration, new android.graphics.Canvas());
+            decoration.getLocationInWindow(decAt);
+            check(ProgressiveTopBlur.draws == 1 && decAt[1] + ProgressiveTopBlur.lastTop == Math.max(0, 114 - 128),
+                    "expanded sheet: progressive blur covers full top edge to window 0, got draws="
+                            + ProgressiveTopBlur.draws + " top=" + (decAt[1] + ProgressiveTopBlur.lastTop));
+            check(!sheet.getClipToOutline() && !sheet.getClipChildren(),
+                    "expanded sheet: fullscreen un-clips parent for outdented shadow");
+
+            restore.invoke(null, state);
+            check(sheet.getClipChildren() && sheet.getClipToOutline(),
+                    "half-screen sheet: restore preserves/returns clips");
+            decor.removeView(sheet); decor.detach();
+        } finally {
+            SystemBarsCoordinator.forcedTop = 0;
+        }
     }
 
     private static void topEdgeAncestorPaddingAndMarginGeometry() throws Throwable {
@@ -599,6 +1043,39 @@ public final class ChatHeaderToolbarChecks {
                         + outer.getPaddingTop() + " host=" + host.getPaddingTop());
         check(chatMargin.topMargin == 144, "restoreTopEdge restores layout topMargin got " + chatMargin.topMargin);
         decor.removeView(content); decor.detach();
+
+        // Detaching on a finishing standalone chat activity skips mutating topEdge/windowHeader/views.
+        Method restoreTopEdgeDetach = style.getDeclaredMethod("restoreTopEdge", topEdgeStateClass, boolean.class);
+        Method restoreWinHeaderDetach = style.getDeclaredMethod("restoreWindowHeader",
+                FloatingHeaderStyle.WindowHeaderState.class, boolean.class);
+        Method applyWinHeader = style.getDeclaredMethod("applyWindowHeader",
+                View.class, View.class, Activity.class, FloatingHeaderStyle.WindowHeaderState.class);
+        com.tencent.mm.ui.chatting.variants.ChattingMainUI finishUi =
+                new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        ViewGroup finishDecor = root(finishUi); finishDecor.attach();
+        ViewGroup finishContent = new ViewGroup(finishUi); finishContent.setId(android.R.id.content);
+        finishContent.setPadding(0, 48, 0, 0);
+        RelativeLayout finishHost = new RelativeLayout(finishUi); finishHost.setPadding(0, 144, 0, 0);
+        RelativeLayout finishChat = new RelativeLayout(finishUi);
+        ViewGroup.MarginLayoutParams finishMargin = margin(0, 144, 0, 0);
+        ActionBarContainer finishHeader = new ActionBarContainer(finishUi);
+        finishDecor.addView(finishContent);
+        finishContent.addView(finishHost);
+        finishHost.addView(finishChat, finishMargin);
+        finishContent.addView(finishHeader);
+        Object finishTopState = applyTopEdge.invoke(null, finishChat, finishUi, null);
+        Object finishWinState = applyWinHeader.invoke(null, finishChat, finishHeader, finishUi, null);
+        finishUi.finishing = true;
+        finishUi.getWindow().setStatusBarColor(0x11223344);
+        restoreTopEdgeDetach.invoke(null, finishTopState, true);
+        restoreWinHeaderDetach.invoke(null, finishWinState, true);
+        check(finishHost.getPaddingTop() == 0 && finishMargin.topMargin == 0,
+                "finishing detach skips mutating ancestor padding and chat margin");
+        check(finishContent.getPaddingTop() == 0,
+                "finishing detach skips mutating #content padding");
+        check(finishUi.getWindow().statusBarColor == 0x11223344,
+                "finishing detach skips mutating dying window statusBarColor");
+        finishDecor.removeView(finishContent); finishDecor.detach();
 
         // Deferred separated layer removal during AOSP dispatchDetachedFromWindow-style index loop.
         LauncherUI act = new LauncherUI();
@@ -689,14 +1166,22 @@ public final class ChatHeaderToolbarChecks {
                             && decoration.getWidth() == layer.getLayoutParams().width
                             && decoration.getHeight() == layer.getLayoutParams().height,
                     "notification parent must not leave the glass layer at zero or stale size");
-            int[] layerAt = new int[2], rootAt = new int[2];
-            layer.getLocationInWindow(layerAt); parts.getLocationInWindow(rootAt);
+            int[] layerAt = new int[2], rootAt = new int[2], overlayAt = new int[2];
+            layer.getLocationInWindow(layerAt); parts.getLocationInWindow(rootAt); overlay.getLocationInWindow(overlayAt);
             int bandTop = rootAt[1] - Math.max(0, Math.min(rootAt[1], 128));
-            check(layerAt[0] == rootAt[0] - 30 && layerAt[1] == bandTop - 30,
-                    "notification glass follows the header horizontally and reaches the window top");
+            check(layerAt[0] == overlayAt[0] - 30
+                            && layerAt[0] + layer.getMeasuredWidth() == overlayAt[0] + width + 30
+                            && layerAt[1] == bandTop - 30,
+                    "notification glass spans the full overlay width horizontally and reaches the window top");
+            ProgressiveTopBlur.reset();
             android.graphics.Canvas canvas = new android.graphics.Canvas();
             Method draw = decoration.getClass().getDeclaredMethod("onDraw", android.graphics.Canvas.class);
             draw.setAccessible(true); draw.invoke(decoration, canvas);
+            int[] decorationAt = new int[2]; decoration.getLocationInWindow(decorationAt);
+            check(ProgressiveTopBlur.draws > 0
+                            && decorationAt[0] + ProgressiveTopBlur.lastLeft == overlayAt[0]
+                            && ProgressiveTopBlur.lastWidth == width,
+                    "notification progressive blur matches full overlay width");
             check(!canvas.roundPaints.isEmpty(), "notification glass paints in the current frame");
         }
         restore.invoke(null, state);
@@ -1247,6 +1732,65 @@ public final class ChatHeaderToolbarChecks {
         } finally {
             SystemBarsCoordinator.forcedTop = 0;
             stop(y144Act);
+        }
+
+        // 5. Notification-entry attach hooks defer layout/header mutations so parent child list stays intact mid-attach.
+        flags(true, false);
+        LauncherUI deferAct = new LauncherUI();
+        Tree deferTree = tree(deferAct, true, false);
+        root(deferAct).attach();
+        int beforeIslandChildren = deferTree.island.getChildCount();
+        XposedBridge.invoke(deferTree.layout, "onAttachedToWindow", new Class<?>[0]);
+        XposedBridge.invoke(deferTree.footer, "onAttachedToWindow", new Class<?>[0]);
+        check(deferTree.island.getChildCount() == beforeIslandChildren,
+                "onAttachedToWindow defers state apply so parent child array is not mutated mid-attach");
+        Handler.drain();
+        check(deferTree.title.getElevation() == 4f,
+                "deferred apply styles header cleanly after Handler.drain");
+
+        // Detaching / hiding during onPreDraw defers separated layer removal instead of mutating parent synchronously.
+        deferTree.layout.setVisibility(View.GONE);
+        int countBeforePreDraw = deferTree.island.getChildCount();
+        deferTree.layout.getViewTreeObserver().draw();
+        check(deferTree.island.getChildCount() == countBeforePreDraw,
+                "hidden layout preDraw defers layer removal instead of mutating parent synchronously");
+        Handler.drain();
+        stop(deferAct);
+
+        // 6. Half-screen notification sheet: no extra status-bar topMargin, list padding clears header, no topEdge take-over.
+        flags(true, false);
+        SystemBarsCoordinator.forcedTop = 110;
+        com.tencent.mm.ui.chatting.variants.ChattingMainUI sheetAct =
+                new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        try {
+            Tree sheetChat = tree(sheetAct, false, false);
+            wrapInContent(sheetAct, sheetChat, 400, 1800);
+            sheetChat.island.layout(0, 600, 400, 1800);
+            sheetChat.layout.layout(0, 0, 400, 1200);
+            sheetChat.title.layout(0, 8, 400, 68);
+            root(sheetAct).attach();
+            com.tencent.mm.ui.chatting.view.MMChattingListView messages =
+                    new com.tencent.mm.ui.chatting.view.MMChattingListView(sheetAct);
+            com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView list =
+                    new com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView(sheetAct);
+            list.setPadding(0, 10, 0, 0);
+            messages.addView(list);
+            sheetChat.layout.addView(messages);
+            java.lang.reflect.Field edgesField = FloatingHeaderStyle.class.getDeclaredField("edges");
+            int edgesBefore = edgesField.getInt(null);
+            XposedBridge.constructed(sheetChat.layout);
+            Handler.drain();
+            check(edgesField.getInt(null) == edgesBefore,
+                    "half-screen sheet skips window topEdge take-over");
+            check(((ViewGroup.MarginLayoutParams) sheetChat.title.getLayoutParams()).topMargin == 8,
+                    "half-screen sheet uses sheet-relative top margin without status bar height, got "
+                            + ((ViewGroup.MarginLayoutParams) sheetChat.title.getLayoutParams()).topMargin);
+            check(list.getPaddingTop() == 10 + 8 + 60,
+                    "half-screen sheet list padding clears sheet header cleanly (10 + 8 + 60 = 78), got "
+                            + list.getPaddingTop());
+        } finally {
+            SystemBarsCoordinator.forcedTop = 0;
+            stop(sheetAct);
         }
     }
 
