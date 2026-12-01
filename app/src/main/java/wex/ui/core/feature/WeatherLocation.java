@@ -381,7 +381,7 @@ final class WeatherLocation {
         job.connection = connection;
         try {
             connection.setConnectTimeout(8000); connection.setReadTimeout(8000); connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("User-Agent", "MindLink/1.0 (+https://github.com/yixing233/MindLink)");
+            connection.setRequestProperty("User-Agent", "MindLink/1.0 (+https://github.com/yixing233/WeLiquid)");
             connection.setRequestProperty("Accept", "application/json");
             if (job.cancelled) throw new InterruptedException();
             if (connection.getResponseCode() != 200) throw new IllegalStateException("Geocoder response");

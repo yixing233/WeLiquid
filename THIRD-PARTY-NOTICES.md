@@ -163,4 +163,4 @@ MindLink 是 [Wex](https://github.com/Ql1121/Wex) 的反编译修改工程，并
 - 本项目不含任何来自微信（腾讯）的源代码；所有针对宿主的行为均通过 Xposed hook 在运行时完成。
 - 本项目不包含上述第三方项目的商标。Lucide 的矢量路径按其 ISC 许可随源码分发。
 - 若您是上述作品的权利人，认为本项目的署名方式不准确，请通过
-  https://github.com/yixing233/MindLink/issues 联系，我们会在核实后更正。
+  https://github.com/yixing233/WeLiquid/issues 联系，我们会在核实后更正。

@@ -1187,8 +1187,8 @@ object DesktopUi {
                         RowDivider()
                         MindLinkListRow(
                             title = "署名更正与反馈",
-                            summary = "github.com/yixing233/MindLink/issues",
-                            modifier = Modifier.clickable { launchUrl("https://github.com/yixing233/MindLink/issues") },
+                            summary = "github.com/yixing233/WeLiquid/issues",
+                            modifier = Modifier.clickable { launchUrl("https://github.com/yixing233/WeLiquid/issues") },
                             leading = {
                                 TonalIconTile(
                                     icon = LucideIcons.GitBranch,
