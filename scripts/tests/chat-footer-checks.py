@@ -10,10 +10,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
+FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 SOURCES = {
-"dev/mindlink/feature/ChatEntrySupport.java": "package dev.mindlink.feature;public final class ChatEntrySupport {public static void fromFooter(android.view.View footer){} public static void releaseFooter(android.view.View footer){} public static android.view.View headerFallback(android.view.View layout,android.app.Activity activity,android.view.View original){return original;}}",
+"dev/weliquid/feature/ChatEntrySupport.java": "package dev.weliquid.feature;public final class ChatEntrySupport {public static void fromFooter(android.view.View footer){} public static void releaseFooter(android.view.View footer){} public static android.view.View headerFallback(android.view.View layout,android.app.Activity activity,android.view.View original){return original;}}",
 "android/content/Context.java": r'''package android.content;
 public class Context { private final android.content.res.Resources resources=new android.content.res.Resources(); public android.content.res.Resources getResources(){return resources;} }
 ''',
@@ -153,9 +153,9 @@ public class ChatFooter extends android.view.ViewGroup {
  public int switchCalls,configCalls,keyboardCalls,beforeSwitchVisibility,scrollFlagA,scrollFlagB,requestedMode=-1,imeRequests;public boolean failSwitch,failConfig;public Runnable switchProbe;
  public ChatFooter(android.content.Context c){super(c);}
  public void refreshHost(){}
- public void switchHost(int mode,boolean animate,int flag){switchCalls++;ChatFooterBottom panel=findPanel(this);beforeSwitchVisibility=panel==null?-1:panel.getVisibility();if(switchProbe!=null)switchProbe.run();if(failSwitch)throw new IllegalStateException("native switch failed");if(panel!=null&&(mode==2||mode==3))panel.setVisibility(VISIBLE);if(getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams&&panel!=null)((android.view.ViewGroup.MarginLayoutParams)getLayoutParams()).bottomMargin=-Math.max(0,panel.getLayoutParams().height);for(android.view.View v=getParent() instanceof android.view.View?(android.view.View)getParent():null;v!=null;v=v.getParent() instanceof android.view.View?(android.view.View)v.getParent():null)if(v instanceof ChattingScrollLayout){int ime=getRootWindowInsets()==null?0:getRootWindowInsets().ime;try{dev.mindlink.xposed.XposedBridge.invoke(v,"scrollHost",new Class<?>[]{int.class,boolean.class,int.class,int.class},mode==2||mode==3?Math.max(360,ime):ime,animate,scrollFlagA,scrollFlagB);}catch(Throwable t){throw new RuntimeException(t);}break;}}
+ public void switchHost(int mode,boolean animate,int flag){switchCalls++;ChatFooterBottom panel=findPanel(this);beforeSwitchVisibility=panel==null?-1:panel.getVisibility();if(switchProbe!=null)switchProbe.run();if(failSwitch)throw new IllegalStateException("native switch failed");if(panel!=null&&(mode==2||mode==3))panel.setVisibility(VISIBLE);if(getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams&&panel!=null)((android.view.ViewGroup.MarginLayoutParams)getLayoutParams()).bottomMargin=-Math.max(0,panel.getLayoutParams().height);for(android.view.View v=getParent() instanceof android.view.View?(android.view.View)getParent():null;v!=null;v=v.getParent() instanceof android.view.View?(android.view.View)v.getParent():null)if(v instanceof ChattingScrollLayout){int ime=getRootWindowInsets()==null?0:getRootWindowInsets().ime;try{dev.weliquid.xposed.XposedBridge.invoke(v,"scrollHost",new Class<?>[]{int.class,boolean.class,int.class,int.class},mode==2||mode==3?Math.max(360,ime):ime,animate,scrollFlagA,scrollFlagB);}catch(Throwable t){throw new RuntimeException(t);}break;}}
  public void configHost(int mode,boolean animate,int flag){configCalls++;if(failConfig)throw new IllegalStateException("native config failed");requestedMode=mode;if(mode==1&&(getRootWindowInsets()==null||getRootWindowInsets().ime==0))imeRequests++;invokeNative("switchHost",new Class<?>[]{int.class,boolean.class,int.class},mode,animate,flag);}public void keyboardHost(){keyboardCalls++;invokeNative("configHost",new Class<?>[]{int.class,boolean.class,int.class},1,true,-1);}public void fullscreenHost(){}
- private void invokeNative(String name,Class<?>[] types,Object... args){try{dev.mindlink.xposed.XposedBridge.invoke(this,name,types,args);}catch(RuntimeException|Error error){throw error;}catch(Throwable error){throw new RuntimeException(error);}}
+ private void invokeNative(String name,Class<?>[] types,Object... args){try{dev.weliquid.xposed.XposedBridge.invoke(this,name,types,args);}catch(RuntimeException|Error error){throw error;}catch(Throwable error){throw new RuntimeException(error);}}
  private static ChatFooterBottom findPanel(android.view.View v){if(v instanceof ChatFooterBottom)return (ChatFooterBottom)v;if(v instanceof android.view.ViewGroup)for(android.view.View child:((android.view.ViewGroup)v).children){ChatFooterBottom found=findPanel(child);if(found!=null)return found;}return null;}
  // OPTIONAL_Y
 }
@@ -174,9 +174,9 @@ public class ChattingUILayout extends android.view.ViewGroup {public final andro
 "com/tencent/mm/pluginsdk/ui/chat/ChattingScrollLayout.java": r'''package com.tencent.mm.pluginsdk.ui.chat;
 public class ChattingScrollLayout extends android.widget.LinearLayout {public int lastY,scrollCalls,lastFlagA,lastFlagB;public boolean lastAnimate;public ChattingScrollLayout(android.content.Context c){super(c);}public void scrollHost(int y,boolean animate,int a,int b){lastY=y;lastAnimate=animate;lastFlagA=a;lastFlagB=b;scrollCalls++;for(android.view.View child:children)child.setTranslationY(-y);} }
 ''',
-"dev/mindlink/WexStore.java": r'''package dev.mindlink;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);} }''',
-"dev/mindlink/feature/BubbleSettings.java": r'''package dev.mindlink.feature;public class BubbleSettings {public static int readInt(String key,int def,int min,int max){return def;} }''',
-"dev/mindlink/feature/ChatGlassSurface.java": r'''package dev.mindlink.feature;
+"dev/weliquid/WexStore.java": r'''package dev.weliquid;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);} }''',
+"dev/weliquid/feature/BubbleSettings.java": r'''package dev.weliquid.feature;public class BubbleSettings {public static int readInt(String key,int def,int min,int max){return def;} }''',
+"dev/weliquid/feature/ChatGlassSurface.java": r'''package dev.weliquid.feature;
 /** Integration double: records the material contract; rendering lives in the backdrop suite. */
 public class ChatGlassSurface extends android.graphics.drawable.Drawable {
  public static final int PLAIN=0,FROSTED=1,LIQUID=2;
@@ -189,17 +189,17 @@ public class ChatGlassSurface extends android.graphics.drawable.Drawable {
  public void stop(){stops++;}
 }
 ''',
-"dev/mindlink/feature/SettingsTheme.java": r'''package dev.mindlink.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return false;} }''',
-"dev/mindlink/feature/ChatWindowInsetsCoordinator.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/SettingsTheme.java": r'''package dev.weliquid.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return false;} }''',
+"dev/weliquid/feature/ChatWindowInsetsCoordinator.java": r'''package dev.weliquid.feature;
 public class ChatWindowInsetsCoordinator {public static final int BOTTOM=2;public static int acquired,released;public static boolean fail,owned;public static android.view.Window acquire(android.app.Activity a,int mask){if(fail)throw new IllegalStateException("test");acquired++;owned=true;return a.getWindow();}public static void release(android.view.Window w,int mask){if(w!=null){released++;owned=false;}}public static void release(android.view.Window w,int mask,boolean d){release(w,mask);}public static boolean isBottomOwned(android.view.Window w){return owned;}public static boolean needsBottomReassert(android.app.Activity a){return false;}public static void reassertBottom(android.app.Activity a){} }
 ''',
-"dev/mindlink/xposed/XC_MethodHook.java": r'''package dev.mindlink.xposed;
+"dev/weliquid/xposed/XC_MethodHook.java": r'''package dev.weliquid.xposed;
 public class XC_MethodHook {protected void beforeHookedMethod(MethodHookParam p)throws Throwable{}protected void afterHookedMethod(MethodHookParam p)throws Throwable{}
  public static class MethodHookParam {public java.lang.reflect.Member method;public Object thisObject;public Object[] args=new Object[0];public Object result;public Throwable throwable;public boolean early;public Object getResult(){return result;}public void setResult(Object value){result=value;early=true;}public Throwable getThrowable(){return throwable;}public boolean hasThrowable(){return throwable!=null;}}
 }
 ''',
-"dev/mindlink/xposed/XposedHelpers.java": r'''package dev.mindlink.xposed;public class XposedHelpers {public static Class<?> findClass(String name,ClassLoader loader)throws ClassNotFoundException{return Class.forName(name,false,loader);} }''',
-"dev/mindlink/xposed/XposedBridge.java": r'''package dev.mindlink.xposed;
+"dev/weliquid/xposed/XposedHelpers.java": r'''package dev.weliquid.xposed;public class XposedHelpers {public static Class<?> findClass(String name,ClassLoader loader)throws ClassNotFoundException{return Class.forName(name,false,loader);} }''',
+"dev/weliquid/xposed/XposedBridge.java": r'''package dev.weliquid.xposed;
 import java.lang.reflect.*;import java.util.*;
 public class XposedBridge {
  public static final Map<Method,List<XC_MethodHook>> hooks=new LinkedHashMap<>(); public static final Map<Class<?>,List<XC_MethodHook>> constructors=new LinkedHashMap<>();public static final List<String> logs=new ArrayList<>();
@@ -215,10 +215,10 @@ public class XposedBridge {
  for(int i=callbacks.size()-1;i>=0;i--)callbacks.get(i).afterHookedMethod(p);if(p.throwable!=null)throw p.throwable;return p.result;}
 }
 ''',
-"dev/mindlink/feature/HostDatabaseBridge.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/HostDatabaseBridge.java": r'''package dev.weliquid.feature;
 public class HostDatabaseBridge {static boolean matchesRuntimeKernel(ClassLoader loader){return loader==HostDatabaseBridge.class.getClassLoader();}}
 ''',
-"dev/mindlink/feature/HostTargetResolver.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/HostTargetResolver.java": r'''package dev.weliquid.feature;
 import java.lang.reflect.*;import java.util.*;
 public class HostTargetResolver {
  public static int calls; public static boolean fail=true;
@@ -433,7 +433,7 @@ SOURCES["com/tencent/mm/ui/chatting/ChattingFooterMoreBtnBar.java"] = r'''packag
 public class ChattingFooterMoreBtnBar extends android.widget.LinearLayout {
  public ChattingFooterMoreBtnBar(android.content.Context c){super(c);setOrientation(HORIZONTAL);}
 }'''
-SOURCES["dev/mindlink/feature/LiquidGlassDecoration.java"] = r'''package dev.mindlink.feature;
+SOURCES["dev/weliquid/feature/LiquidGlassDecoration.java"] = r'''package dev.weliquid.feature;
 final class LiquidGlassDecoration {
  public static int shadowsDrawn,releases;
  public void dropShadow(android.graphics.Canvas c,android.graphics.RectF rect,float radius,float density,boolean dark){shadowsDrawn++;}
@@ -461,13 +461,13 @@ SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].
     "\n // These are footer-private")
 SOURCES["android/graphics/Outline.java"] = SOURCES["android/graphics/Outline.java"].replace(
     "public int left", "public float alpha=1f;public void setAlpha(float a){alpha=a;}public int left")
-SOURCES["dev/mindlink/feature/ChatGlassSurface.java"] = SOURCES["dev/mindlink/feature/ChatGlassSurface.java"].replace(
+SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace(
     "public void stop()", "public int visible=-1;public void visibleHeight(int h){visible=h;}public void stop()")
 SOURCES["com/tencent/mm/pluginsdk/ui/chat/AppPanel.java"] = SOURCES[
     "com/tencent/mm/pluginsdk/ui/chat/AppPanel.java"].replace(
     "public int calls,lastHeight;", "public int calls,lastHeight,p0,layoutCalls;public void y(){layoutCalls++;}").replace(
     "calls++;lastHeight=height;", "calls++;lastHeight=height;p0=height;")
-SOURCES["dev/mindlink/feature/BubbleSettings.java"] = r'''package dev.mindlink.feature;
+SOURCES["dev/weliquid/feature/BubbleSettings.java"] = r'''package dev.weliquid.feature;
 public class BubbleSettings {public static final java.util.Map<String,Integer> values=new java.util.HashMap<>();
 public static int readInt(String key,int def,int min,int max){return Math.max(min,Math.min(max,values.getOrDefault(key,def)));}}'''
 SOURCES["mdl/spacer/TailDecoration.java"] = (
@@ -521,7 +521,7 @@ def main():
     parser.add_argument("--repair-case", choices=["owned", "lazy", "keyboard", "native-ime"], default="owned")
     parser.add_argument("--footer-source", type=Path, help="Replay an exact frozen footer source with the same real hooks")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mindlink-chat-footer-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-chat-footer-") as temporary:
         temp = Path(temporary)
         for variant in args.variants:
             src = temp / variant / "src"
@@ -532,8 +532,8 @@ def main():
                 "public boolean isClickable(){return clickable;}",
                 "public boolean isClickable(){return clickable;}public void invalidate(){outlines++;}"
                 "public void getLocationInWindow(int[] loc){getLocationOnScreen(loc);}")
-            variant_sources["dev/mindlink/feature/ChatGlassSurface.java"] = variant_sources[
-                "dev/mindlink/feature/ChatGlassSurface.java"].replace(
+            variant_sources["dev/weliquid/feature/ChatGlassSurface.java"] = variant_sources[
+                "dev/weliquid/feature/ChatGlassSurface.java"].replace(
                 "public void visibleHeight(int h){visible=h;}public void stop()",
                 "public static int draws;public static final java.util.List<android.graphics.Rect> drawnBounds=new java.util.ArrayList<>();"
                 "public static final java.util.List<Float> drawnRadii=new java.util.ArrayList<>();"
@@ -562,7 +562,7 @@ def main():
                 # Keep the fit-state enum introduced after observe: only the
                 # observe/recursion defect is replayed, not the layout helpers.
                 end = current.index("    private enum FitState", start)
-                replay = src / "dev/mindlink/feature/FloatingChatFooterFeature.java"
+                replay = src / "dev/weliquid/feature/FloatingChatFooterFeature.java"
                 replay.write_text(current[:start] + PRE_FIX_OBSERVE + current[end:], encoding="utf-8")
                 production = production[1:]
             elif variant == "pre-fix-pill":
@@ -576,7 +576,7 @@ def main():
                 current = current.replace(
                     "int clearance = panelMode == PANEL_SMILEY ? 0 : FloatingFooterLayout.pillClearance(host);",
                     "int clearance = 0;")
-                replay = src / "dev/mindlink/feature/FloatingChatFooterFeature.java"
+                replay = src / "dev/weliquid/feature/FloatingChatFooterFeature.java"
                 replay.write_text(current, encoding="utf-8")
                 production = production[1:]
             elif variant == "pre-fix-panel":
@@ -586,7 +586,7 @@ def main():
                 current = current.replace("visibilityOwned = true; panel.setVisibility(View.GONE);", "visibilityOwned = true;")
                 current = current.replace("if (panelReady && panelSwitchDepth == 0) syncPanelVisibility();", "// Original apply did not reconcile native collapsed visibility.")
                 current = current.replace("syncPanelVisibility();", "// Original successful after did not reconcile collapsed visibility.")
-                replay = src / "dev/mindlink/feature/FloatingChatFooterFeature.java"
+                replay = src / "dev/weliquid/feature/FloatingChatFooterFeature.java"
                 replay.write_text(current, encoding="utf-8")
                 production = production[1:]
             elif variant == "pre-fix-glass":
@@ -597,18 +597,18 @@ def main():
                          "glassBlur = ChatGlassSurface.blurRadiusDp(glass);")
                 assert glass in current, "card material config missing from production"
                 current = current.replace(glass, "    final int glass = ChatGlassSurface.PLAIN, glassBlur = 0;")
-                replay = src / "dev/mindlink/feature/FloatingChatFooterFeature.java"
+                replay = src / "dev/weliquid/feature/FloatingChatFooterFeature.java"
                 replay.write_text(current, encoding="utf-8")
                 production = production[1:]
             sources = sorted(src.rglob("*.java")) + production + sorted((ROOT / "scripts/tests/chat-footer-hooks").rglob("*.java"))
             print(f"[{variant}] compiling actual FloatingChatFooterFeature + structural helpers")
             run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, sources)])
             if not args.overlay_only:
-                run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.ChatFooterHookChecks", variant,
+                run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.weliquid.feature.ChatFooterHookChecks", variant,
                      *(["repair-only", args.repair_case] if args.repair_only else ["geometry-only"] if args.geometry_only else [])])
             if variant == "present" and not args.geometry_only and not args.repair_only:
                 run([str(args.jdk / "bin/java.exe"), "-cp", str(classes),
-                     "dev.mindlink.feature.ChatFooterOverlayChecks"])
+                     "dev.weliquid.feature.ChatFooterOverlayChecks"])
     return 0
 
 

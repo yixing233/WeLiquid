@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
+FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 SOURCES = {
 "android/os/Looper.java": r'''package android.os;
@@ -610,7 +610,7 @@ public class ImageView extends View {
 "android/widget/PopupWindow.java": r'''package android.widget;
 import android.graphics.drawable.Drawable;
 import android.view.View;
-import dev.mindlink.xposed.XposedBridge;
+import dev.weliquid.xposed.XposedBridge;
 public class PopupWindow {
     private View contentView;
     private Drawable background;
@@ -666,7 +666,7 @@ public class PopupWindow {
         } catch (Throwable e) { throw new RuntimeException(e); }
     }
 }''',
-"dev/mindlink/xposed/XC_MethodHook.java": r'''package dev.mindlink.xposed;
+"dev/weliquid/xposed/XC_MethodHook.java": r'''package dev.weliquid.xposed;
 import java.lang.reflect.Member;
 public class XC_MethodHook {
     public static class MethodHookParam {
@@ -678,7 +678,7 @@ public class XC_MethodHook {
     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
     protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
 }''',
-"dev/mindlink/xposed/XposedBridge.java": r'''package dev.mindlink.xposed;
+"dev/weliquid/xposed/XposedBridge.java": r'''package dev.weliquid.xposed;
 import java.lang.reflect.*;
 import java.util.*;
 public class XposedBridge {
@@ -705,7 +705,7 @@ public class XposedBridge {
         for (XC_MethodHook cb : list) cb.afterHookedMethod(p);
     }
 }''',
-"dev/mindlink/WexStore.java": r'''package dev.mindlink;
+"dev/weliquid/WexStore.java": r'''package dev.weliquid;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -713,24 +713,24 @@ public class WexStore {
     public boolean getBool(String key, boolean def) { return flags.getOrDefault(key, def); }
     public void putBool(String key, boolean v) { flags.put(key, v); }
 }''',
-"dev/mindlink/feature/HomeTopBarCards.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/HomeTopBarCards.java": r'''package dev.weliquid.feature;
 public final class HomeTopBarCards {
     static final String KEY_ENABLED = "top_floating_cards";
     public static android.view.View mockRootView;
     static android.view.View activeRootView() { return mockRootView; }
 }''',
-"dev/mindlink/feature/SettingsTheme.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/SettingsTheme.java": r'''package dev.weliquid.feature;
 import android.content.Context;
 public final class SettingsTheme {
     public static boolean isDark(Context context) {
         return (context.getResources().getConfiguration().uiMode & 0x30) == 0x20;
     }
 }''',
-"dev/mindlink/feature/LiquidGlassLayer.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/LiquidGlassLayer.java": r'''package dev.weliquid.feature;
 public final class LiquidGlassLayer {
     static final int AUTO_OPACITY = -1;
 }''',
-"dev/mindlink/feature/ChatGlassSurface.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/ChatGlassSurface.java": r'''package dev.weliquid.feature;
 public final class ChatGlassSurface {
     static final int PLAIN = 0, FROSTED = 1, LIQUID = 2;
     public static int mode = LIQUID, blurDp = 8, opacity = LiquidGlassLayer.AUTO_OPACITY;
@@ -738,13 +738,13 @@ public final class ChatGlassSurface {
     static int blurRadiusDp(int m) { return blurDp; }
     static int opacity() { return opacity; }
 }''',
-"dev/mindlink/feature/LiquidGlassShaders.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/LiquidGlassShaders.java": r'''package dev.weliquid.feature;
 final class LiquidGlassShaders {
     static final String COLOR_CONTROLS = "color";
     static final String UNPREMULTIPLY = "unpremultiply";
     static final String LENS = "lens";
 }''',
-"dev/mindlink/feature/PlusMenuExtra.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/PlusMenuExtra.java": r'''package dev.weliquid.feature;
 import android.view.ViewGroup;
 import java.util.*;
 public final class PlusMenuExtra {
@@ -775,7 +775,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", required=True, type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mindlink-plus-menu-card-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-plus-menu-card-") as temporary:
         base = Path(temporary)
         src, classes = base / "src", base / "classes"
         classes.mkdir(parents=True)
@@ -787,7 +787,7 @@ def main():
         test_sources = list((ROOT / "scripts/tests/plus-menu-card").rglob("*.java"))
         all_sources = sorted(src.rglob("*.java")) + production + sorted(test_sources)
         run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, all_sources)])
-        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.PlusMenuCardChecks"])
+        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.weliquid.feature.PlusMenuCardChecks"])
     return 0
 
 

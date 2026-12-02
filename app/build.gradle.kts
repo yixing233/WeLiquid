@@ -6,14 +6,15 @@ plugins {
 }
 
 val keystoreFile = providers.gradleProperty("mdlKeystore").orNull?.let(::file)
+    ?: rootProject.file("build/weliquid.jks").takeIf { it.isFile }
     ?: rootProject.file("build/mindlink.jks")
 
 android {
-    namespace = "dev.mindlink.sidepanel"
+    namespace = "dev.weliquid.sidepanel"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.mindlink"
+        applicationId = "dev.weliquid"
         minSdk = 33
         targetSdk = 35
         versionCode = providers.gradleProperty("mdlVersionCode").orNull?.toIntOrNull() ?: 1
@@ -102,7 +103,7 @@ dependencies {
 val verifyVendoredSources = tasks.register("verifyVendoredSources") {
     val proof = project.file("thirdparty/sourceprovenance/wekit-sidepanel.json")
     inputs.file(proof)
-    inputs.files(fileTree("src/main/java/dev/mindlink/sidepanel/vendor/wekit") { include("*.kt") })
+    inputs.files(fileTree("src/main/java/dev/weliquid/sidepanel/vendor/wekit") { include("*.kt") })
     doLast {
         @Suppress("UNCHECKED_CAST")
         val record = groovy.json.JsonSlurper().parse(proof) as Map<String, Any>

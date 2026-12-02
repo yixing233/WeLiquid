@@ -22,21 +22,21 @@ def main():
     parser.add_argument("--case", choices=("isolation", "runtime-loader"), default="isolation")
     args = parser.parse_args()
     executable = ".exe" if sys.platform == "win32" else ""
-    with tempfile.TemporaryDirectory(prefix="mindlink-resolver-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-resolver-") as temporary:
         sources = sorted((ROOT / "scripts/tests/resolver").rglob("*.java"))
         sources += [ROOT / relative for relative in [
-            "scripts/tests/navigation-hooks/dev/mindlink/xposed/XC_MethodHook.java",
-            "scripts/tests/navigation-hooks/dev/mindlink/xposed/callbacks/XC_LoadPackage.java",
+            "scripts/tests/navigation-hooks/dev/weliquid/xposed/XC_MethodHook.java",
+            "scripts/tests/navigation-hooks/dev/weliquid/xposed/callbacks/XC_LoadPackage.java",
             "scripts/tests/menu/android/os/Build.java",
-            "scripts/tests/dev/mindlink/WexStore.java",
+            "scripts/tests/dev/weliquid/WexStore.java",
         ]]
-        sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (name + ".java")
+        sources += [ROOT / "app/src/main/java/dev/weliquid/feature" / (name + ".java")
                     for name in ["HostTargetResolver", "HostDatabaseBridge", "ReadOnlySql"]]
         commands = [
             [str(args.jdk / ("bin/javac" + executable)), "-J-Duser.language=en", "-J-Duser.country=US",
              "-encoding", "UTF-8", "-d", temporary, *map(str, sources)],
             [str(args.jdk / ("bin/java" + executable)), "-cp", temporary,
-             "dev.mindlink.feature.HostTargetResolverChecks", *([] if args.case == "isolation" else [args.case])],
+             "dev.weliquid.feature.HostTargetResolverChecks", *([] if args.case == "isolation" else [args.case])],
         ]
         for command in commands:
             result = subprocess.run(command, capture_output=True, text=True,

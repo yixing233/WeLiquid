@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
+FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 SOURCES = dict(runpy.run_path(str(ROOT / "scripts/tests/chat-footer-checks.py"))["SOURCES"])
 
 # Expand only this test's temporary Android doubles, never shared fixtures.
@@ -89,21 +89,21 @@ SOURCES["android/widget/ListAdapter.java"] = '''package android.widget;public in
 SOURCES["android/widget/AbsListView.java"] = '''package android.widget;public class AbsListView extends AdapterView {public AbsListView(android.content.Context c){super(c);}public ListAdapter getAdapter(){return null;}}'''
 SOURCES["androidx/appcompat/widget/ActionBarContainer.java"] = '''package androidx.appcompat.widget;public class ActionBarContainer extends android.view.ViewGroup {public ActionBarContainer(android.content.Context c){super(c);}}'''
 SOURCES["androidx/appcompat/widget/Toolbar.java"] = '''package androidx.appcompat.widget;public class Toolbar extends android.view.ViewGroup {public Toolbar(android.content.Context c){super(c);}}'''
-SOURCES["dev/mindlink/WexStore.java"] = '''package dev.mindlink;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public final java.util.Map<String,String> strings=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);}public String getString(String key,String def){return strings.getOrDefault(key,def);}public void putString(String key,String value){strings.put(key,value);}}'''
-SOURCES["dev/mindlink/feature/LucideIcons.java"] = '''package dev.mindlink.feature;public class LucideIcons {public static boolean has(String name){return true;}public static int themeColor(){return 0;}public static android.graphics.drawable.Drawable drawableDp(String name,float size,int color){return new android.graphics.drawable.Drawable();}public static android.graphics.drawable.Drawable drawableDp(String name,float size,int color,float padding){return drawableDp(name,size,color);}}'''
-SOURCES["dev/mindlink/feature/SettingsTheme.java"] = '''package dev.mindlink.feature;public class SettingsTheme {public static boolean dark;public static boolean isDark(android.content.Context c){return dark;}}'''
-SOURCES["dev/mindlink/feature/ImagePicker.java"] = '''package dev.mindlink.feature;public class ImagePicker {public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}}'''
-SOURCES["dev/mindlink/feature/FloatingChatFooterFeature.java"] = '''package dev.mindlink.feature;public class FloatingChatFooterFeature {public static boolean enabled(){return true;}public static java.util.List<android.view.View> adopted=new java.util.ArrayList<>();static void adopt(android.view.View footer){adopted.add(footer);}}'''
-SOURCES["dev/mindlink/feature/SystemBarsCoordinator.java"] = '''package dev.mindlink.feature;public class SystemBarsCoordinator {public static int forcedTop;public static android.graphics.Insets bars(android.view.View v){android.graphics.Insets i=new android.graphics.Insets(0);i.top=forcedTop;return i;}}'''
-SOURCES["dev/mindlink/feature/ChatWindowInsetsCoordinator.java"] = SOURCES["dev/mindlink/feature/ChatWindowInsetsCoordinator.java"].replace("public static final int BOTTOM=2;", "public static final int TOP=1,BOTTOM=2;")
+SOURCES["dev/weliquid/WexStore.java"] = '''package dev.weliquid;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public final java.util.Map<String,String> strings=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);}public String getString(String key,String def){return strings.getOrDefault(key,def);}public void putString(String key,String value){strings.put(key,value);}}'''
+SOURCES["dev/weliquid/feature/LucideIcons.java"] = '''package dev.weliquid.feature;public class LucideIcons {public static boolean has(String name){return true;}public static int themeColor(){return 0;}public static android.graphics.drawable.Drawable drawableDp(String name,float size,int color){return new android.graphics.drawable.Drawable();}public static android.graphics.drawable.Drawable drawableDp(String name,float size,int color,float padding){return drawableDp(name,size,color);}}'''
+SOURCES["dev/weliquid/feature/SettingsTheme.java"] = '''package dev.weliquid.feature;public class SettingsTheme {public static boolean dark;public static boolean isDark(android.content.Context c){return dark;}}'''
+SOURCES["dev/weliquid/feature/ImagePicker.java"] = '''package dev.weliquid.feature;public class ImagePicker {public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}}'''
+SOURCES["dev/weliquid/feature/FloatingChatFooterFeature.java"] = '''package dev.weliquid.feature;public class FloatingChatFooterFeature {public static boolean enabled(){return true;}public static java.util.List<android.view.View> adopted=new java.util.ArrayList<>();static void adopt(android.view.View footer){adopted.add(footer);}}'''
+SOURCES["dev/weliquid/feature/SystemBarsCoordinator.java"] = '''package dev.weliquid.feature;public class SystemBarsCoordinator {public static int forcedTop;public static android.graphics.Insets bars(android.view.View v){android.graphics.Insets i=new android.graphics.Insets(0);i.top=forcedTop;return i;}}'''
+SOURCES["dev/weliquid/feature/ChatWindowInsetsCoordinator.java"] = SOURCES["dev/weliquid/feature/ChatWindowInsetsCoordinator.java"].replace("public static final int BOTTOM=2;", "public static final int TOP=1,BOTTOM=2;")
 SOURCES["android/view/WindowInsetsController.java"] = '''package android.view;public class WindowInsetsController {public static final int APPEARANCE_LIGHT_STATUS_BARS=16;public int appearance,appearanceMask;public void setSystemBarsAppearance(int value,int mask){appearance=value;appearanceMask=mask;}}'''
 SOURCES["android/view/Window.java"] = SOURCES["android/view/Window.java"].replace("public View getDecorView(){return decor;}", "public int statusBarColor;public android.view.WindowInsetsController insetsController=new android.view.WindowInsetsController();public void setStatusBarColor(int color){statusBarColor=color;}public android.view.WindowInsetsController getInsetsController(){return insetsController;}public View getDecorView(){return decor;}")
-SOURCES["dev/mindlink/feature/ChatGlassSurface.java"] = SOURCES["dev/mindlink/feature/ChatGlassSurface.java"].replace("public static int blurRadiusDp(int value){return 8;}", "public static int blurRadiusDp(int value){return 8;}public int lastMode(){return mode;}@Override public void draw(android.graphics.Canvas c){android.graphics.Rect b=getBounds();c.drawRoundRect(new android.graphics.RectF(b.left,b.top,b.right,b.bottom),radius,radius,new android.graphics.Paint());}")
-SOURCES["dev/mindlink/feature/ChatGlassSurface.java"] = SOURCES["dev/mindlink/feature/ChatGlassSurface.java"].replace("public void stop(){stops++;}", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}")
-SOURCES["dev/mindlink/feature/ChatGlassSurface.java"] = SOURCES["dev/mindlink/feature/ChatGlassSurface.java"].replace(
+SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public static int blurRadiusDp(int value){return 8;}", "public static int blurRadiusDp(int value){return 8;}public int lastMode(){return mode;}@Override public void draw(android.graphics.Canvas c){android.graphics.Rect b=getBounds();c.drawRoundRect(new android.graphics.RectF(b.left,b.top,b.right,b.bottom),radius,radius,new android.graphics.Paint());}")
+SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public void stop(){stops++;}", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}")
+SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace(
     "public void stop(){stops++;}", "public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}public void stop(){stops++;}")
-SOURCES["dev/mindlink/feature/ViewBackdropSampler.java"] = "package dev.mindlink.feature;public class ViewBackdropSampler {}"
-SOURCES["dev/mindlink/feature/ProgressiveTopBlur.java"] = """package dev.mindlink.feature;
+SOURCES["dev/weliquid/feature/ViewBackdropSampler.java"] = "package dev.weliquid.feature;public class ViewBackdropSampler {}"
+SOURCES["dev/weliquid/feature/ProgressiveTopBlur.java"] = """package dev.weliquid.feature;
 public class ProgressiveTopBlur {
     static final float HEIGHT_FACTOR=1.18f;
     public static int draws,lastLeft,lastWidth,lastTop,lastBottom;
@@ -111,18 +111,18 @@ public class ProgressiveTopBlur {
     void draw(android.graphics.Canvas c, ViewBackdropSampler s, int left, int w, int t, int b, float d, boolean dark, float a){draws++;lastLeft=left;lastWidth=w;lastTop=t;lastBottom=b;}
     void release(){}
 }"""
-SOURCES["dev/mindlink/feature/LiquidGlassDecoration.java"] = '''package dev.mindlink.feature;
+SOURCES["dev/weliquid/feature/LiquidGlassDecoration.java"] = '''package dev.weliquid.feature;
 final class LiquidGlassDecoration {
  public void dropShadow(android.graphics.Canvas c,android.graphics.RectF rect,float radius,float density,boolean dark){}
  public void release(){}
 }'''
-SOURCES["dev/mindlink/feature/FloatingHeaderParts.java"] = '''package dev.mindlink.feature;
+SOURCES["dev/weliquid/feature/FloatingHeaderParts.java"] = '''package dev.weliquid.feature;
 final class FloatingHeaderParts {
  static int applies;static final class State {}
  static State apply(android.view.View header,State state,boolean separated){applies++;return state==null?new State():state;}
  static void restore(State state){}
 }'''
-SOURCES["dev/mindlink/feature/FloatingHeaderStyle.java"] = '''package dev.mindlink.feature;
+SOURCES["dev/weliquid/feature/FloatingHeaderStyle.java"] = '''package dev.weliquid.feature;
 import android.view.View;import android.graphics.drawable.Drawable;
 public class FloatingHeaderStyle {
  public static int cards,edges;public static class CardState {View view;Drawable background;float elevation;CardState(View v){view=v;background=v.getBackground();elevation=v.getElevation();}}
@@ -152,9 +152,9 @@ public class FloatingHeaderStyle {
 }'''
 SOURCES["com/tencent/mm/ui/chatting/variants/ChattingMainUI.java"] = '''package com.tencent.mm.ui.chatting.variants;
 public class ChattingMainUI extends android.app.Activity {}'''
-SOURCES["dev/mindlink/xposed/callbacks/XC_LoadPackage.java"] = '''package dev.mindlink.xposed.callbacks;public class XC_LoadPackage {public static class LoadPackageParam {public ClassLoader classLoader;}}'''
-SOURCES["dev/mindlink/xposed/XposedHelpers.java"] = '''package dev.mindlink.xposed;public class XposedHelpers {public static Class<?> findClass(String name,ClassLoader loader)throws ClassNotFoundException{return Class.forName(name,false,loader);}public static java.lang.reflect.Field findField(Class<?> c,String name)throws NoSuchFieldException{return c.getDeclaredField(name);}}'''
-SOURCES["dev/mindlink/xposed/XposedBridge.java"] = SOURCES["dev/mindlink/xposed/XposedBridge.java"].replace("Map<Method,List<XC_MethodHook>>", "Map<Member,List<XC_MethodHook>>").replace("public static void hookMethod(Method m,XC_MethodHook cb){", "public static boolean failGrid;public static void hookMethod(Member m,XC_MethodHook cb){if(failGrid&&m.getName().equals(\"initGrid\"))throw new LinkageError(\"test optional hook failure\");").replace("for(XC_MethodHook cb:constructors.getOrDefault(object.getClass(),List.of()))cb.afterHookedMethod(p);", "for(XC_MethodHook cb:constructors.getOrDefault(object.getClass(),List.of()))cb.afterHookedMethod(p);for(java.lang.reflect.Constructor<?> c:object.getClass().getDeclaredConstructors())for(XC_MethodHook cb:hooks.getOrDefault(c,List.of()))cb.afterHookedMethod(p);")
+SOURCES["dev/weliquid/xposed/callbacks/XC_LoadPackage.java"] = '''package dev.weliquid.xposed.callbacks;public class XC_LoadPackage {public static class LoadPackageParam {public ClassLoader classLoader;}}'''
+SOURCES["dev/weliquid/xposed/XposedHelpers.java"] = '''package dev.weliquid.xposed;public class XposedHelpers {public static Class<?> findClass(String name,ClassLoader loader)throws ClassNotFoundException{return Class.forName(name,false,loader);}public static java.lang.reflect.Field findField(Class<?> c,String name)throws NoSuchFieldException{return c.getDeclaredField(name);}}'''
+SOURCES["dev/weliquid/xposed/XposedBridge.java"] = SOURCES["dev/weliquid/xposed/XposedBridge.java"].replace("Map<Method,List<XC_MethodHook>>", "Map<Member,List<XC_MethodHook>>").replace("public static void hookMethod(Method m,XC_MethodHook cb){", "public static boolean failGrid;public static void hookMethod(Member m,XC_MethodHook cb){if(failGrid&&m.getName().equals(\"initGrid\"))throw new LinkageError(\"test optional hook failure\");").replace("for(XC_MethodHook cb:constructors.getOrDefault(object.getClass(),List.of()))cb.afterHookedMethod(p);", "for(XC_MethodHook cb:constructors.getOrDefault(object.getClass(),List.of()))cb.afterHookedMethod(p);for(java.lang.reflect.Constructor<?> c:object.getClass().getDeclaredConstructors())for(XC_MethodHook cb:hooks.getOrDefault(c,List.of()))cb.afterHookedMethod(p);")
 SOURCES["com/tencent/mm/pluginsdk/ui/chat/AppPanel.java"] = '''package com.tencent.mm.pluginsdk.ui.chat;public class AppPanel extends android.view.ViewGroup {public static int initialized;public AppPanel(android.content.Context c){super(c);}public static void initGrid(AppPanel panel){initialized++;}}'''
 SOURCES["com/tencent/mm/ui/tipsbar/ChatTipsBarGroup.java"] = '''package com.tencent.mm.ui.tipsbar;
 public class ChatTipsBarGroup extends android.widget.FrameLayout {
@@ -168,7 +168,7 @@ public class ChatTipsBarGroup extends android.widget.FrameLayout {
 }'''
 SOURCES["com/tencent/mm/ui/chatting/view/MMChattingListView.java"] = '''package com.tencent.mm.ui.chatting.view;public class MMChattingListView extends android.view.ViewGroup {public MMChattingListView(android.content.Context c){super(c);}}'''
 SOURCES["com/tencent/mm/pluginsdk/ui/tools/ChattingRecyclerView.java"] = '''package com.tencent.mm.pluginsdk.ui.tools;public class ChattingRecyclerView extends android.view.ViewGroup {public ChattingRecyclerView(android.content.Context c){super(c);}}'''
-SOURCES["dev/mindlink/feature/HostTargetResolver.java"] = '''package dev.mindlink.feature;public class HostTargetResolver {public static int calls;public static boolean fail;public interface MethodCallback {void onResolved(java.lang.reflect.Method m);void onFailure(Throwable t);}public static class MethodSpec {public MethodSpec declaredClass(String s){return this;}public MethodSpec returnType(String s){return this;}public MethodSpec parameterTypes(String... s){return this;}public MethodSpec usingExactStrings(String... s){return this;}}public static void resolveMethod(String id,MethodSpec spec,MethodCallback cb){calls++;if(fail){cb.onFailure(new NoSuchMethodException());return;}try{cb.onResolved(com.tencent.mm.pluginsdk.ui.chat.AppPanel.class.getDeclaredMethod("initGrid",com.tencent.mm.pluginsdk.ui.chat.AppPanel.class));}catch(Exception e){throw new IllegalStateException(e);}}}'''
+SOURCES["dev/weliquid/feature/HostTargetResolver.java"] = '''package dev.weliquid.feature;public class HostTargetResolver {public static int calls;public static boolean fail;public interface MethodCallback {void onResolved(java.lang.reflect.Method m);void onFailure(Throwable t);}public static class MethodSpec {public MethodSpec declaredClass(String s){return this;}public MethodSpec returnType(String s){return this;}public MethodSpec parameterTypes(String... s){return this;}public MethodSpec usingExactStrings(String... s){return this;}}public static void resolveMethod(String id,MethodSpec spec,MethodCallback cb){calls++;if(fail){cb.onFailure(new NoSuchMethodException());return;}try{cb.onResolved(com.tencent.mm.pluginsdk.ui.chat.AppPanel.class.getDeclaredMethod("initGrid",com.tencent.mm.pluginsdk.ui.chat.AppPanel.class));}catch(Exception e){throw new IllegalStateException(e);}}}'''
 
 ORIGINAL_HEADER_INIT = '''    public static synchronized void init(ClassLoader loader) throws Exception {
         if (initialized) return;
@@ -248,7 +248,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", required=True, type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mindlink-chat-header-toolbar-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-chat-header-toolbar-") as temporary:
         for variant in ("missing", "present", "pre-fix-header", "pre-fix-toolbar", "pre-fix-entry", "pre-fix-scan", "pre-fix-padding", "separated-geometry"):
             base = Path(temporary) / variant
             src, classes = base / "src", base / "classes"
@@ -256,7 +256,7 @@ def main():
             for name, value in SOURCES.items():
                 if variant == "present":
                     value = value.replace("// OPTIONAL_FIT", "protected boolean fitSystemWindows(android.graphics.Rect rect){return true;}")
-                if variant == "separated-geometry" and name == "dev/mindlink/feature/FloatingHeaderStyle.java":
+                if variant == "separated-geometry" and name == "dev/weliquid/feature/FloatingHeaderStyle.java":
                     continue  # compile the real production style for this variant
                 file = src / name
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -268,14 +268,14 @@ def main():
                 current = production[0].read_text(encoding="utf-8")
                 start = current.index("    public static synchronized void init(ClassLoader loader)")
                 end = current.index("    private static void optionalHook", start)
-                replay = src / "dev/mindlink/feature/FloatingChatHeaderFeature.java"
+                replay = src / "dev/weliquid/feature/FloatingChatHeaderFeature.java"
                 replay.write_text(current[:start] + ORIGINAL_HEADER_INIT + current[end:], encoding="utf-8")
                 production.pop(0)
             if variant == "pre-fix-toolbar":
                 current = production[1].read_text(encoding="utf-8")
                 start = current.index("        ChatToolbarLifecycle existing = FOOTERS.get(footer);")
                 end = current.index("        final WeakReference<ViewGroup> ref", start)
-                replay = src / "dev/mindlink/feature/ChatToolbarFeature.java"
+                replay = src / "dev/weliquid/feature/ChatToolbarFeature.java"
                 replay.write_text(current[:start] + "        if (footer.getTag(TAG_LIFECYCLE) != null) return;\n        Object nativeTag = null;\n" + current[end:], encoding="utf-8")
                 production.pop(1)
             if variant == "pre-fix-scan":
@@ -297,7 +297,7 @@ def main():
     }
 
 '''
-                replay = src / "dev/mindlink/feature/ChatToolbarFeature.java"
+                replay = src / "dev/weliquid/feature/ChatToolbarFeature.java"
                 replay.write_text(current[:start] + gate + current[end:], encoding="utf-8")
                 production.pop(1)
             if variant == "pre-fix-padding":
@@ -305,7 +305,7 @@ def main():
                 needle = "if (host == listWrittenTop) host -= listExtra;"
                 if needle not in current:
                     raise SystemExit("padding replay needle missing")
-                replay = src / "dev/mindlink/feature/FloatingChatHeaderFeature.java"
+                replay = src / "dev/weliquid/feature/FloatingChatHeaderFeature.java"
                 replay.write_text(current.replace(needle, "host -= listExtra;"), encoding="utf-8")
                 production.pop(0)
             if variant == "pre-fix-entry":
@@ -321,7 +321,7 @@ def main():
                         if needle not in current:
                             raise SystemExit(f"pre-fix-entry replay needle missing: {needle}")
                         current = current.replace(needle, "")
-                    replay = src / "dev/mindlink/feature" / name
+                    replay = src / "dev/weliquid/feature" / name
                     replay.parent.mkdir(parents=True, exist_ok=True)
                     replay.write_text(current, encoding="utf-8")
                 production.pop(1)
@@ -331,7 +331,7 @@ def main():
             if variant == "separated-geometry":
                 print("[separated-geometry] compile real FloatingHeaderStyle drawing geometry")
             run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, sources)])
-            run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.ChatHeaderToolbarChecks", variant])
+            run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.weliquid.feature.ChatHeaderToolbarChecks", variant])
         tips_card((FEATURE / "FloatingChatHeaderFeature.java").read_text(encoding="utf-8"))
     return 0
 

@@ -28,11 +28,11 @@ def main():
         if not executables[name].is_file():
             parser.error(f"JDK executable is missing: {executables[name]}")
     sources = sorted(SUITE.rglob("*.java"))
-    sources += [ROOT / "scripts/tests/dev/mindlink/feature/BackdropCaptureStateChecks.java"]
-    sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (name + ".java") for name in
+    sources += [ROOT / "scripts/tests/dev/weliquid/feature/BackdropCaptureStateChecks.java"]
+    sources += [ROOT / "app/src/main/java/dev/weliquid/feature" / (name + ".java") for name in
                 ("BackdropCaptureState", "ViewBackdropSampler", "LiquidGlassLayer", "LiquidGlassShaders",
                  "ChatGlassSurface", "ConversationPullWallpaperGuard")]
-    with tempfile.TemporaryDirectory(prefix="mindlink-backdrop-recovery-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-backdrop-recovery-") as temporary:
         classes = Path(temporary) / "classes"
         classes.mkdir()
         empty_sourcepath = Path(temporary) / "empty-sourcepath"
@@ -52,19 +52,19 @@ def main():
         for check in ("BackdropCaptureStateChecks", "BackdropRecoveryChecks", "ChatGlassSurfaceChecks",
                       "ConversationPullWallpaperGuardChecks"):
             command = [str(executables["java"]), "-ea", "-cp", str(classes),
-                       "dev.mindlink.feature." + check]
+                       "dev.weliquid.feature." + check]
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             print(result.stdout + result.stderr, end="", flush=True)
             if result.returncode:
                 return result.returncode
         if args.negative_replay:
-            frozen = ROOT / "build/module-effects-candidate-20261114-01/inputs/frozen-src/dev/mindlink/feature/ViewBackdropSampler.java"
+            frozen = ROOT / "build/module-effects-candidate-20261114-01/inputs/frozen-src/dev/weliquid/feature/ViewBackdropSampler.java"
             if not frozen.is_file():
                 parser.error(f"Frozen negative replay source is missing: {frozen}")
-            replay_source = Path(temporary) / "negative-src/dev/mindlink/feature/BackdropNegativeReplayChecks.java"
+            replay_source = Path(temporary) / "negative-src/dev/weliquid/feature/BackdropNegativeReplayChecks.java"
             replay_source.parent.mkdir(parents=True)
-            replay_source.write_text(r'''package dev.mindlink.feature;
+            replay_source.write_text(r'''package dev.weliquid.feature;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.RenderNode;
@@ -96,7 +96,7 @@ public final class BackdropNegativeReplayChecks {
     static void check(boolean value,String message) { if(!value)throw new AssertionError(message); }
 }
 ''', encoding="utf-8")
-            budget = ROOT / "app/src/main/java/dev/mindlink/feature/BackdropCaptureState.java"
+            budget = ROOT / "app/src/main/java/dev/weliquid/feature/BackdropCaptureState.java"
             replay_budget = replay_source.parent / "BackdropCaptureState.java"
             current = budget.read_text(encoding="utf-8")
             start = current.index("    private void updateBudget(Key key) {")
@@ -112,7 +112,7 @@ public final class BackdropNegativeReplayChecks {
             replay_classes = Path(temporary) / "negative-classes"
             replay_classes.mkdir()
             replay_sources = sorted((SUITE / "android").rglob("*.java"))
-            replay_sources += [SUITE / "dev/mindlink/feature/NavigationBarFeature.java", frozen, replay_budget, replay_source]
+            replay_sources += [SUITE / "dev/weliquid/feature/NavigationBarFeature.java", frozen, replay_budget, replay_source]
             command = [str(executables["javac"]), "-encoding", "UTF-8", "-implicit:none", "-sourcepath", str(empty_sourcepath),
                        "-classpath", str(replay_classes), "-d", str(replay_classes), *map(str, replay_sources)]
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -120,7 +120,7 @@ public final class BackdropNegativeReplayChecks {
             if result.returncode:
                 return result.returncode
             result = subprocess.run([str(executables["java"]), "-ea", "-cp", str(replay_classes),
-                                     "dev.mindlink.feature.BackdropNegativeReplayChecks"], cwd=ROOT,
+                                     "dev.weliquid.feature.BackdropNegativeReplayChecks"], cwd=ROOT,
                                     capture_output=True, text=True, encoding="utf-8", errors="replace")
             print(result.stdout + result.stderr, end="", flush=True)
             if result.returncode:

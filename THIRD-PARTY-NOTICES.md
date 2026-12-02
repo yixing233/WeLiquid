@@ -1,4 +1,4 @@
-> 本文件按 GPL-3.0 第 5 条与各第三方许可的署名要求，列出 WeLiquid（MindLink）使用或改编的第三方作品。
+> 本文件按 GPL-3.0 第 5 条与各第三方许可的署名要求，列出 WeLiquid使用或改编的第三方作品。
 > 「使用范围」一项如实说明该作品在本项目中的具体位置，便于审计与追溯。
 
 ## 一、上游项目（GPL-3.0）
@@ -12,7 +12,7 @@
 - 项目：https://github.com/Ql1121/Wex
 - 作者：Ql1121
 - 许可：GNU General Public License v3.0
-- 使用范围：本项目历史基础工程的原始来源。以下核心模块的设计与演进源自 Wex（现已重构为 `app/src/main/java/dev/mindlink/` 下的纯 Java 源码，历史卡片页已统一迁入 Material 3 设置与侧栏）：
+- 使用范围：本项目历史基础工程的原始来源。以下核心模块的设计与演进源自 Wex（现已重构为 `app/src/main/java/dev/weliquid/` 下的纯 Java 源码，历史卡片页已统一迁入 Material 3 设置与侧栏）：
   `TopBarFeature`、`TopBarScanFeature`、`TabBackgroundFeature`、`ImagePicker`、
   `WexStore`、`HookEntry`、`SettingsPanelHelper`、`DexKitAutoAdapt`、`AdaptProgressCard` 及 `MainActivity`。
 
@@ -22,7 +22,7 @@
 - 作者：Ujhhgtg（WeKit Fork 维护者）及其上游贡献者
   （WeKit 自身声明其上游为 https://github.com/cwuom/WeKit）
 - 许可：GNU General Public License v3.0
-- 使用范围：以下功能为参照 WeKit 的实现思路改写为 Java 并适配本项目（位于 `app/src/main/java/dev/mindlink/feature/`）：
+- 使用范围：以下功能为参照 WeKit 的实现思路改写为 Java 并适配本项目（位于 `app/src/main/java/dev/weliquid/feature/`）：
 
   | 本项目文件 | WeKit 参考实现 | 说明 |
   |---|---|---|
@@ -40,7 +40,7 @@
   以上 Java 文件为参照设计并改写适配的实现，功能设计与部分配置键名沿用 WeKit，特此声明。
 
 - **直接复制并修改的侧栏 Compose 源码（2026-11-14）**：
-  `app/src/main/java/dev/mindlink/sidepanel/vendor/wekit/` 中的
+  `app/src/main/java/dev/weliquid/sidepanel/vendor/wekit/` 中的
   `HomeSidePanelHome.kt`（Home LazyColumn、58dp 资料头、32dp 顶栏资料）、
   `HomeSidePanelContent.kt`（右侧 28dp 圆角 Surface）、`HomeSidePanelCardFrame.kt`、
   `HomeSidePanelDataCards.kt`（日期/农历、天气、钱包、一言）、`HomeSidePanelActionCards.kt`、
@@ -62,7 +62,7 @@
 ## 二、桌面与渐进模糊设计参考
 
 - HyperChanger（https://github.com/ColdP/HyperChanger，Copyright 2026 btm_m，Apache-2.0）：
-  `app/src/main/java/dev/mindlink/compose/` 的 Kotlin 设置与桌面关于页沿用其分组与页面结构；
+  `app/src/main/java/dev/weliquid/compose/` 的 Kotlin 设置与桌面关于页沿用其分组与页面结构；
   `LiquidTopScaffold.kt` 的渐进顶栏模糊与微信内顶栏使用的 `ProgressiveTopBlur.java`
   （渐进 Backdrop 模糊，`ProgressiveBlurLayer`）由其实现移植、适配。保留来源与许可，
   不复制其 logo、字标、作者头像或 MIUI 私有混色接口。
@@ -79,14 +79,14 @@
 
 - 项目：https://lucide.dev （https://github.com/lucide-icons/lucide）
 - 许可：ISC License；其中源自 Feather 的图标另附 MIT 许可（Copyright (c) 2013-present Cole Bemis），
-  两段许可原文均随 APK 分发于 `assets/mindlink/licenses/LUCIDE-ISC.txt`
+  两段许可原文均随 APK 分发于 `assets/weliquid/licenses/LUCIDE-ISC.txt`
 - Copyright (c) 2026 Lucide Icons and Contributors
 - 版本：lucide-static 1.77.0 的 `icon-nodes.json`
 - 使用范围：全模块唯一的线性矢量图标来源。由 `scripts/import_lucide_icons.py`
   把 SVG 元素（path/circle/rect/line/polyline 等，含弧线）统一转换为绝对坐标的 M/L/C/Z，生成：
-  - `app/src/main/java/dev/mindlink/feature/LucideIcons.java`：View 侧图标键（聊天工具栏、「+」菜单、顶栏、侧栏），运行期用 `Path` + `Canvas.drawPath` 描边渲染。
-  - `app/src/main/java/dev/mindlink/feature/NavigationIcons.java`：首页底栏 4 个页签（house、book-user、compass、user）。
-  - `app/src/main/java/dev/mindlink/ui/LucideIcons.kt`：桌面入口、致谢页、「Mdl 设置」与侧滑面板 Compose 界面的 `ImageVector`。
+  - `app/src/main/java/dev/weliquid/feature/LucideIcons.java`：View 侧图标键（聊天工具栏、「+」菜单、顶栏、侧栏），运行期用 `Path` + `Canvas.drawPath` 描边渲染。
+  - `app/src/main/java/dev/weliquid/feature/NavigationIcons.java`：首页底栏 4 个页签（house、book-user、compass、user）。
+  - `app/src/main/java/dev/weliquid/ui/LucideIcons.kt`：桌面入口、致谢页、「Mdl 设置」与侧滑面板 Compose 界面的 `ImageVector`。
   生成时逐图与原 SVG 光栅化比对，像素一致（仅抗锯齿边缘差异）。
 - 完整许可文本：https://github.com/lucide-icons/lucide/blob/main/LICENSE
 
@@ -135,7 +135,7 @@
 
 - 项目：https://github.com/libxposed/api （兼容框架：https://github.com/LSPosed/LSPosed ）
 - 许可：Apache License 2.0
-- 使用范围：由本地 `:libxposed-api` 编译期模块与 `app/src/main/java/dev/mindlink/xposed/` 兼容层提供 libxposed API 101 模块入口、Hook 桥接与桌面激活状态查询服务（编译期接口本身不打入最终 `classes.dex`）。
+- 使用范围：由本地 `:libxposed-api` 编译期模块与 `app/src/main/java/dev/weliquid/xposed/` 兼容层提供 libxposed API 101 模块入口、Hook 桥接与桌面激活状态查询服务（编译期接口本身不打入最终 `classes.dex`）。
 - 完整许可文本：https://www.apache.org/licenses/LICENSE-2.0.txt
 
 ## 四、免责与合规说明

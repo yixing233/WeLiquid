@@ -62,7 +62,7 @@ def main():
         parser.error("--jdk must point to a JDK containing bin/javac and bin/java")
     common = sorted((TESTS / "common").rglob("*.java"))
     failures = []
-    with tempfile.TemporaryDirectory(prefix="mindlink-text-status-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-text-status-") as temporary:
         for suite, production, entrypoint, cases in (
             ("bridge", "TextStatusBridge", "TextStatusChecks", BRIDGE_CASES),
             ("profile", "SelfProfile", "SelfProfileChecks", PROFILE_CASES),
@@ -75,7 +75,7 @@ def main():
             classes = Path(temporary) / suite
             classes.mkdir()
             sources = common + sorted((TESTS / suite).rglob("*.java"))
-            sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (production + ".java")]
+            sources += [ROOT / "app/src/main/java/dev/weliquid/feature" / (production + ".java")]
             print(f"Compile real {production}.java ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US",
                             "-encoding", "UTF-8", "-sourcepath", str(TESTS / suite),
@@ -85,7 +85,7 @@ def main():
                 continue
             for case in selected:
                 code = execute([str(java), "-cp", str(classes),
-                                "dev.mindlink.feature." + entrypoint, case])
+                                "dev.weliquid.feature." + entrypoint, case])
                 if code:
                     failures.append(f"{suite}/{case} (exit {code})")
     if failures:

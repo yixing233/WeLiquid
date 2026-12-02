@@ -13,13 +13,13 @@ import settings_systembar_checks as bar_checks
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
+FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 
 def build_sources():
     menu = ROOT / "scripts/tests/menu"
     sources = bar_checks.fixtures()
-    sources.pop("dev/mindlink/feature/WechatRestartBridge.java", None)
+    sources.pop("dev/weliquid/feature/WechatRestartBridge.java", None)
     sources["android/os/Bundle.java"] = (menu / "android/os/Bundle.java").read_text(encoding="utf-8")
     sources["android/os/Process.java"] = (menu / "android/os/Process.java").read_text(encoding="utf-8")
     sources["android/app/Application.java"] = (
@@ -33,15 +33,15 @@ def build_sources():
         "public static String lastMessage; public Builder setMessage(String s){lastMessage=s;return this;}",
     )
     for name in ("QuickActionCard.java", "MarkAllReadFeature.java", "LucideIcons.java"):
-        rel = f"dev/mindlink/feature/{name}"
+        rel = f"dev/weliquid/feature/{name}"
         sources[rel] = (menu / rel).read_text(encoding="utf-8")
-    sources["dev/mindlink/xposed/XposedBridge.java"] = (
-        "package dev.mindlink.xposed;import java.util.*;public class XposedBridge {"
+    sources["dev/weliquid/xposed/XposedBridge.java"] = (
+        "package dev.weliquid.xposed;import java.util.*;public class XposedBridge {"
         "public static final List<String> logs=new ArrayList<>();"
         "public static void log(String s){logs.add(s);}}"
     )
-    sources["dev/mindlink/feature/ImagePicker.java"] = (
-        "package dev.mindlink.feature;import java.util.*;public class ImagePicker {"
+    sources["dev/weliquid/feature/ImagePicker.java"] = (
+        "package dev.weliquid.feature;import java.util.*;public class ImagePicker {"
         "public static final ImagePicker INSTANCE=new ImagePicker();"
         "public static final List<String> toasts=new ArrayList<>();"
         "public static int forceStopCalls;"
@@ -49,16 +49,16 @@ def build_sources():
         "public void toast(android.content.Context a,String s){toasts.add(s);}"
         "public static void forceStopSelf(android.content.Context c){forceStopCalls++;lastForceStop=c;}}"
     )
-    sources["dev/mindlink/compose/DesktopUi.java"] = (
-        ROOT / "scripts/tests/compose-boundary/dev/mindlink/compose/DesktopUi.java"
+    sources["dev/weliquid/compose/DesktopUi.java"] = (
+        ROOT / "scripts/tests/compose-boundary/dev/weliquid/compose/DesktopUi.java"
     ).read_text(encoding="utf-8")
-    sources["dev/mindlink/feature/TopBarFeature.java"] = (
-        "package dev.mindlink.feature;public class TopBarFeature {"
+    sources["dev/weliquid/feature/TopBarFeature.java"] = (
+        "package dev.weliquid.feature;public class TopBarFeature {"
         "public static final TopBarFeature INSTANCE=new TopBarFeature();"
         "public void applyTopBar(android.app.Activity a){}}"
     )
-    sources["dev/mindlink/feature/FeatureDiagnostics.java"] = (
-        ROOT / "scripts/tests/dashboard/dev/mindlink/feature/FeatureDiagnostics.java"
+    sources["dev/weliquid/feature/FeatureDiagnostics.java"] = (
+        ROOT / "scripts/tests/dashboard/dev/weliquid/feature/FeatureDiagnostics.java"
     ).read_text(encoding="utf-8")
     return sources
 
@@ -88,8 +88,8 @@ def checks(jdk, out):
             "PlusMenuExtra",
         )
     ]
-    real_sources += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
-    real_sources.append(ROOT / "scripts/tests/restart/dev/mindlink/feature/WechatRestartChecks.java")
+    real_sources += [ROOT / "app/src/main/java/dev/weliquid/ui/WeLiquidColors.java"]
+    real_sources.append(ROOT / "scripts/tests/restart/dev/weliquid/feature/WechatRestartChecks.java")
 
     compile_cmd = [
         str(jdk / "bin/javac.exe"),
@@ -117,7 +117,7 @@ def checks(jdk, out):
         "-ea",
         "-cp",
         str(classes),
-        "dev.mindlink.feature.WechatRestartChecks",
+        "dev.weliquid.feature.WechatRestartChecks",
         str(out),
     ]
     run = subprocess.run(run_cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -129,7 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", required=True, type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mindlink-restart-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-restart-") as temporary:
         return checks(args.jdk, Path(temporary))
 
 

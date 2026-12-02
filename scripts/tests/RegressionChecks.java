@@ -2,9 +2,9 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Base64;
-import dev.mindlink.WexStore;
-import dev.mindlink.feature.LocationPrivacy;
-import dev.mindlink.feature.LogPreview;
+import dev.weliquid.WexStore;
+import dev.weliquid.feature.LocationPrivacy;
+import dev.weliquid.feature.LogPreview;
 
 public final class RegressionChecks {
     private static void check(boolean condition, String message) {

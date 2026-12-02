@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "scripts/tests/profile-config"
-PRODUCTION = ROOT / "app/src/main/java/dev/mindlink/feature"
+PRODUCTION = ROOT / "app/src/main/java/dev/weliquid/feature"
 BRIDGE_CASES = (
     "unique-instance-target", "first-callback-during-hook", "failed-first-callback",
     "collision", "missing-target", "static-target", "abstract-target",
@@ -80,7 +80,7 @@ def check_metadata_signatures(jdk):
     if aar is None:
         raise RuntimeError("Cached dexkit-2.0.7.aar not found in Gradle cache")
     javap = jdk / ("bin/javap.exe" if (jdk / "bin/javap.exe").is_file() else "bin/javap")
-    with zipfile.ZipFile(aar) as zf, tempfile.TemporaryDirectory(prefix="mindlink-dexkit-javap-") as td:
+    with zipfile.ZipFile(aar) as zf, tempfile.TemporaryDirectory(prefix="weliquid-dexkit-javap-") as td:
         jar = Path(td) / "classes.jar"
         jar.write_bytes(zf.read("classes.jar"))
         out = subprocess.check_output([str(javap), "-cp", str(jar), *SIGNATURES.keys()],
@@ -119,11 +119,11 @@ def main():
             return 1
     common = sorted((TESTS / "common").rglob("*.java")) + [ROOT / relative for relative in (
         "scripts/tests/database-capture/common/android/database/Cursor.java",
-        "scripts/tests/database-capture/common/dev/mindlink/xposed/XC_MethodHook.java",
-        "scripts/tests/database-capture/common/dev/mindlink/xposed/callbacks/XC_LoadPackage.java",
+        "scripts/tests/database-capture/common/dev/weliquid/xposed/XC_MethodHook.java",
+        "scripts/tests/database-capture/common/dev/weliquid/xposed/callbacks/XC_LoadPackage.java",
     )]
     from contextlib import nullcontext
-    workspace = nullcontext(args.classes_dir) if args.classes_dir else tempfile.TemporaryDirectory(prefix="mindlink-profile-config-")
+    workspace = nullcontext(args.classes_dir) if args.classes_dir else tempfile.TemporaryDirectory(prefix="weliquid-profile-config-")
     with workspace as temporary:
         for suite, entrypoint, cases in (
             ("bridge", "ProfileConfigChecks", BRIDGE_CASES),
@@ -143,7 +143,7 @@ def main():
                 sources += [path for path in sorted((ROOT / "scripts/tests/resolver/android").rglob("*.java"))
                             if path.name not in ("Cursor.java", "Looper.java")]
                 sources += [ROOT / "scripts/tests/menu/android/os/Build.java",
-                            ROOT / "scripts/tests/dev/mindlink/WexStore.java"]
+                            ROOT / "scripts/tests/dev/weliquid/WexStore.java"]
             sources += [PRODUCTION / (name + ".java") for name in production]
             print(f"Compile real {', '.join(production)} ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US", "-encoding", "UTF-8",
@@ -157,7 +157,7 @@ def main():
                 if args.cases and case not in args.cases:
                     continue
                 print(f"CASE {suite}/{case}", flush=True)
-                code = execute([str(java), "-cp", str(classes), "dev.mindlink.feature." + entrypoint, case])
+                code = execute([str(java), "-cp", str(classes), "dev.weliquid.feature." + entrypoint, case])
                 if code:
                     failures.append(f"{suite}/{case} (exit {code})")
     if failures:

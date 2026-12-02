@@ -13,7 +13,7 @@ public class Context {
     public Resources getResources() { return resources; }
     public android.content.res.AssetManager getAssets() { return new android.content.res.AssetManager(); }
     public android.content.pm.PackageManager getPackageManager() { return packages; }
-    public String getPackageName() { return "dev.mindlink"; }
+    public String getPackageName() { return "dev.weliquid"; }
     public android.content.pm.ApplicationInfo getApplicationInfo() { return new android.content.pm.ApplicationInfo(); }
     public Object getSystemService(String name) {
         if (CLIPBOARD_SERVICE.equals(name)) return clipboard;

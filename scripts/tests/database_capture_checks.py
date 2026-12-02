@@ -37,7 +37,7 @@ def execute(command):
 
 
 def check_loader_smali():
-    path = ROOT / "app/src/main/java/dev/mindlink/xposed/HookEntry.java"
+    path = ROOT / "app/src/main/java/dev/weliquid/xposed/HookEntry.java"
     before = hashlib.sha256(path.read_bytes()).hexdigest()
     actual = path.read_text(encoding="utf-8")
     assert 'TARGET_PACKAGE = "com.tencent.mm"' in actual
@@ -71,7 +71,7 @@ def main():
     if not javac.is_file() or not java.is_file():
         parser.error("--jdk must contain bin/javac and bin/java")
     failures = []
-    with tempfile.TemporaryDirectory(prefix="mindlink-database-capture-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-database-capture-") as temporary:
         for suite, production, entrypoint, cases in (
             ("database", ("HostDatabaseBridge", "ReadOnlySql"), "DatabaseCaptureChecks", DATABASE_CASES),
             ("bootstrap", ("FeatureBootstrap",), "FeatureBootstrapChecks", BOOTSTRAP_CASES),
@@ -82,7 +82,7 @@ def main():
             classes.mkdir()
             sources = sorted((TESTS / "common").rglob("*.java"))
             sources += sorted((TESTS / suite).rglob("*.java"))
-            sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (name + ".java")
+            sources += [ROOT / "app/src/main/java/dev/weliquid/feature" / (name + ".java")
                         for name in production]
             print(f"Compile real {', '.join(production)} ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US",
@@ -95,7 +95,7 @@ def main():
                 if args.case and case not in args.case:
                     continue
                 code = execute([str(java), "-cp", str(classes),
-                                "dev.mindlink.feature." + entrypoint, case])
+                                "dev.weliquid.feature." + entrypoint, case])
                 if code:
                     failures.append(f"{suite}/{case} (exit {code})")
     if failures:

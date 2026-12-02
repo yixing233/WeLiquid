@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
+FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 SOURCES = {
 "android/os/Looper.java": r'''package android.os;
@@ -157,7 +157,7 @@ public class LayerDrawable extends Drawable {
 public class ColorDrawable extends Drawable {}''',
 "android/widget/ImageView.java": r'''package android.widget;
 import android.graphics.drawable.Drawable;
-import dev.mindlink.xposed.XposedBridge;
+import dev.weliquid.xposed.XposedBridge;
 public class ImageView extends android.view.View {
     private Drawable drawable;
     public Drawable getDrawable() { return drawable; }
@@ -173,7 +173,7 @@ public class ImageView extends android.view.View {
         }
     }
 }''',
-"dev/mindlink/WexStore.java": r'''package dev.mindlink;
+"dev/weliquid/WexStore.java": r'''package dev.weliquid;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -184,7 +184,7 @@ public class WexStore {
     public void putBool(String key, boolean val) { flags.put(key, val); }
     public void putString(String key, String val) { strings.put(key, val); }
 }''',
-"dev/mindlink/xposed/XC_MethodHook.java": r'''package dev.mindlink.xposed;
+"dev/weliquid/xposed/XC_MethodHook.java": r'''package dev.weliquid.xposed;
 import java.lang.reflect.Member;
 public class XC_MethodHook {
     public static class MethodHookParam {
@@ -199,7 +199,7 @@ public class XC_MethodHook {
     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
     protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
 }''',
-"dev/mindlink/xposed/XposedBridge.java": r'''package dev.mindlink.xposed;
+"dev/weliquid/xposed/XposedBridge.java": r'''package dev.weliquid.xposed;
 import java.lang.reflect.Member;
 import java.util.*;
 public class XposedBridge {
@@ -228,7 +228,7 @@ public class XposedBridge {
         dispatchAfterResult(m, receiver, args, null);
     }
 }''',
-"dev/mindlink/feature/HostTargetResolver.java": r'''package dev.mindlink.feature;
+"dev/weliquid/feature/HostTargetResolver.java": r'''package dev.weliquid.feature;
 import java.lang.reflect.Method;
 import java.util.*;
 public class HostTargetResolver {
@@ -286,7 +286,7 @@ public class MultiFloatAvatarDrawable extends u {
 }''',
 "com/tencent/mm/pluginsdk/ui/a.java": r'''package com.tencent.mm.pluginsdk.ui;
 import android.widget.ImageView;
-import dev.mindlink.xposed.XposedBridge;
+import dev.weliquid.xposed.XposedBridge;
 public class a {
     public static float lastDeliveredRatio = -1f;
     public static void b(ImageView iv, String user) {
@@ -316,7 +316,7 @@ public class a {
 }''',
 "com/tencent/mm/feature/avatar/w.java": r'''package com.tencent.mm.feature.avatar;
 import android.widget.ImageView;
-import dev.mindlink.xposed.XposedBridge;
+import dev.weliquid.xposed.XposedBridge;
 public class w {
     public static float lastFeatureRatio = -1f;
     public void aa(ImageView iv, String user) {
@@ -347,7 +347,7 @@ public class w {
 "com/tencent/mm/ui/conversation/ConversationListView.java": r'''package com.tencent.mm.ui.conversation;
 import android.widget.AbsListView;
 import android.widget.ListView;
-import dev.mindlink.xposed.XposedBridge;
+import dev.weliquid.xposed.XposedBridge;
 public class ConversationListView extends ListView {
     public ConversationListView() {
         try {
@@ -381,7 +381,7 @@ public class ConversationListView extends ListView {
 "com/tencent/mm/ui/conversation/MvvmConversationAdapter.java": r'''package com.tencent.mm.ui.conversation;
 import android.view.View;
 import android.view.ViewGroup;
-import dev.mindlink.xposed.XposedBridge;
+import dev.weliquid.xposed.XposedBridge;
 public class MvvmConversationAdapter {
     public View getView(int position, View convertView, ViewGroup parent) {
         try {
@@ -432,7 +432,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", required=True, type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mindlink-avatar-corner-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-avatar-corner-") as temporary:
         base = Path(temporary)
         src, classes = base / "src", base / "classes"
         classes.mkdir(parents=True)
@@ -444,7 +444,7 @@ def main():
         test_sources = list((ROOT / "scripts/tests/avatar-corner").rglob("*.java"))
         all_sources = sorted(src.rglob("*.java")) + production + sorted(test_sources)
         run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, all_sources)])
-        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.AvatarCornerChecks"])
+        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.weliquid.feature.AvatarCornerChecks"])
     return 0
 
 

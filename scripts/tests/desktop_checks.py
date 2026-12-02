@@ -16,14 +16,14 @@ def checks(jdk, output):
     classes = output / "classes"
     classes.mkdir(exist_ok=True)
     names = ["PlusMenuExtra", "SettingsTheme", "AboutPageBuilder", "ComposePayloadBridge", "WechatRestartBridge"]
-    sources = [ROOT / "app/src/main/java/dev/mindlink/feature" / (name + ".java") for name in names]
-    sources += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
+    sources = [ROOT / "app/src/main/java/dev/weliquid/feature" / (name + ".java") for name in names]
+    sources += [ROOT / "app/src/main/java/dev/weliquid/ui/WeLiquidColors.java"]
     sources += sorted((ROOT / "scripts/tests/menu").rglob("*.java"))
     sources += [source for source in sorted((ROOT / "scripts/tests/compose-boundary").rglob("*.java"))
                 if source.name != "ApplicationInfo.java"]
-    sources += [ROOT / "scripts/tests/dashboard/dev/mindlink/WexStore.java",
-                ROOT / "scripts/tests/dashboard/dev/mindlink/feature/FeatureDiagnostics.java",
-                ROOT / "scripts/tests/dashboard/dev/mindlink/feature/ImagePicker.java"]
+    sources += [ROOT / "scripts/tests/dashboard/dev/weliquid/WexStore.java",
+                ROOT / "scripts/tests/dashboard/dev/weliquid/feature/FeatureDiagnostics.java",
+                ROOT / "scripts/tests/dashboard/dev/weliquid/feature/ImagePicker.java"]
     compile_result = subprocess.run([str(jdk / "bin/javac.exe"), "-J-Duser.language=en", "-J-Duser.country=US", "-encoding", "UTF-8", "-d", str(classes),
                                      *map(str, sources)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     (output / "compile.txt").write_text(compile_result.stdout + compile_result.stderr, encoding="utf-8")
@@ -33,7 +33,7 @@ def checks(jdk, output):
     logs = []
     for test in ("ComposeBoundaryChecks", "SettingsThemeChecks"):
         result = subprocess.run([str(jdk / "bin/java.exe"), "-cp", str(classes),
-                                 "dev.mindlink.feature." + test, str(output)],
+                                 "dev.weliquid.feature." + test, str(output)],
                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
         logs.append(result.stdout + result.stderr)
         (output / "behavior.txt").write_text("".join(logs), encoding="utf-8")
@@ -50,7 +50,7 @@ def main():
     args = parser.parse_args()
     if args.output is not None:
         return checks(args.jdk, args.output)
-    with tempfile.TemporaryDirectory(prefix="mindlink-desktop-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-desktop-") as temporary:
         return checks(args.jdk, Path(temporary))
 
 

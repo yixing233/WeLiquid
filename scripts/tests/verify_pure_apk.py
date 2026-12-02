@@ -14,29 +14,30 @@ REQUIRED_ENTRIES = (
     "META-INF/xposed/module.prop",
     "META-INF/xposed/scope.list",
     "lib/arm64-v8a/libdexkit.so",
-    "assets/mindlink/THIRD-PARTY-NOTICES.md",
-    "assets/mindlink/licenses/LUCIDE-ISC.txt",
+    "assets/weliquid/THIRD-PARTY-NOTICES.md",
+    "assets/weliquid/licenses/LUCIDE-ISC.txt",
 )
 
 EXPECTED_DEX_CLASSES = (
-    "Ldev/mindlink/xposed/ModuleEntry;",
-    "Ldev/mindlink/xposed/HookEntry;",
-    "Ldev/mindlink/feature/FeatureBootstrap;",
-    "Ldev/mindlink/feature/DiscoverPageCards;",
-    "Ldev/mindlink/feature/HomeSidePanelMultiTask;",
-    "Ldev/mindlink/feature/DexKitAutoAdapt;",
-    "Ldev/mindlink/compose/SidePanelUi;",
-    "Ldev/mindlink/compose/SettingsUi;",
-    "Ldev/mindlink/compose/DesktopUi;",
+    "Ldev/weliquid/xposed/ModuleEntry;",
+    "Ldev/weliquid/xposed/HookEntry;",
+    "Ldev/weliquid/feature/FeatureBootstrap;",
+    "Ldev/weliquid/feature/DiscoverPageCards;",
+    "Ldev/weliquid/feature/HomeSidePanelMultiTask;",
+    "Ldev/weliquid/feature/DexKitAutoAdapt;",
+    "Ldev/weliquid/compose/SidePanelUi;",
+    "Ldev/weliquid/compose/SettingsUi;",
+    "Ldev/weliquid/compose/DesktopUi;",
 )
 
 FORBIDDEN_DEX_PREFIXES = (
     "Lio/github/libxposed/api/",
     "Lwex/ui/core/",
+    "Ldev/mindlink/",
 )
 
 FORBIDDEN_DEX_CLASSES = (
-    "Ldev/mindlink/feature/ComposePayloadLoader;",
+    "Ldev/weliquid/feature/ComposePayloadLoader;",
 )
 
 
@@ -50,7 +51,7 @@ def parse_cert_sha256(verify_output: str) -> str:
 
 def collect_dex_classes(apk_path: pathlib.Path, dexdump: pathlib.Path, dex_names: list[str]) -> set[str]:
     classes: set[str] = set()
-    with zipfile.ZipFile(apk_path) as zf, tempfile.TemporaryDirectory(prefix="mindlink-verify-") as td:
+    with zipfile.ZipFile(apk_path) as zf, tempfile.TemporaryDirectory(prefix="weliquid-verify-") as td:
         for dex_name in dex_names:
             dex_file = pathlib.Path(td) / dex_name
             dex_file.write_bytes(zf.read(dex_name))

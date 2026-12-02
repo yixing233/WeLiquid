@@ -9,8 +9,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelDataCards.kt",
       "sourceSha256": "0004f4b0aba45a75dae957763bf8401af960e379e09d67dd24b3b8cd2bab092a",
       "sourceLines": 760,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelDataCards.kt",
-      "targetSha256": "9b54a4ef5e123c49a9cbeb2364272b46f6ae74da71a88a6cac9c0b2bc1298b3e",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelDataCards.kt",
+      "targetSha256": "9f3ce784a2e2ccddc0a1f50c345efb2546c600db0d76f152840ee3b6f24f8c7f",
       "modifications": "resource namespace and platform localized context/error text only; DateTime/Weather/Wallet/Hitokoto bodies retained; 2026-11-24: display configured district and location precision status.",
       "diff": "HomeSidePanelDataCards.kt.patch"
     },
@@ -18,17 +18,17 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelCardFrame.kt",
       "sourceSha256": "0123433d60a6bbfe00e1ac578f881171b96815c45741d712fbcaaec8f5f0832c",
       "sourceLines": 172,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelCardFrame.kt",
-      "targetSha256": "d691a65014ba4db8fb1e3b5042c562affec7468890234e97e17341ac03e385d8",
-      "modifications": "shared MindLink Material3 card surface; badge actions and animation bodies retained; drag preview preserves recorded drawing and dimensions; original shape forwarded",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelCardFrame.kt",
+      "targetSha256": "9c43f54a7dc71e17422c60fa326162e0a8e2b7478b2d64f497f8e05e69c061d2",
+      "modifications": "shared WeLiquid Material3 card surface; badge actions and animation bodies retained; drag preview preserves recorded drawing and dimensions; original shape forwarded",
       "diff": "HomeSidePanelCardFrame.kt.patch"
     },
     {
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelLunarDate.kt",
       "sourceSha256": "2a460d968acb4a8e5b580276dd1bad29a6cabe1dbfef8137be72fe9cfa9ee3af",
       "sourceLines": 55,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelLunarDate.kt",
-      "targetSha256": "141b849d4e87c8fac29f20e787cdfac6dfff29a3d7c3579d4d1ceb0214f6cf49",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelLunarDate.kt",
+      "targetSha256": "748f8138abb112f5f76c47a29d0c51dc0468a78a3a8574b81bc5c0f40e53b7c0",
       "modifications": "package only; ICU lunar calendar calculation and formatter unchanged",
       "diff": "HomeSidePanelLunarDate.kt.patch"
     },
@@ -36,8 +36,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelPreview.kt",
       "sourceSha256": "4e702d039de8bb89534af8d915f1230614c6f033e63eb1db7909a18faf6be95a",
       "sourceLines": 28,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelPreview.kt",
-      "targetSha256": "3fc0c9b1d85ce79db3427d34a6d6a84102d643535f2313872e9053ae5316ae3e",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelPreview.kt",
+      "targetSha256": "240de50c8db6b733a55a2451d888bcdb2b25aac11680162e814da69e54f153b8",
       "modifications": "package only; original content variants retained",
       "diff": "HomeSidePanelPreview.kt.patch"
     },
@@ -45,8 +45,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelLayout.kt",
       "sourceSha256": "537fead6aba1a166fffeedde4d0963d5663838308e98eed6a5c6e2990668d6c6",
       "sourceLines": 308,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelLayout.kt",
-      "targetSha256": "379833ced9e8c0597398952a6363e5b511719392eb1c8853b9fa98e5db30db8f",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelLayout.kt",
+      "targetSha256": "2dc802993cc38a262cfac806270ddf7c6a24ecacb30cf2f8d385b6ec9ec409ef",
       "modifications": "retain original card/action/image models and constants; serialization/codec/host migration omitted; config-only weather city nullable during loading; 2026-12-01: add FLOATING_WINDOW action kind",
       "diff": "HomeSidePanelLayout.kt.patch"
     },
@@ -54,8 +54,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelWeather.kt",
       "sourceSha256": "2d2207a28725be0530a4379030ebe0624441055692ea175d56143f40c7663abe",
       "sourceLines": 727,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelWeather.kt",
-      "targetSha256": "808d5bdffbcd1bd42f495fcb2ae3b3c2caa04d239261c637a041a83a6a1e6e0b",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelWeather.kt",
+      "targetSha256": "03e00dba4f0692b7520ff0ea6539200418819632f9088cd56f2f12c646370fef",
       "modifications": "full display models and original icon-code mapping only; network/location/database/services/default city omitted; errors are platform strings; 2026-11-21: Xiaomi v3 code 32 maps to fog.; 2026-11-24: add location source, fix accuracy and place picker state.",
       "diff": "HomeSidePanelWeather.kt.patch"
     },
@@ -63,8 +63,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelWallet.kt",
       "sourceSha256": "2dd67606a43a8f7336064346562849708c34c09383e9d90fde12357d9d0d28b5",
       "sourceLines": 97,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelWallet.kt",
-      "targetSha256": "c48c59ca70de801887c3299aa49efc54d34b432d27cb84ab9c8d55e1fe4be36f",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelWallet.kt",
+      "targetSha256": "06589e7bcad7a09e8d2428d40d32b745b2942dae11a1b82e58335ad84b61408e",
       "modifications": "original balance display state/toggle/reset/decimal formatter only; host cache service/hook not copied",
       "diff": "HomeSidePanelWallet.kt.patch"
     },
@@ -72,8 +72,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelHitokoto.kt",
       "sourceSha256": "5c6f7e24b470e15811e3e5910a9d09724f219a1bd4351ab1c22e6ea3a37c4427",
       "sourceLines": 252,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelHitokoto.kt",
-      "targetSha256": "6601cf440c3d0359c8a2393ae0ffd176069eb4a10bc3b9c2c956cff679e3a74b",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelHitokoto.kt",
+      "targetSha256": "cbe68cedc132f203ba998068712930baa3b9f763530699a94f07db955168d2e5",
       "modifications": "retain full snapshot/settings/loading-ready-error models; no network client, request pool or host service copied",
       "diff": "HomeSidePanelHitokoto.kt.patch"
     },
@@ -81,8 +81,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelHome.kt",
       "sourceSha256": "ff39ce97b45033e4b45ef4ca23b13ccaf5ad80260e6956fc79a984c9d9095ff4",
       "sourceLines": 722,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelHome.kt",
-      "targetSha256": "15f6104caabf558cb8dfabe73f7cb8e21058e46c0dd6eaff29874c43f85ce096",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelHome.kt",
+      "targetSha256": "e7d6a72168390f9ca915c822a7161d645abca7ae4c255aa2ec77486fdb44c31b",
       "modifications": "original LazyColumn, in-place editor pulse, 58dp header, 32dp toolbar and all card dispatch retained; drag/full editor host omitted; typed callbacks/platform Bitmap bind existing host; 2026-11-21: list-owned long press, overlay draft reorder, edge scrolling and accessible move actions.; drag preview preserves recorded drawing and dimensions; original shape forwarded; 2026-11-22: image cards dispatch to the shared card editor; 2026-11-24: pinned blurred profile header and explicit edit action; 2026-12-01: dynamic floating windows card above cards in display mode",
       "diff": "HomeSidePanelHome.kt.patch"
     },
@@ -90,8 +90,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelContent.kt",
       "sourceSha256": "2c8103c5ce59416ba4b86ef8042be42eb2600308bf6aa81866641e74fccc7262",
       "sourceLines": 221,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelContent.kt",
-      "targetSha256": "259b641e85aeda2c575d7fda6410a432231a10b5b22373b1680f0f40ab31d7ec",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelContent.kt",
+      "targetSha256": "6c5858282325dc8ceaf4c15bbb4cf86475e650f36f3c773b9e61f319623a9993",
       "modifications": "retain exact fill-size Material3 surface with topEnd/bottomEnd 28dp and original loading; 2026-11-16: editor routes (edit_home/add_card/card_settings) render inside the SAME Compose root, replacing the removed Java LinearLayout editor (WeKit HomeSidePanelEditor semantics); 2026-11-21: one composition call site retains list gestures across entering and leaving edit mode.",
       "diff": "HomeSidePanelContent.kt.patch"
     },
@@ -99,8 +99,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelActionCards.kt",
       "sourceSha256": "e1e5355eebfff15489f7a4016dc0dcb7ab5fc0a5f5a2e4be54ceb47c3b104bd4",
       "sourceLines": 584,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelActionCards.kt",
-      "targetSha256": "b034577029b860274966ea45a9c5022a0dbb94b1c7af565fa4a9417e08be3b12",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelActionCards.kt",
+      "targetSha256": "639467dbd4da45495e4330d488198dde89e133b74be2866247efb3ce46a19766",
       "modifications": "original FlowRow 3-column tiles/ListItems, shapes, spacing, badges and reflow animation retained; only drag insertion gaps/dragged preview omitted",
       "diff": "HomeSidePanelActionCards.kt.patch"
     },
@@ -108,8 +108,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelActions.kt",
       "sourceSha256": "eed8ae0ccd53ee117967323da0b0fa712daceaf3f33e11d7a09c812ff387ebaa",
       "sourceLines": 208,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelActions.kt",
-      "targetSha256": "b8017658f9e4e589b2e4b2027454266832d254e46ff14bec9f3c508f0f5606d2",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelActions.kt",
+      "targetSha256": "392efc305e5b61a1bfcccc4f456dd2c329dd478e075976c62814dccf072a420e",
       "modifications": "original enum-label-MaterialSymbols mapping only; all native action/payment/service executor code remains in Java callbacks; 2026-12-01: add FLOATING_WINDOW spec using Lucide Layers icon",
       "diff": "HomeSidePanelActions.kt.patch"
     },
@@ -117,8 +117,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelImageCard.kt",
       "sourceSha256": "9c58967bc6be68e269225dd41f120e9e58d1057e5f7dc774d42338845ca13ce9",
       "sourceLines": 418,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelImageCard.kt",
-      "targetSha256": "e71718d5e5848b971cec3214986fc0aa69e470c75bebba13aa1f6c7cddb37748",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelImageCard.kt",
+      "targetSha256": "1e0c9257e3fcbdcb1d5e9229fb5de12d149503877116efa873a328ab8b78b01a",
       "modifications": "original image shape/heights/scale modes/placeholders/resize/dropdown bodies retained; already-decoded platform Bitmap replaces file/Coil/global image loader (no image networking); 2026-11-21: image resize claims gesture ownership; 2026-11-22: image badge exposes the shared card editor.",
       "diff": "HomeSidePanelImageCard.kt.patch"
     },
@@ -126,8 +126,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/ui/content/m3/DropDownMenuWidget.kt",
       "sourceSha256": "af8ad9ae5ef2e10e2b4e8bac29d2973f9608ede6079efc84287ec8745921baf5",
       "sourceLines": 102,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelImageDropdown.kt",
-      "targetSha256": "1e4faf868383e9f672d0ba0305618101cc92eb864602c566606bedc8f471c579",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelImageDropdown.kt",
+      "targetSha256": "53ba6a9d81d54164013cba6d7346a8c2cbb2d2e00b40390abbd0c3137f5e0d0d",
       "modifications": "retain original GPL-3.0 InstallerX Revived expressive option dropdown used by WeKit image badge; omit unrelated BaseWidget",
       "diff": "HomeSidePanelImageDropdown.kt.patch"
     },
@@ -135,8 +135,8 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/features/items/beautify/home_screen_panel/HomeSidePanelDragState.kt",
       "sourceSha256": "3c64c34a53e37a7b9ded8b643e614e8dfb3156b72c97369a02539d40b6934882",
       "sourceLines": 603,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelPointerLifecycle.kt",
-      "targetSha256": "2f4ddc0a99463cd59bb5012faa4ea65569816627e37519169e981f7b0f875d01",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelPointerLifecycle.kt",
+      "targetSha256": "90752bb6bfc11cbb113075a41fc602d44fc848967fa6ac81d6f42d4208761436",
       "modifications": "original pointer up/cancel decision only, required by image resize; not the drag host",
       "diff": "HomeSidePanelPointerLifecycle.kt.patch"
     },
@@ -144,9 +144,9 @@
       "source": "app/src/main/java/dev/ujhhgtg/wekit/ui/utils/theme/InjectedUiTheme.kt",
       "sourceSha256": "3ef246258f3440e43a04a4c1c30a970ea41856f9add8a0f192b62301e28f1b72",
       "sourceLines": 43,
-      "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelTheme.kt",
-      "targetSha256": "0a8f9c6bcf004877690d861e51f158fbb27d1ce3b7c67243e64dde6cd6c095cc",
-      "modifications": "delegate to the shared MindLink Material3 theme and expressive motion; no host dependencies",
+      "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelTheme.kt",
+      "targetSha256": "30f9b58c58d37f97e308bbe1916d6ef3361ed07d4a498a0edc23fa0080d75dd6",
+      "modifications": "delegate to the shared WeLiquid Material3 theme and expressive motion; no host dependencies",
       "diff": "HomeSidePanelTheme.kt.patch"
     },
     {
@@ -383,7 +383,7 @@
   ],
   "resourceAssetsLicense": "WeKit project GPL-3.0-only; only strings/arrays, no brand/avatar/banner/image assets copied",
   "icons": {
-    "current": "Lucide 1.77.0 (lucide-static icon-nodes.json), ISC, Copyright (c) Lucide Icons and Contributors; generated into src/main/java/dev/mindlink/ui/LucideIcons.kt by scripts/import_lucide_icons.py",
+    "current": "Lucide 1.77.0 (lucide-static icon-nodes.json), ISC, Copyright (c) Lucide Icons and Contributors; generated into src/main/java/dev/weliquid/ui/LucideIcons.kt by scripts/import_lucide_icons.py",
     "removed2026-11-22": {
       "sha256": "dbbc3443518e326dd717583ad8e5451b3e3ceab1ef3e01ab7faf325b187e9fe9",
       "wrapperLicense": "MIT (Composable Horizons composeicons 2.2.1, cached POM)",
@@ -394,7 +394,7 @@
   "localAdaptations": {
     "date": "2026-11-21",
     "baseCommit": "deaed13eebc74d48a6fb0f363f5adbef4025a178",
-    "diff": "mindlink-material3.patch",
+    "diff": "weliquid-material3.patch",
     "description": "Shared Material3 theme, card surfaces and editor switch rows"
   },
   "notCopied": [

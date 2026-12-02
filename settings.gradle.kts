@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MindLink"
+rootProject.name = "WeLiquid"
 include(":libxposed-api", ":app")

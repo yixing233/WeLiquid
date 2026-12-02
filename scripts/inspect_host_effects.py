@@ -1,4 +1,4 @@
-"""Collect content-free MindLink hook stages and read-only LSPosed enable/scope evidence.
+"""Collect content-free WeLiquid hook stages and read-only LSPosed enable/scope evidence.
 
 Device logs are filtered to module tags before collection, then reduced to known
 stages, error types and counters. No original log lines, user profiles, SQL
@@ -69,21 +69,21 @@ def framework_state(connection, user_id=0):
         state_cols = {row[1] for row in connection.execute("PRAGMA table_info(modules_state)")}
         if not {"module_pkg_name", "user_id", "enabled", "scope_request_blocked"} <= state_cols:
             return {"snapshot_stable": True, "supported_schema": False}
-        row = connection.execute("SELECT apk_path FROM modules WHERE module_pkg_name=?", ("dev.mindlink",)).fetchone()
+        row = connection.execute("SELECT apk_path FROM modules WHERE module_pkg_name=?", ("dev.weliquid",)).fetchone()
         result["module_found"] = row is not None
         if row:
-            state = connection.execute("SELECT enabled,scope_request_blocked FROM modules_state WHERE module_pkg_name=? AND user_id=?", ("dev.mindlink", user_id)).fetchone()
+            state = connection.execute("SELECT enabled,scope_request_blocked FROM modules_state WHERE module_pkg_name=? AND user_id=?", ("dev.weliquid", user_id)).fetchone()
             result["enable_record_found"] = state is not None
             result["module_enabled"] = bool(state[0]) if state else None
             result["scope_request_blocked"] = bool(state[1]) if state else None
             result["recorded_apk_path"] = row[0]
-            result["wechat_scope_present"] = connection.execute("SELECT 1 FROM scope WHERE module_pkg_name=? AND app_pkg_name=? AND user_id=? LIMIT 1", ("dev.mindlink", "com.tencent.mm", user_id)).fetchone() is not None
+            result["wechat_scope_present"] = connection.execute("SELECT 1 FROM scope WHERE module_pkg_name=? AND app_pkg_name=? AND user_id=? LIMIT 1", ("dev.weliquid", "com.tencent.mm", user_id)).fetchone() is not None
         result["schema"] = "per-user-module-state"
         return result
     if {"mid", "module_pkg_name", "enabled", "apk_path"} <= module_cols and {"mid", "app_pkg_name"} <= scope_cols:
         if user_id != 0 and "user_id" not in scope_cols:
             return {"snapshot_stable": True, "supported_schema": False}
-        row = connection.execute("SELECT mid,enabled,apk_path FROM modules WHERE module_pkg_name=?", ("dev.mindlink",)).fetchone()
+        row = connection.execute("SELECT mid,enabled,apk_path FROM modules WHERE module_pkg_name=?", ("dev.weliquid",)).fetchone()
         result["module_found"] = row is not None
         if row:
             result["module_enabled"] = bool(row[1])

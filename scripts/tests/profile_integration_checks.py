@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "scripts/tests"
-PRODUCTION = ROOT / "app/src/main/java/dev/mindlink/feature"
+PRODUCTION = ROOT / "app/src/main/java/dev/weliquid/feature"
 CASES = (
     "actual-db-field-evidence", "last-query-close-rejected",
     "class-identity-metadata", "source-version-queued-reject",
@@ -54,16 +54,16 @@ def main():
         parser.error("--jdk must contain bin/javac and bin/java")
     sources = sorted(path for path in (TESTS / "profile-config/common").rglob("*.java")
                      if path.name not in ("HostStageLog.java", "Looper.java"))  # Use integration's text-status Looper below.
-    sources += [TESTS / "profile-config/bridge/dev/mindlink/feature/HostTargetResolver.java"]
+    sources += [TESTS / "profile-config/bridge/dev/weliquid/feature/HostTargetResolver.java"]
     sources += sorted((TESTS / "profile-integration").rglob("*.java"))
     sources += [TESTS / path for path in (
         "database-capture/common/android/database/Cursor.java",
         "database-capture/common/android/content/pm/ApplicationInfo.java",
-        "database-capture/common/dev/mindlink/xposed/XC_MethodHook.java",
-        "database-capture/common/dev/mindlink/xposed/callbacks/XC_LoadPackage.java",
-        "text-status/profile/dev/mindlink/feature/TextStatusBridge.java",
-        "text-status/profile/dev/mindlink/feature/ConversationStorageBridge.java",
-        "dev/mindlink/WexStore.java",
+        "database-capture/common/dev/weliquid/xposed/XC_MethodHook.java",
+        "database-capture/common/dev/weliquid/xposed/callbacks/XC_LoadPackage.java",
+        "text-status/profile/dev/weliquid/feature/TextStatusBridge.java",
+        "text-status/profile/dev/weliquid/feature/ConversationStorageBridge.java",
+        "dev/weliquid/WexStore.java",
     )]
     sources += sorted((TESTS / "text-status/common/android").rglob("*.java"))
     sources += sorted((TESTS / "text-status/profile/android").rglob("*.java"))
@@ -71,7 +71,7 @@ def main():
     sources += [PRODUCTION / (name + ".java") for name in names]
     before = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     failures = []
-    with tempfile.TemporaryDirectory(prefix="mindlink-profile-three-bridge-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="weliquid-profile-three-bridge-") as temporary:
         classes = Path(temporary) / "classes"
         classes.mkdir()
         print("Compile real HostProfileBridge + HostDatabaseBridge + SelfProfile in one isolated source set", flush=True)
@@ -87,7 +87,7 @@ def main():
         if args.case:
             runs = [(case, extra) for case, extra in runs if case in args.case]
         for case, extra in runs:
-            code = execute([str(java), "-cp", str(classes), "dev.mindlink.feature.ProfileIntegrationChecks", case, *extra])
+            code = execute([str(java), "-cp", str(classes), "dev.weliquid.feature.ProfileIntegrationChecks", case, *extra])
             if code:
                 failures.append(f"{case} (exit {code})")
     changed = [path for path, digest in before.items() if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest]

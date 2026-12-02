@@ -316,7 +316,7 @@ public class Activity extends Context {
     public boolean isFinishing() { return finishing; }
     public boolean isDestroyed() { return destroyed; }
 }""",
-    "dev/mindlink/xposed/XC_MethodHook.java": """package dev.mindlink.xposed;
+    "dev/weliquid/xposed/XC_MethodHook.java": """package dev.weliquid.xposed;
 public class XC_MethodHook {
     public static class MethodHookParam {
         public Object thisObject;
@@ -327,7 +327,7 @@ public class XC_MethodHook {
     protected void beforeHookedMethod(MethodHookParam param) throws Throwable { }
     protected void afterHookedMethod(MethodHookParam param) throws Throwable { }
 }""",
-    "dev/mindlink/xposed/XposedBridge.java": """package dev.mindlink.xposed;
+    "dev/weliquid/xposed/XposedBridge.java": """package dev.weliquid.xposed;
 import java.util.*;
 public final class XposedBridge {
     private static final Map<String, List<XC_MethodHook>> HOOKS = new HashMap<>();
@@ -367,7 +367,7 @@ public final class XposedBridge {
         }
     }
 }""",
-    "dev/mindlink/WexStore.java": """package dev.mindlink;
+    "dev/weliquid/WexStore.java": """package dev.weliquid;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -378,7 +378,7 @@ public class WexStore {
     public void putBool(String k, boolean v) { bools.put(k, v); }
     public void putString(String k, String v) { strings.put(k, v); }
 }""",
-    "dev/mindlink/feature/ChatWindowInsetsCoordinator.java": """package dev.mindlink.feature;
+    "dev/weliquid/feature/ChatWindowInsetsCoordinator.java": """package dev.weliquid.feature;
 public final class ChatWindowInsetsCoordinator {
     public static boolean topOwned;
     public static boolean isTopOwned(android.view.Window w) { return topOwned; }
@@ -420,7 +420,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", required=True, type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mindlink-wallpaper-") as temp:
+    with tempfile.TemporaryDirectory(prefix="weliquid-wallpaper-") as temp:
         temp = Path(temp)
         files = []
         for name, content in SOURCES.items():
@@ -429,10 +429,10 @@ def main():
             file.write_text(content, encoding="utf-8")
             files.append(file)
         files += [
-            ROOT / "app/src/main/java/dev/mindlink/feature/GlobalWallpaper.java",
-            ROOT / "app/src/main/java/dev/mindlink/feature/HomeWallpaperFeature.java",
-            ROOT / "app/src/main/java/dev/mindlink/feature/GlobalBackgroundFeature.java",
-            ROOT / "scripts/tests/wallpaper/dev/mindlink/feature/WallpaperChecks.java",
+            ROOT / "app/src/main/java/dev/weliquid/feature/GlobalWallpaper.java",
+            ROOT / "app/src/main/java/dev/weliquid/feature/HomeWallpaperFeature.java",
+            ROOT / "app/src/main/java/dev/weliquid/feature/GlobalBackgroundFeature.java",
+            ROOT / "scripts/tests/wallpaper/dev/weliquid/feature/WallpaperChecks.java",
         ]
         classes = temp / "classes"
         classes.mkdir()
@@ -444,7 +444,7 @@ def main():
         if compile_res.returncode:
             return compile_res.returncode
         return subprocess.run(
-            [str(args.jdk / f"bin/java{suffix}"), "-ea", "-cp", str(classes), "dev.mindlink.feature.WallpaperChecks"],
+            [str(args.jdk / f"bin/java{suffix}"), "-ea", "-cp", str(classes), "dev.weliquid.feature.WallpaperChecks"],
             cwd=ROOT,
         ).returncode
 

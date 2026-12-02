@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    source = (ROOT / "app/src/main/java/dev/mindlink/feature/ChatTailSpacer.java").read_text(encoding="utf-8")
+    source = (ROOT / "app/src/main/java/dev/weliquid/feature/ChatTailSpacer.java").read_text(encoding="utf-8")
     match = re.search(r'private static final String DEX = "([A-Za-z0-9+/=]+)";', source)
     assert match, "embedded bridge is missing"
     data = base64.b64decode(match[1], validate=True)

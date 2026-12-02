@@ -9,8 +9,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
-SUITE = ROOT / "scripts/tests/systembars/dev/mindlink/feature/SettingsBarsChecks.java"
+FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
+SUITE = ROOT / "scripts/tests/systembars/dev/weliquid/feature/SettingsBarsChecks.java"
 
 
 def fixtures():
@@ -67,28 +67,28 @@ public void setContentView(View v){root=v;((ViewGroup)window.getDecorView()).add
 public void show(){showing=true;window.ready=true;root.getRootView().attachRootForTest(new Object());root.attachForTest();root.focusForTest(true);}
 public void dismiss(){showing=false;dismisses++;root.getRootView().attachRootForTest(null);root.detachForTest();}}
 """
-    sources["dev/mindlink/xposed/XposedBridge.java"] = "package dev.mindlink.xposed;public class XposedBridge {public static void log(String s){}}"
-    sources["dev/mindlink/WexStore.java"] = """package dev.mindlink;
+    sources["dev/weliquid/xposed/XposedBridge.java"] = "package dev.weliquid.xposed;public class XposedBridge {public static void log(String s){}}"
+    sources["dev/weliquid/WexStore.java"] = """package dev.weliquid;
 public class WexStore {public static final WexStore INSTANCE=new WexStore();
 public void putString(String key,String value){throw new AssertionError("No preferences writes");}}"""
-    sources["dev/mindlink/feature/SettingsChanges.java"] = """package dev.mindlink.feature;public class SettingsChanges {
+    sources["dev/weliquid/feature/SettingsChanges.java"] = """package dev.weliquid.feature;public class SettingsChanges {
 public interface Listener{void onChanged();void onFailure(String message);}public static boolean hasPending(){return false;}
 public static void subscribe(Listener l){}public static void unsubscribe(Listener l){}
-public static boolean getBool(dev.mindlink.WexStore s,String k,boolean d){return d;}public static boolean saveBool(String k,boolean v){throw new AssertionError("No preferences writes");}}
+public static boolean getBool(dev.weliquid.WexStore s,String k,boolean d){return d;}public static boolean saveBool(String k,boolean v){throw new AssertionError("No preferences writes");}}
 """
-    sources["dev/mindlink/feature/LocationPrivacy.java"] = "package dev.mindlink.feature;public class LocationPrivacy{public static final String KEY_ENABLED=\"location\";public static boolean isEnabled(){return false;}}"
+    sources["dev/weliquid/feature/LocationPrivacy.java"] = "package dev.weliquid.feature;public class LocationPrivacy{public static final String KEY_ENABLED=\"location\";public static boolean isEnabled(){return false;}}"
     # The location action is outside the system bar contract.
     sources["org/json/JSONObject.java"] = """package org.json;
 public class JSONObject {public double getDouble(String key){throw new AssertionError("No place reads");}}"""
-    sources["dev/mindlink/feature/WeatherLocation.java"] = """package dev.mindlink.feature;
+    sources["dev/weliquid/feature/WeatherLocation.java"] = """package dev.weliquid.feature;
 final class WeatherLocation {
 interface Result {void complete(java.util.List<org.json.JSONObject> places,String error);}
 static void locate(android.content.Context context,Result result){throw new AssertionError("No weather location");}
 static void saveCurrent(org.json.JSONObject place){throw new AssertionError("No place writes");}
 static String label(org.json.JSONObject place){throw new AssertionError("No place labels");}}"""
-    sources["dev/mindlink/feature/HomeSidePanelFeature.java"] = """package dev.mindlink.feature;
+    sources["dev/weliquid/feature/HomeSidePanelFeature.java"] = """package dev.weliquid.feature;
 final class HomeSidePanelFeature {static void refreshOpenDrawers(){throw new AssertionError("No drawer refresh");}}"""
-    sources["dev/mindlink/feature/ImagePicker.java"] = "package dev.mindlink.feature;public class ImagePicker{public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}public static void forceStopSelf(android.content.Context c){}}"
+    sources["dev/weliquid/feature/ImagePicker.java"] = "package dev.weliquid.feature;public class ImagePicker{public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}public static void forceStopSelf(android.content.Context c){}}"
     # The panel body is an isolated Compose view; only the host contract is under test here.
     sources["android/os/Bundle.java"] = """package android.os;import java.util.*;
 public class Bundle {private final Map<String,String> values=new LinkedHashMap<>();
@@ -96,7 +96,7 @@ public void putString(String k,String v){values.put(k,v);}public String getStrin
 public void putBundle(String k,Bundle b){}public Bundle getBundle(String k){return null;}
 public Set<String> keySet(){return values.keySet();}}
 """
-    sources["dev/mindlink/feature/SettingsComposeBridge.java"] = """package dev.mindlink.feature;
+    sources["dev/weliquid/feature/SettingsComposeBridge.java"] = """package dev.weliquid.feature;
 public class SettingsComposeBridge {
 public static android.view.View build(android.app.Activity a, android.os.Bundle s, android.os.Bundle v,
 java.util.Map<String,java.util.function.Function<String,String>> w, java.util.Map<String,Runnable> c,
@@ -104,12 +104,12 @@ java.util.Map<String,java.util.function.Function<String,String>> r, boolean d){r
 public static void dispose(android.view.View v){}}
 """
     # Back navigation needs the platform OnBackInvokedDispatcher; this suite only checks bars.
-    sources["dev/mindlink/feature/SettingsBack.java"] = "package dev.mindlink.feature;final class SettingsBack{static void bind(android.app.Dialog d,android.view.View v){}}"
+    sources["dev/weliquid/feature/SettingsBack.java"] = "package dev.weliquid.feature;final class SettingsBack{static void bind(android.app.Dialog d,android.view.View v){}}"
     # The slide transition needs the platform animator; this suite only checks bars.
-    sources["dev/mindlink/feature/SettingsTransition.java"] = "package dev.mindlink.feature;final class SettingsTransition{static void prepare(android.app.Dialog d,android.view.View v,int b){}}"
-    sources["dev/mindlink/feature/TopBarFeature.java"] = "package dev.mindlink.feature;public final class TopBarFeature{public static final TopBarFeature INSTANCE=new TopBarFeature();public void applyTopBar(android.app.Activity a){}}"
-    sources["dev/mindlink/feature/WechatRestartBridge.java"] = "package dev.mindlink.feature;final class WechatRestartBridge{static void requestRestart(android.app.Activity a){}}"
-    sources["dev/mindlink/feature/SettingsPanelModel.java"] = """package dev.mindlink.feature;
+    sources["dev/weliquid/feature/SettingsTransition.java"] = "package dev.weliquid.feature;final class SettingsTransition{static void prepare(android.app.Dialog d,android.view.View v,int b){}}"
+    sources["dev/weliquid/feature/TopBarFeature.java"] = "package dev.weliquid.feature;public final class TopBarFeature{public static final TopBarFeature INSTANCE=new TopBarFeature();public void applyTopBar(android.app.Activity a){}}"
+    sources["dev/weliquid/feature/WechatRestartBridge.java"] = "package dev.weliquid.feature;final class WechatRestartBridge{static void requestRestart(android.app.Activity a){}}"
+    sources["dev/weliquid/feature/SettingsPanelModel.java"] = """package dev.weliquid.feature;
 public class SettingsPanelModel {
 public final android.os.Bundle values=new android.os.Bundle();
 public final java.util.Map<String,java.util.function.Function<String,String>> writers=new java.util.HashMap<>();
@@ -129,7 +129,7 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     actual = [args.source_dir / (n + ".java") for n in ("SettingsShell", "SettingsTheme")]
-    actual += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
+    actual += [ROOT / "app/src/main/java/dev/weliquid/ui/WeLiquidColors.java"]
     sources = []
     for name, content in fixtures().items():
         path = args.out / "fixtures" / name
@@ -151,7 +151,7 @@ def main():
               "-classpath", classes, "-d", classes, *sources, *actual, SUITE])
     if rc: return rc
     for scenario in (["settings-light", "settings-dark"] if args.baseline else ["green"]):
-        rc = run([args.jdk / "bin/java.exe", "-ea", "-cp", classes, "dev.mindlink.feature.SettingsBarsChecks", scenario])
+        rc = run([args.jdk / "bin/java.exe", "-ea", "-cp", classes, "dev.weliquid.feature.SettingsBarsChecks", scenario])
         if args.baseline:
             if rc == 0 or "AssertionError" not in logs[-1]: raise AssertionError("Expected actual production assertion RED")
             text = "RED confirmed: full actual SettingsShell.build/SettingsTheme fail " + scenario + "\n"
