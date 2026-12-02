@@ -13,13 +13,13 @@ import settings_systembar_checks as bar_checks
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
 
 
 def build_sources():
     menu = ROOT / "scripts/tests/menu"
     sources = bar_checks.fixtures()
-    sources.pop("wex/ui/core/feature/WechatRestartBridge.java", None)
+    sources.pop("dev/mindlink/feature/WechatRestartBridge.java", None)
     sources["android/os/Bundle.java"] = (menu / "android/os/Bundle.java").read_text(encoding="utf-8")
     sources["android/os/Process.java"] = (menu / "android/os/Process.java").read_text(encoding="utf-8")
     sources["android/app/Application.java"] = (
@@ -33,15 +33,15 @@ def build_sources():
         "public static String lastMessage; public Builder setMessage(String s){lastMessage=s;return this;}",
     )
     for name in ("QuickActionCard.java", "MarkAllReadFeature.java", "LucideIcons.java"):
-        rel = f"wex/ui/core/feature/{name}"
+        rel = f"dev/mindlink/feature/{name}"
         sources[rel] = (menu / rel).read_text(encoding="utf-8")
     sources["dev/mindlink/xposed/XposedBridge.java"] = (
         "package dev.mindlink.xposed;import java.util.*;public class XposedBridge {"
         "public static final List<String> logs=new ArrayList<>();"
         "public static void log(String s){logs.add(s);}}"
     )
-    sources["wex/ui/core/feature/ImagePicker.java"] = (
-        "package wex.ui.core.feature;import java.util.*;public class ImagePicker {"
+    sources["dev/mindlink/feature/ImagePicker.java"] = (
+        "package dev.mindlink.feature;import java.util.*;public class ImagePicker {"
         "public static final ImagePicker INSTANCE=new ImagePicker();"
         "public static final List<String> toasts=new ArrayList<>();"
         "public static int forceStopCalls;"
@@ -52,13 +52,13 @@ def build_sources():
     sources["dev/mindlink/compose/DesktopUi.java"] = (
         ROOT / "scripts/tests/compose-boundary/dev/mindlink/compose/DesktopUi.java"
     ).read_text(encoding="utf-8")
-    sources["wex/ui/core/feature/TopBarFeature.java"] = (
-        "package wex.ui.core.feature;public class TopBarFeature {"
+    sources["dev/mindlink/feature/TopBarFeature.java"] = (
+        "package dev.mindlink.feature;public class TopBarFeature {"
         "public static final TopBarFeature INSTANCE=new TopBarFeature();"
         "public void applyTopBar(android.app.Activity a){}}"
     )
-    sources["wex/ui/core/feature/FeatureDiagnostics.java"] = (
-        ROOT / "scripts/tests/dashboard/wex/ui/core/feature/FeatureDiagnostics.java"
+    sources["dev/mindlink/feature/FeatureDiagnostics.java"] = (
+        ROOT / "scripts/tests/dashboard/dev/mindlink/feature/FeatureDiagnostics.java"
     ).read_text(encoding="utf-8")
     return sources
 
@@ -89,7 +89,7 @@ def checks(jdk, out):
         )
     ]
     real_sources += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
-    real_sources.append(ROOT / "scripts/tests/restart/wex/ui/core/feature/WechatRestartChecks.java")
+    real_sources.append(ROOT / "scripts/tests/restart/dev/mindlink/feature/WechatRestartChecks.java")
 
     compile_cmd = [
         str(jdk / "bin/javac.exe"),
@@ -117,7 +117,7 @@ def checks(jdk, out):
         "-ea",
         "-cp",
         str(classes),
-        "wex.ui.core.feature.WechatRestartChecks",
+        "dev.mindlink.feature.WechatRestartChecks",
         str(out),
     ]
     run = subprocess.run(run_cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")

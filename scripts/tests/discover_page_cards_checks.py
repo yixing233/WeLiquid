@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
 
 SOURCES = {
 "android/os/Looper.java": r'''package android.os;
@@ -466,7 +466,7 @@ public class XposedBridge {
     public static void log(String s) {}
     public static void hookAllMethods(Class<?> cls, String name, XC_MethodHook cb) {}
 }''',
-"wex/ui/core/WexStore.java": r'''package wex.ui.core;
+"dev/mindlink/WexStore.java": r'''package dev.mindlink;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -474,20 +474,20 @@ public class WexStore {
     public boolean getBool(String key, boolean def) { return flags.getOrDefault(key, def); }
     public void putBool(String key, boolean v) { flags.put(key, v); }
 }''',
-"wex/ui/core/feature/SettingsTheme.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/SettingsTheme.java": r'''package dev.mindlink.feature;
 import android.content.Context;
 public final class SettingsTheme {
     public static boolean isDark(Context context) {
         return (context.getResources().getConfiguration().uiMode & 0x30) == 0x20;
     }
 }''',
-"wex/ui/core/feature/NavigationBarFeature.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/NavigationBarFeature.java": r'''package dev.mindlink.feature;
 import android.view.View;
 public final class NavigationBarFeature {
     public static View mockPager;
     static View pager() { return mockPager; }
 }''',
-"wex/ui/core/feature/HomeWallpaperFeature.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/HomeWallpaperFeature.java": r'''package dev.mindlink.feature;
 public final class HomeWallpaperFeature {
     public static boolean enabled = false;
     static boolean isEnabled() { return enabled; }
@@ -518,7 +518,7 @@ def main():
         test_sources = list((ROOT / "scripts/tests/discover-page-cards").rglob("*.java"))
         all_sources = sorted(src.rglob("*.java")) + production + sorted(test_sources)
         run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, all_sources)])
-        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "wex.ui.core.feature.DiscoverPageCardsChecks"])
+        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.DiscoverPageCardsChecks"])
     return 0
 
 

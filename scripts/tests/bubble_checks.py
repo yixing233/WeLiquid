@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
 
 # Boundary doubles, not a copy of the production marker parser or padding logic.
 FAKES = {
@@ -146,7 +146,7 @@ public class MMNeat7extView extends android.view.View {}
 "dev/mindlink/xposed/XposedBridge.java": r'''package dev.mindlink.xposed;
 public final class XposedBridge {public static void log(String s){}}
 ''',
-"wex/ui/core/feature/BubbleGlass.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/BubbleGlass.java": r'''package dev.mindlink.feature;
 import android.graphics.Bitmap;import android.graphics.drawable.Drawable;import android.graphics.drawable.GradientDrawable;import android.view.View;
 public final class BubbleGlass {
  public static final class Sample {public BubbleSourceStamp source;}
@@ -191,9 +191,9 @@ def main():
         if (FEATURE / "BubbleNinePatch.java").is_file():
             names.append("BubbleNinePatch")
         production = [FEATURE / (name + ".java") for name in names]
-        tests = [ROOT / "scripts/tests/wex/ui/core/feature" / (name + "Checks.java") for name in
+        tests = [ROOT / "scripts/tests/dev/mindlink/feature" / (name + "Checks.java") for name in
                  ("BubbleSettings", "BubbleGeneration", "BubbleBackground", "BubbleBlur", "BubbleImage")]
-        sources = sorted(fake.rglob("*.java")) + production + tests + [ROOT / "scripts/tests/wex/ui/core/WexStore.java"]
+        sources = sorted(fake.rglob("*.java")) + production + tests + [ROOT / "scripts/tests/dev/mindlink/WexStore.java"]
         hashes = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in production + tests + [Path(__file__).resolve()]}
         (work / "source-hashes.json").write_text(json.dumps(hashes, indent=2), encoding="utf-8")
         commands = []
@@ -211,10 +211,10 @@ def main():
             print("Compiled real BubbleApply and bubble helpers; private JVM doubles only, not Android rendering.", flush=True)
             status = 0
             for test in ("BubbleSettings", "BubbleGeneration", "BubbleBackground", "BubbleBlur"):
-                status |= run(test, [jdk["java"], "-ea", "-cp", classes, "wex.ui.core.feature." + test + "Checks"])
+                status |= run(test, [jdk["java"], "-ea", "-cp", classes, "dev.mindlink.feature." + test + "Checks"])
             for case in args.case or ["all"]:
                 status |= run("BubbleImage-" + case, [jdk["java"], "-ea", "-cp", classes,
-                             "wex.ui.core.feature.BubbleImageChecks", case, work / ("synthetic-" + case)])
+                             "dev.mindlink.feature.BubbleImageChecks", case, work / ("synthetic-" + case)])
         after = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in production + tests + [Path(__file__).resolve()]}
         result = {"passed": status == 0 and hashes == after, "commands": commands,
                   "source_changes": [p for p in hashes if hashes[p] != after[p]],

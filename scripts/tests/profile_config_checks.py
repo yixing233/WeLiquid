@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "scripts/tests/profile-config"
-PRODUCTION = ROOT / "app/src/main/java/wex/ui/core/feature"
+PRODUCTION = ROOT / "app/src/main/java/dev/mindlink/feature"
 BRIDGE_CASES = (
     "unique-instance-target", "first-callback-during-hook", "failed-first-callback",
     "collision", "missing-target", "static-target", "abstract-target",
@@ -143,7 +143,7 @@ def main():
                 sources += [path for path in sorted((ROOT / "scripts/tests/resolver/android").rglob("*.java"))
                             if path.name not in ("Cursor.java", "Looper.java")]
                 sources += [ROOT / "scripts/tests/menu/android/os/Build.java",
-                            ROOT / "scripts/tests/wex/ui/core/WexStore.java"]
+                            ROOT / "scripts/tests/dev/mindlink/WexStore.java"]
             sources += [PRODUCTION / (name + ".java") for name in production]
             print(f"Compile real {', '.join(production)} ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US", "-encoding", "UTF-8",
@@ -157,7 +157,7 @@ def main():
                 if args.cases and case not in args.cases:
                     continue
                 print(f"CASE {suite}/{case}", flush=True)
-                code = execute([str(java), "-cp", str(classes), "wex.ui.core.feature." + entrypoint, case])
+                code = execute([str(java), "-cp", str(classes), "dev.mindlink.feature." + entrypoint, case])
                 if code:
                     failures.append(f"{suite}/{case} (exit {code})")
     if failures:

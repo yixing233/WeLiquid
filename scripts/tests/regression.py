@@ -16,28 +16,28 @@ def read(relative):
 
 
 def static_checks():
-    shell = read("app/src/main/java/wex/ui/core/feature/SettingsShell.java")
-    model = read("app/src/main/java/wex/ui/core/feature/SettingsPanelModel.java")
+    shell = read("app/src/main/java/dev/mindlink/feature/SettingsShell.java")
+    model = read("app/src/main/java/dev/mindlink/feature/SettingsPanelModel.java")
     spec = read("app/src/main/java/dev/mindlink/compose/SettingsSpec.kt")
     # 首页新分组：用户分组/悬浮底栏/侧滑面板 开关接线
     for key in ["conversation_filter_enabled", "bottom_bar_enabled", "home_side_panel_enabled"]:
         assert 'flag("%s"' % key in model, key
     # 聊天新分组：顶栏和输入栏均由专用可调卡接线。
     assert 'flag("floating_chat_header_enabled", true, FloatingChatHeaderFeature::refresh)' in model
-    assert "floating_chat_header_enabled" in read("app/src/main/java/wex/ui/core/feature/FloatingChatHeaderFeature.java")
+    assert "floating_chat_header_enabled" in read("app/src/main/java/dev/mindlink/feature/FloatingChatHeaderFeature.java")
     assert 'flag("floating_chat_footer_enabled", false, FloatingChatFooterFeature::refresh)' in model
-    assert "floating_chat_footer_enabled" in read("app/src/main/java/wex/ui/core/feature/FloatingChatFooterFeature.java")
+    assert "floating_chat_footer_enabled" in read("app/src/main/java/dev/mindlink/feature/FloatingChatFooterFeature.java")
     # 头像圆角：bootstrap 初始化、面板模型读写、M3 设置页、即时生效免重启
-    assert "AvatarCornerFeature.init(" in read("app/src/main/java/wex/ui/core/feature/FeatureBootstrap.java")
+    assert "AvatarCornerFeature.init(" in read("app/src/main/java/dev/mindlink/feature/FeatureBootstrap.java")
     assert "AvatarCornerFeature.KEY_ENABLED" in model and "AvatarCornerFeature.KEY_PERCENT" in model
     assert '"avatar_corner"' in spec and '"avatar_corner_enabled"' in spec and '"avatar_corner_percent"' in spec
-    assert '!key.startsWith("avatar_corner_")' in read("app/src/main/java/wex/ui/core/feature/SettingsChanges.java")
+    assert '!key.startsWith("avatar_corner_")' in read("app/src/main/java/dev/mindlink/feature/SettingsChanges.java")
     # 聊天卡片材质：顶栏和输入栏共用首页底栏那套玻璃，且只作为卡片自身背景填充。
-    glass = read("app/src/main/java/wex/ui/core/feature/ChatGlassSurface.java")
+    glass = read("app/src/main/java/dev/mindlink/feature/ChatGlassSurface.java")
     assert "NavigationBarFeature.KEY_EFFECT" in glass and "NavigationBarFeature.KEY_BLUR" in glass
     assert "sampler.source(host, backer)" in glass, "卡片只能采样兄弟列表，不能整父容器采样"
     for name in ["FloatingHeaderStyle", "FloatingChatFooterFeature"]:
-        assert "ChatGlassSurface" in read("app/src/main/java/wex/ui/core/feature/" + name + ".java"), name
+        assert "ChatGlassSurface" in read("app/src/main/java/dev/mindlink/feature/" + name + ".java"), name
     # 旧分组已下线：不再接线 imageStyleGroup/calendarStyleGroup/cardOrderGroup/musicGroup
     for legacy in ['"imageStyleGroup"', '"calendarStyleGroup"', '"cardOrderGroup"', '"musicGroup"',
                    "home_image_card", "home_calendar_card", "home_music_card"]:
@@ -58,13 +58,13 @@ def static_checks():
                  "NavigationBarCard", "FloatingChatFooterCard", "BottomBarSliderCard",
                  "FloatingChatHeaderCard", "HomeSidebarCards", "TabBgAlphaPanel",
                  "ModuleDashboardState", "ComposePayloadLoader"]:
-        assert not (ROOT / "app/src/main/java/wex/ui/core/feature" / (gone + ".java")).exists(), gone
-    assert (ROOT / "app/src/main/java/wex/ui/core/feature/QuickActionCard.java").exists()
+        assert not (ROOT / "app/src/main/java/dev/mindlink/feature" / (gone + ".java")).exists(), gone
+    assert (ROOT / "app/src/main/java/dev/mindlink/feature/QuickActionCard.java").exists()
     for legacy_dir in ["smali", "java_src", "ui-compose", "shared-ui", "xposed_compat", "apktool.yml"]:
         assert not (ROOT / legacy_dir).exists(), f"遗留目录/文件未清理: {legacy_dir}"
-    consent = read("app/src/main/java/wex/ui/core/feature/LocationPrivacy.java")
+    consent = read("app/src/main/java/dev/mindlink/feature/LocationPrivacy.java")
     assert 'getBool(KEY_ENABLED, false)' in consent and 'return false;' in consent
-    weather_loc = read("app/src/main/java/wex/ui/core/feature/WeatherLocation.java")
+    weather_loc = read("app/src/main/java/dev/mindlink/feature/WeatherLocation.java")
     assert "ip-api.com" not in weather_loc and "LocationPrivacy.isEnabled()" in weather_loc
     assert "requireConsent()" in weather_loc
     # 关于页（日志/激活状态）已并入 M3 面板：默认开启、只读日志、不发起外链。
@@ -79,7 +79,7 @@ def static_checks():
     for gone in ["preserve_desktop_payload.py", "build_scoped_features.py", "merge.py",
                  "full-stable-ids.txt", "MINDLINK_SIDEPANEL_GRADLE"]:
         assert gone not in build, gone
-    topbar = read("app/src/main/java/wex/ui/core/feature/TopBarFeature.java")
+    topbar = read("app/src/main/java/dev/mindlink/feature/TopBarFeature.java")
     top_init = topbar[topbar.index("public synchronized void init("):topbar.index("public static boolean isHomeActivity")]
     assert "top_profile_enabled" not in top_init
     for flag in ["resumeHookRegistered", "titleHookRegistered"]:
@@ -88,11 +88,11 @@ def static_checks():
     assert "updateSearch(" in topbar and "updateTitle(" in topbar
     assert "insertProfile(" in topbar and "ProfileView.buildBar(" in topbar
     assert "HomeSidebar" not in topbar
-    top_hook = read("app/src/main/java/wex/ui/core/feature/TopBarHomeHook.java")
+    top_hook = read("app/src/main/java/dev/mindlink/feature/TopBarHomeHook.java")
     assert "top_profile_enabled" not in top_hook and "TopBarFeature.INSTANCE.applyTopBar" in top_hook
     assert "refreshTopBar(activity);" in shell
     assert "onViewDetachedFromWindow" in shell
-    toolbar = read("app/src/main/java/wex/ui/core/feature/ChatToolbarFeature.java")
+    toolbar = read("app/src/main/java/dev/mindlink/feature/ChatToolbarFeature.java")
     init = toolbar[toolbar.index("public synchronized void init"):toolbar.index("static boolean isEnabled")]
     assert "getBool(KEY_ENABLED" not in init and "HOOKED.contains(ctor)" in init
     assert "observeFooter" in init and "restoreBackgrounds(null);" in toolbar
@@ -106,27 +106,27 @@ def static_checks():
     assert 'flag("chat_toolbar_enabled", false, ChatToolbarFeature::refresh)' in model
     manifest = read("app/src/main/AndroidManifest.xml")
     assert manifest.count("android.intent.category.LAUNCHER") == 1, "保留唯一桌面入口供宿主发现模块资源"
-    assert 'android:name="wex.ui.core.MainActivity"' in manifest, "桌面入口应使用现有 MainActivity"
+    assert 'android:name="dev.mindlink.MainActivity"' in manifest, "桌面入口应使用现有 MainActivity"
     for legacy in ['android:name="xposedmodule"', 'android:name="xposedscope"', 'android:name="xposedminversion"', 'android:name="xposeddescription"']:
         assert legacy not in manifest, "standard 入口不再声明 legacy 元数据: " + legacy
     assert not (ROOT / "app/src/main/assets/xposed_init").exists(), "legacy assets/xposed_init 应已删除"
     assert read("app/src/main/resources/META-INF/xposed/java_init.list").split() == ["dev.mindlink.xposed.ModuleEntry"]
     assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm"]
     assert "staticScope=true" in read("app/src/main/resources/META-INF/xposed/module.prop").split()
-    hook_entry = read("app/src/main/java/wex/ui/core/xposed/HookEntry.java")
+    hook_entry = read("app/src/main/java/dev/mindlink/xposed/HookEntry.java")
     assert "de.robv.android.xposed" not in hook_entry
     assert "implements IXposedHookLoadPackage, IXposedHookZygoteInit" in hook_entry
-    dashboard = read("app/src/main/java/wex/ui/core/feature/ComposePayloadBridge.java")
-    facade = read("app/src/main/java/wex/ui/core/feature/AboutPageBuilder.java")
+    dashboard = read("app/src/main/java/dev/mindlink/feature/ComposePayloadBridge.java")
+    facade = read("app/src/main/java/dev/mindlink/feature/AboutPageBuilder.java")
     assert "ComposePayloadBridge.build" in facade and "ModuleDashboardPage" not in facade
     assert "Application.getProcessName()" in dashboard and "Compose UI is desktop-process only" in dashboard
     assert "DesktopUi.create(" in dashboard and "ComposePayloadLoader" not in dashboard
-    main_act = read("app/src/main/java/wex/ui/core/MainActivity.java")
+    main_act = read("app/src/main/java/dev/mindlink/MainActivity.java")
     assert "AboutPageBuilder.save" in main_act and "AboutPageBuilder.back" in main_act
     assert "WexStore" not in main_act
-    bubbles = read("app/src/main/java/wex/ui/core/feature/BubbleApply.java")
-    glass = read("app/src/main/java/wex/ui/core/feature/BubbleGlass.java")
-    bubble_feat = read("app/src/main/java/wex/ui/core/feature/BubbleFeature.java")
+    bubbles = read("app/src/main/java/dev/mindlink/feature/BubbleApply.java")
+    glass = read("app/src/main/java/dev/mindlink/feature/BubbleGlass.java")
+    bubble_feat = read("app/src/main/java/dev/mindlink/feature/BubbleFeature.java")
     assert "BubbleApply.onBackground(param.thisObject);" in bubble_feat
     assert "BubbleGlass.capture(view, BubbleSettings.blurDp())" in bubbles
     assert "mode == 2" in bubbles and "mode == 1" in bubbles
@@ -146,8 +146,8 @@ def static_checks():
     assert "getGenerationId()" in glass and "getImageMatrix().getValues" in glass
     assert "contains(view, bubble)" not in glass
     assert "ChatTopBarTransparent" not in hook_entry and "ChatFooterTransparent" not in hook_entry
-    header = read("app/src/main/java/wex/ui/core/feature/FloatingChatHeaderFeature.java")
-    footer = read("app/src/main/java/wex/ui/core/feature/FloatingChatFooterFeature.java")
+    header = read("app/src/main/java/dev/mindlink/feature/FloatingChatHeaderFeature.java")
+    footer = read("app/src/main/java/dev/mindlink/feature/FloatingChatFooterFeature.java")
     assert 'optionalHook(layout, "onLayout"' in header
     assert 'inherited(type, name, parameters)' in header
     assert 'hookAllMethods(layout, "onAttachedToWindow"' not in header
@@ -171,7 +171,7 @@ def static_checks():
 
 
 def settings_checks(shell):
-    changes = read("app/src/main/java/wex/ui/core/feature/SettingsChanges.java")
+    changes = read("app/src/main/java/dev/mindlink/feature/SettingsChanges.java")
     screen = read("app/src/main/java/dev/mindlink/compose/SettingsScreen.kt")
     # 未生效横幅由 M3 面板渲染，且排在内容列表之上。
     assert "存在未生效改动，需要重启微信" in screen
@@ -180,48 +180,48 @@ def settings_checks(shell):
     assert "public static void confirmRestart" in shell
     assert "getSettingChecked(key)" in changes and "Setting write not confirmed" in changes
     assert "WeakReference<Listener>" in changes and "MessageDigest.getInstance(\"SHA-256\")" in changes
-    helper = read("app/src/main/java/wex/ui/core/xposed/SettingsPanelHelper.java")
+    helper = read("app/src/main/java/dev/mindlink/xposed/SettingsPanelHelper.java")
     assert "SettingsShell.build" in helper and "WexStore" not in helper
-    store = read("app/src/main/java/wex/ui/core/WexStore.java")
+    store = read("app/src/main/java/dev/mindlink/WexStore.java")
     checked = store[store.index("public String getSettingChecked"):store.index("public void putBool")]
     assert "db.rawQuery(" in checked and "readAll(" not in checked and "throw " in checked
-    picker = read("app/src/main/java/wex/ui/core/feature/ImagePicker.java")
+    picker = read("app/src/main/java/dev/mindlink/feature/ImagePicker.java")
     handle = picker[picker.index("private String handleResult"):picker.index("public void hotRestartWechat")]
     assert handle.index("imageBefore(") < handle.index("new FileOutputStream(")
     assert "saveImage(" in handle and "hotRestartWechat" not in handle
     for name in ["QuickActionCard", "PickCallback"]:
-        text = read("app/src/main/java/wex/ui/core/feature/" + name + ".java")
+        text = read("app/src/main/java/dev/mindlink/feature/" + name + ".java")
         assert "一键重启" not in text and "重启微信后生效" not in text
     print("PASS: fixed pending banner, checked settings bridge, no save-triggered restart and preserved error/operation feedback")
 
 
 def filter_checks():
-    feature = read("app/src/main/java/wex/ui/core/feature/ConversationFilterFeature.java")
+    feature = read("app/src/main/java/dev/mindlink/feature/ConversationFilterFeature.java")
     assert "ConversationGroupingFeature.INSTANCE.init(" in feature
     assert "ConversationGroupingFeature.INSTANCE.onHomeReady(" in feature
     assert "ConversationGroupingFeature.INSTANCE.releaseList(" in feature
     assert "FilterBarPlacement" not in feature and "FilterBarStyle" not in feature
-    grouping = read("app/src/main/java/wex/ui/core/feature/ConversationGroupingFeature.java")
+    grouping = read("app/src/main/java/dev/mindlink/feature/ConversationGroupingFeature.java")
     for entry in ["KEY_ENABLED = \"conversation_filter_enabled\"",
                   "KEY_GROUPS = \"conversation_groups\"",
                   "PRESET_UNREAD", "PRESET_GROUPS", "PRESET_FRIENDS", "PRESET_OFFICIALS",
                   "case MANUAL", "case SQL"]:
         assert entry in grouping, entry
-    bridge = read("app/src/main/java/wex/ui/core/feature/ConversationListBridge.java")
-    positions = read("app/src/main/java/wex/ui/core/feature/ConversationPositions.java")
-    readonly = read("app/src/main/java/wex/ui/core/feature/ReadOnlySql.java")
+    bridge = read("app/src/main/java/dev/mindlink/feature/ConversationListBridge.java")
+    positions = read("app/src/main/java/dev/mindlink/feature/ConversationPositions.java")
+    readonly = read("app/src/main/java/dev/mindlink/feature/ReadOnlySql.java")
     assert "ConversationPositions.build" in bridge and "raw(visible)" in bridge
     assert "visibleToRaw" in positions and "rawToVisible" in positions
     assert "static boolean accepts" in readonly
-    bar = read("app/src/main/java/wex/ui/core/feature/ConversationGroupBar.java")
+    bar = read("app/src/main/java/dev/mindlink/feature/ConversationGroupBar.java")
     assert "ConversationGroupingFeature.setActive" in bar
-    reader = read("app/src/main/java/wex/ui/core/feature/ConversationAdapterSnapshotReader.java")
+    reader = read("app/src/main/java/dev/mindlink/feature/ConversationAdapterSnapshotReader.java")
     assert "AccessPlan" in reader and "findRowField" in reader
     print("PASS: user grouping forwards legacy entries, member presets and adapter snapshot mapping")
 
 
 def sidebar_checks():
-    drawer = read("app/src/main/java/wex/ui/core/feature/HomeSidePanelFeature.java")
+    drawer = read("app/src/main/java/dev/mindlink/feature/HomeSidePanelFeature.java")
     for token in ["LauncherUI 内抽屉浮层", "SESSIONS", "dispatchTouchEvent", "moveTaskToBack",
                   "consumeBack()", "open(true)"]:
         assert token in drawer, token
@@ -231,15 +231,15 @@ def sidebar_checks():
     assert "saveCompose()" in drawer and "SidePanelComposeBridge.dispose" in drawer
     assert "ROUTE_ADD_CARD" in drawer and "ROUTE_CARD_SETTINGS" in drawer and "editorRoute" in drawer
     assert "editorDraft" in drawer and "add_card:" in drawer and "card_settings:" in drawer
-    assert not (ROOT / "app/src/main/java/wex/ui/core/feature/HomeSidePanelCards.java").exists(), \
+    assert not (ROOT / "app/src/main/java/dev/mindlink/feature/HomeSidePanelCards.java").exists(), \
         "旧 View 侧栏卡片必须已删除"
     assert "SystemBarsCoordinator.padOverlay" not in drawer
     assert "editorScroll" not in drawer
-    panel_layout = read("app/src/main/java/wex/ui/core/feature/HomeSidePanelLayout.java")
-    panel_data = read("app/src/main/java/wex/ui/core/feature/HomeSidePanelData.java")
-    panel_picker = read("app/src/main/java/wex/ui/core/feature/HomeSidePanelImagePicker.java")
-    panel_wallet = read("app/src/main/java/wex/ui/core/feature/HomeSidePanelWallet.java")
-    actions = read("app/src/main/java/wex/ui/core/feature/HomeSidePanelActions.java")
+    panel_layout = read("app/src/main/java/dev/mindlink/feature/HomeSidePanelLayout.java")
+    panel_data = read("app/src/main/java/dev/mindlink/feature/HomeSidePanelData.java")
+    panel_picker = read("app/src/main/java/dev/mindlink/feature/HomeSidePanelImagePicker.java")
+    panel_wallet = read("app/src/main/java/dev/mindlink/feature/HomeSidePanelWallet.java")
+    actions = read("app/src/main/java/dev/mindlink/feature/HomeSidePanelActions.java")
     assert "new Dialog" not in drawer
     payment = drawer[drawer.index("private void openPaymentCode()"):drawer.index("private void enterEditor(")]
     assert drawer.count("startActivity(") == payment.count("startActivity(") == 1
@@ -261,8 +261,8 @@ def sidebar_checks():
 
 
 def menu_checks():
-    source = read("app/src/main/java/wex/ui/core/feature/PlusMenuExtra.java")
-    hooks = read("app/src/main/java/wex/ui/core/xposed/HookEntry.java")
+    source = read("app/src/main/java/dev/mindlink/feature/PlusMenuExtra.java")
+    hooks = read("app/src/main/java/dev/mindlink/xposed/HookEntry.java")
     assert "PlusMenuExtra.sync(ctx, container, anchor," in hooks
     assert "SettingsPanelHelper.INSTANCE.show(act, null);" in hooks
     assert "findViewWithTag" not in hooks and "addMarkAllRead" not in hooks
@@ -279,8 +279,8 @@ def menu_checks():
 
 
 def theme_checks():
-    shell = read("app/src/main/java/wex/ui/core/feature/SettingsShell.java")
-    theme = read("app/src/main/java/wex/ui/core/feature/SettingsTheme.java")
+    shell = read("app/src/main/java/dev/mindlink/feature/SettingsShell.java")
+    theme = read("app/src/main/java/dev/mindlink/feature/SettingsTheme.java")
     spec = read("app/src/main/java/dev/mindlink/compose/SettingsSpec.kt")
     screen = read("app/src/main/java/dev/mindlink/compose/SettingsScreen.kt")
     # 面板外观改由 Material3 组件承担；Shell 只保留窗口背景色这一处主题耦合。
@@ -304,7 +304,7 @@ def theme_checks():
         assert key in spec, key
     # 硬编码色值只能出现在主题文件里，不得回到 settings 相关 Java。
     for name in ["SettingsShell", "SettingsPanelModel"]:
-        text = read("app/src/main/java/wex/ui/core/feature/" + name + ".java")
+        text = read("app/src/main/java/dev/mindlink/feature/" + name + ".java")
         for color in ["#1976D2", "#E8F0FE", "#7FB2F0", "#2B3A4D", "#2A2C2B", "#F5F5F5"]:
             assert color not in text, (name, color)
     print("PASS: settings theme routes, explicit slider tint, native/Java state styles and preserved business callbacks")
@@ -322,15 +322,15 @@ def grouping_checks(jdk, cases=None, repeat=1, output=None):
         sources = sorted((ROOT / "scripts/tests/grouping-hooks").rglob("*.java"))
         sources += [ROOT / "scripts/tests/android/content/Context.java",
                     ROOT / "scripts/tests/menu/android/os/Looper.java"]
-        sources += [ROOT / ("app/src/main/java/wex/ui/core/feature/" + name + ".java") for name in
+        sources += [ROOT / ("app/src/main/java/dev/mindlink/feature/" + name + ".java") for name in
                     ["ConversationGroupingFeature", "ConversationListBridge",
                      "ConversationGroupTabsHost", "ConversationGroupBar", "ConversationPullWallpaperGuard",
                      "ConversationAdapterSnapshotReader", "ConversationPositions"]]
-        sources += [ROOT / "scripts/tests/wex/ui/core/feature/ConversationPositionsChecks.java"]
+        sources += [ROOT / "scripts/tests/dev/mindlink/feature/ConversationPositionsChecks.java"]
         subprocess.run([str(jdk / "bin/javac.exe"), "-encoding", "UTF-8", "-d", str(out),
                         *map(str, sources)], check=True, timeout=60)
         subprocess.run([str(jdk / "bin/java.exe"), "-cp", str(out),
-                        "wex.ui.core.feature.ConversationPositionsChecks"], check=True, timeout=30)
+                        "dev.mindlink.feature.ConversationPositionsChecks"], check=True, timeout=30)
         selected = cases or ["epoch", "mutations", "click", "guards", "notify-failure",
                              "snapshot-failure", "fields", "transition", "selection", "reentry",
                              "host-lifecycle", "pull-wallpaper", "tab-updates", "origin-fallback"]
@@ -338,7 +338,7 @@ def grouping_checks(jdk, cases=None, repeat=1, output=None):
             for case in selected:
                 print(f"GROUPING {iteration + 1}/{repeat}: {case}", flush=True)
                 subprocess.run([str(jdk / "bin/java.exe"), "-cp", str(out),
-                                "wex.ui.core.feature.ConversationGroupingHookChecks", case],
+                                "dev.mindlink.feature.ConversationGroupingHookChecks", case],
                                check=True, timeout=45)
 
 
@@ -349,74 +349,74 @@ def runtime_checks(jdk):
         out = tmp / "out"
         out.mkdir()
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
-             ROOT / "scripts/tests/wex/ui/core/WexStore.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/LocationPrivacy.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/LogPreview.java",
+             ROOT / "scripts/tests/dev/mindlink/WexStore.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/LocationPrivacy.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/LogPreview.java",
              ROOT / "scripts/tests/RegressionChecks.java"])
         run([jdk / "bin/java.exe", "-cp", out, "RegressionChecks", tmp])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
              ROOT / "scripts/tests/android/content/Context.java",
              ROOT / "scripts/tests/android/content/ContextWrapper.java",
              ROOT / "scripts/tests/android/app/Activity.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/ChatToolbarLifecycle.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/ToolbarLifecycleChecks.java"])
-        run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature.ToolbarLifecycleChecks"])
+             ROOT / "app/src/main/java/dev/mindlink/feature/ChatToolbarLifecycle.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/ToolbarLifecycleChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature.ToolbarLifecycleChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-classpath", out, "-d", out,
-             ROOT / "app/src/main/java/wex/ui/core/feature/FilterBarMount.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/FilterBarMountChecks.java"])
-        run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature.FilterBarMountChecks"])
+             ROOT / "app/src/main/java/dev/mindlink/feature/FilterBarMount.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/FilterBarMountChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature.FilterBarMountChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
              ROOT / "scripts/tests/android/view/View.java",
              ROOT / "scripts/tests/android/view/ViewGroup.java",
              ROOT / "scripts/tests/android/widget/LinearLayout.java",
              ROOT / "scripts/tests/android/widget/EditText.java",
              ROOT / "scripts/tests/android/widget/AbsListView.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/ChatToolbarViews.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/ToolbarViewChecks.java"])
-        run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature.ToolbarViewChecks"])
+             ROOT / "app/src/main/java/dev/mindlink/feature/ChatToolbarViews.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/ToolbarViewChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature.ToolbarViewChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
-             ROOT / "scripts/tests/wex/ui/core/WexStore.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/BubbleSettings.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/BubbleGeneration.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/BubbleSourceStamp.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/BubbleRegion.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/BubbleBlur.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/BubbleSettingsChecks.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/BubbleGenerationChecks.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/BubbleBackgroundChecks.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/BubbleBlurChecks.java"])
+             ROOT / "scripts/tests/dev/mindlink/WexStore.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/BubbleSettings.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/BubbleGeneration.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/BubbleSourceStamp.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/BubbleRegion.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/BubbleBlur.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/BubbleSettingsChecks.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/BubbleGenerationChecks.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/BubbleBackgroundChecks.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/BubbleBlurChecks.java"])
         for test in ["BubbleSettingsChecks", "BubbleGenerationChecks", "BubbleBackgroundChecks", "BubbleBlurChecks"]:
-            run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature." + test])
+            run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature." + test])
         run([sys.executable, "-I", "-B", ROOT / "scripts/tests/bubble_checks.py", "--jdk", jdk,
              "--out", tmp / "bubble-images"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
-             ROOT / "app/src/main/java/wex/ui/core/feature/BackdropCaptureState.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/LiquidGlassMotion.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/NavigationScrollState.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/BackdropCaptureStateChecks.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/LiquidGlassMotionChecks.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/NavigationScrollStateChecks.java"])
+             ROOT / "app/src/main/java/dev/mindlink/feature/BackdropCaptureState.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/LiquidGlassMotion.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/NavigationScrollState.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/BackdropCaptureStateChecks.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/LiquidGlassMotionChecks.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/NavigationScrollStateChecks.java"])
         for test in ["BackdropCaptureStateChecks", "LiquidGlassMotionChecks", "NavigationScrollStateChecks"]:
-            run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature." + test])
+            run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature." + test])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
-             ROOT / "app/src/main/java/wex/ui/core/feature/FloatingFooterGeometry.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/FloatingFooterLayoutChecks.java"])
-        run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature.FloatingFooterLayoutChecks"])
+             ROOT / "app/src/main/java/dev/mindlink/feature/FloatingFooterGeometry.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/FloatingFooterLayoutChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature.FloatingFooterLayoutChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
-             ROOT / "scripts/tests/wex/ui/core/WexStore.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/SettingsChangeState.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/SettingsChanges.java",
-             ROOT / "scripts/tests/wex/ui/core/feature/SettingsChangesChecks.java"])
-        run([jdk / "bin/java.exe", "-cp", out, "wex.ui.core.feature.SettingsChangesChecks", tmp])
+             ROOT / "scripts/tests/dev/mindlink/WexStore.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/SettingsChangeState.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/SettingsChanges.java",
+             ROOT / "scripts/tests/dev/mindlink/feature/SettingsChangesChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", out, "dev.mindlink.feature.SettingsChangesChecks", tmp])
         menu_out = tmp / "menu-out"
         menu_out.mkdir()
         menu_sources = sorted((ROOT / "scripts/tests/menu").rglob("*.java"))
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", menu_out,
-             ROOT / "app/src/main/java/wex/ui/core/feature/PlusMenuExtra.java",
+             ROOT / "app/src/main/java/dev/mindlink/feature/PlusMenuExtra.java",
              ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java",
-             ROOT / "app/src/main/java/wex/ui/core/feature/SettingsTheme.java", *menu_sources])
-        run([jdk / "bin/java.exe", "-cp", menu_out, "wex.ui.core.feature.PlusMenuChecks"])
-        run([jdk / "bin/java.exe", "-cp", menu_out, "wex.ui.core.feature.SettingsThemeChecks"])
+             ROOT / "app/src/main/java/dev/mindlink/feature/SettingsTheme.java", *menu_sources])
+        run([jdk / "bin/java.exe", "-cp", menu_out, "dev.mindlink.feature.PlusMenuChecks"])
+        run([jdk / "bin/java.exe", "-cp", menu_out, "dev.mindlink.feature.SettingsThemeChecks"])
         run([sys.executable, "-I", ROOT / "scripts/tests/desktop_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/xposed_service_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/chat_tail_bridge_checks.py"])

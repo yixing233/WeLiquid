@@ -20,11 +20,11 @@ REQUIRED_ENTRIES = (
 
 EXPECTED_DEX_CLASSES = (
     "Ldev/mindlink/xposed/ModuleEntry;",
-    "Lwex/ui/core/xposed/HookEntry;",
-    "Lwex/ui/core/feature/FeatureBootstrap;",
-    "Lwex/ui/core/feature/DiscoverPageCards;",
-    "Lwex/ui/core/feature/HomeSidePanelMultiTask;",
-    "Lwex/ui/core/feature/DexKitAutoAdapt;",
+    "Ldev/mindlink/xposed/HookEntry;",
+    "Ldev/mindlink/feature/FeatureBootstrap;",
+    "Ldev/mindlink/feature/DiscoverPageCards;",
+    "Ldev/mindlink/feature/HomeSidePanelMultiTask;",
+    "Ldev/mindlink/feature/DexKitAutoAdapt;",
     "Ldev/mindlink/compose/SidePanelUi;",
     "Ldev/mindlink/compose/SettingsUi;",
     "Ldev/mindlink/compose/DesktopUi;",
@@ -32,10 +32,11 @@ EXPECTED_DEX_CLASSES = (
 
 FORBIDDEN_DEX_PREFIXES = (
     "Lio/github/libxposed/api/",
+    "Lwex/ui/core/",
 )
 
 FORBIDDEN_DEX_CLASSES = (
-    "Lwex/ui/core/feature/ComposePayloadLoader;",
+    "Ldev/mindlink/feature/ComposePayloadLoader;",
 )
 
 

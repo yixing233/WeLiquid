@@ -168,7 +168,7 @@ if ($SkipLint -or $CandidateSkipSidePanelLint) { $gradleArgs += '-PmdlSkipLint=t
 $jvmArgs = if ($env:MINDLINK_GRADLE_JVMARGS) {
   $env:MINDLINK_GRADLE_JVMARGS
 } else {
-  '-Xms64m -Xmx640m -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=64m -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:CICompilerCount=1 -Dfile.encoding=UTF-8 -Djdk.net.unixdomain.tmpdir=C:\Windows\Temp'
+  '-Xms64m -Xmx768m -XX:MaxMetaspaceSize=384m -XX:ReservedCodeCacheSize=64m -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:CICompilerCount=1 -Dfile.encoding=UTF-8 -Djdk.net.unixdomain.tmpdir=C:\Windows\Temp'
 }
 $gradleArgs += "-Dorg.gradle.jvmargs=$jvmArgs"
 $gradleArgs += '-Dorg.gradle.workers.max=1'

@@ -9,8 +9,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
-SUITE = ROOT / "scripts/tests/systembars/wex/ui/core/feature/SystemBarsChecks.java"
+FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
+SUITE = ROOT / "scripts/tests/systembars/dev/mindlink/feature/SystemBarsChecks.java"
 SOURCES = {
 "android/R.java": "package android; public final class R {public static final class id {public static final int content=1;}}",
 "android/content/Context.java": "package android.content; public class Context {public boolean dark; public String packageName=\"com.tencent.mm\"; public String getPackageName(){return packageName;}}",
@@ -43,10 +43,10 @@ public class View implements ViewParent {
 "android/app/Activity.java": '''package android.app;import android.content.Context;import android.view.*;public class Activity extends Context {public Window window=new Window(this);public boolean destroyed,finishing;public Window getWindow(){return window;}public ClassLoader getClassLoader(){return getClass().getClassLoader();}public boolean isDestroyed(){return destroyed;}public boolean isFinishing(){return finishing;}public View findViewById(int id){return window.getDecorView().findViewById(id);}}''',
 "dev/mindlink/xposed/XC_MethodHook.java": '''package dev.mindlink.xposed;public class XC_MethodHook {public static class MethodHookParam {public Object thisObject;public Object[] args=new Object[0];}protected void beforeHookedMethod(MethodHookParam p)throws Throwable{}protected void afterHookedMethod(MethodHookParam p)throws Throwable{}}''',
 "dev/mindlink/xposed/XposedBridge.java": '''package dev.mindlink.xposed;import java.util.*;public final class XposedBridge {private static final Map<String,List<XC_MethodHook>> hooks=new HashMap<>();public static void hookAllConstructors(Class<?> c,XC_MethodHook h){hooks.computeIfAbsent("construct",k->new ArrayList<>()).add(h);}public static void log(String s){}public static void hookAllMethods(Class<?> c,String n,XC_MethodHook h){hooks.computeIfAbsent(c.getName()+"#"+n,k->new ArrayList<>()).add(h);}public static void callExact(Class<?> c,String n,Object target,Object... args){dispatch(c.getName()+"#"+n,target,args);}public static void call(String n,Object target,Object... args){if(n.equals("construct")){dispatch(n,target,args);return;}for(Class<?> c=target.getClass();c!=null;c=c.getSuperclass())dispatch(c.getName()+"#"+n,target,args);}private static void dispatch(String key,Object target,Object[] args){XC_MethodHook.MethodHookParam p=new XC_MethodHook.MethodHookParam();p.thisObject=target;p.args=args;try{for(XC_MethodHook h:hooks.getOrDefault(key,List.of()))h.beforeHookedMethod(p);for(XC_MethodHook h:hooks.getOrDefault(key,List.of()))h.afterHookedMethod(p);}catch(Throwable e){throw new AssertionError(e);}}}''',
-"wex/ui/core/WexStore.java": "package wex.ui.core;public class WexStore {public static final WexStore INSTANCE=new WexStore();public boolean enabled=true;public boolean getBool(String key,boolean fallback){return enabled;}}",
-"wex/ui/core/feature/SettingsTheme.java": "package wex.ui.core.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return c.dark;}}",
-"wex/ui/core/feature/GlobalBackgroundFeature.java": "package wex.ui.core.feature;public class GlobalBackgroundFeature {public static final java.util.Set<String> BLACKLISTED_ACTIVITIES=new java.util.HashSet<>();}",
-"wex/ui/core/feature/HomeWallpaperFeature.java": "package wex.ui.core.feature;public class HomeWallpaperFeature {static void sync(android.app.Activity a){}}",
+"dev/mindlink/WexStore.java": "package dev.mindlink;public class WexStore {public static final WexStore INSTANCE=new WexStore();public boolean enabled=true;public boolean getBool(String key,boolean fallback){return enabled;}}",
+"dev/mindlink/feature/SettingsTheme.java": "package dev.mindlink.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return c.dark;}}",
+"dev/mindlink/feature/GlobalBackgroundFeature.java": "package dev.mindlink.feature;public class GlobalBackgroundFeature {public static final java.util.Set<String> BLACKLISTED_ACTIVITIES=new java.util.HashSet<>();}",
+"dev/mindlink/feature/HomeWallpaperFeature.java": "package dev.mindlink.feature;public class HomeWallpaperFeature {static void sync(android.app.Activity a){}}",
 "com/tencent/mm/ui/LauncherUI.java": """package com.tencent.mm.ui;public class LauncherUI extends android.app.Activity {public boolean gateAvailable,chatForeground;public final HomeUI home=new HomeUI(this);public boolean e7(){if(!gateAvailable)throw new UnsupportedOperationException(\"unknown host ABI\");return chatForeground;}public HomeUI getHomeUI(){return home;}public void onResume(){}public void onWindowFocusChanged(boolean value){}public void onSettle(boolean open,int position,boolean settle){}public void closeChat(){chatForeground=false;}}""",
 "com/tencent/mm/framework/app/UIPageFragmentActivity.java": "package com.tencent.mm.framework.app;public class UIPageFragmentActivity extends android.app.Activity {}",
 "com/tencent/mm/ui/HomeUI.java": """package com.tencent.mm.ui;public class HomeUI {public final LauncherUI activity;public HomeUI(LauncherUI a){activity=a;}public void w(boolean changed){}public void v(int color){activity.window.setStatusBarColor(color);}}""",
@@ -105,7 +105,7 @@ def main():
                  ["acquire-wrapper", "resume-ownership"] if args.baseline else
                  ["missing-getter" if args.missing_getter else "green", "status-green", "return-hide", "return-remove", "review-green", "host-green"])
     for scenario in scenarios:
-        rc = run([java, "-ea", "-cp", classes, "wex.ui.core.feature.SystemBarsChecks", scenario])
+        rc = run([java, "-ea", "-cp", classes, "dev.mindlink.feature.SystemBarsChecks", scenario])
         if args.baseline or args.status_baseline or args.return_baseline or args.review_baseline or args.host_baseline:
             if rc == 0 or "AssertionError" not in logs[-1]:
                 raise AssertionError("Baseline must fail the actual contract assertion: " + scenario)

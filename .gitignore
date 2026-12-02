@@ -36,7 +36,6 @@ out/
 captures/
 .cxx/
 .externalNativeBuild/
-tools/apktool*.jar
 
 # 本机工具/构建中间产物
 .gradle/

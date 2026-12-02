@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
 
 SOURCES = {
 "android/os/Looper.java": r'''package android.os;
@@ -705,7 +705,7 @@ public class XposedBridge {
         for (XC_MethodHook cb : list) cb.afterHookedMethod(p);
     }
 }''',
-"wex/ui/core/WexStore.java": r'''package wex.ui.core;
+"dev/mindlink/WexStore.java": r'''package dev.mindlink;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -713,24 +713,24 @@ public class WexStore {
     public boolean getBool(String key, boolean def) { return flags.getOrDefault(key, def); }
     public void putBool(String key, boolean v) { flags.put(key, v); }
 }''',
-"wex/ui/core/feature/HomeTopBarCards.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/HomeTopBarCards.java": r'''package dev.mindlink.feature;
 public final class HomeTopBarCards {
     static final String KEY_ENABLED = "top_floating_cards";
     public static android.view.View mockRootView;
     static android.view.View activeRootView() { return mockRootView; }
 }''',
-"wex/ui/core/feature/SettingsTheme.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/SettingsTheme.java": r'''package dev.mindlink.feature;
 import android.content.Context;
 public final class SettingsTheme {
     public static boolean isDark(Context context) {
         return (context.getResources().getConfiguration().uiMode & 0x30) == 0x20;
     }
 }''',
-"wex/ui/core/feature/LiquidGlassLayer.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/LiquidGlassLayer.java": r'''package dev.mindlink.feature;
 public final class LiquidGlassLayer {
     static final int AUTO_OPACITY = -1;
 }''',
-"wex/ui/core/feature/ChatGlassSurface.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/ChatGlassSurface.java": r'''package dev.mindlink.feature;
 public final class ChatGlassSurface {
     static final int PLAIN = 0, FROSTED = 1, LIQUID = 2;
     public static int mode = LIQUID, blurDp = 8, opacity = LiquidGlassLayer.AUTO_OPACITY;
@@ -738,13 +738,13 @@ public final class ChatGlassSurface {
     static int blurRadiusDp(int m) { return blurDp; }
     static int opacity() { return opacity; }
 }''',
-"wex/ui/core/feature/LiquidGlassShaders.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/LiquidGlassShaders.java": r'''package dev.mindlink.feature;
 final class LiquidGlassShaders {
     static final String COLOR_CONTROLS = "color";
     static final String UNPREMULTIPLY = "unpremultiply";
     static final String LENS = "lens";
 }''',
-"wex/ui/core/feature/PlusMenuExtra.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/PlusMenuExtra.java": r'''package dev.mindlink.feature;
 import android.view.ViewGroup;
 import java.util.*;
 public final class PlusMenuExtra {
@@ -787,7 +787,7 @@ def main():
         test_sources = list((ROOT / "scripts/tests/plus-menu-card").rglob("*.java"))
         all_sources = sorted(src.rglob("*.java")) + production + sorted(test_sources)
         run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, all_sources)])
-        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "wex.ui.core.feature.PlusMenuCardChecks"])
+        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.PlusMenuCardChecks"])
     return 0
 
 

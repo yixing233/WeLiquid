@@ -23,7 +23,7 @@
         <!-- 模块自身的启动入口：微信的包可见性查询只匹配 MAIN/LAUNCHER，
              缺了它 createPackageContext("dev.mindlink") 会失败，侧栏与设置面板都会报资源不可用。 -->
         <activity
-            android:name="wex.ui.core.MainActivity"
+            android:name="dev.mindlink.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">

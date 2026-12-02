@@ -31,7 +31,7 @@ class SharedMaterial3Checks(unittest.TestCase):
             self.assertIn("MindLinkCard(", source)
 
     def test_desktop_uses_one_payload_and_stays_outside_host_settings(self):
-        feature = ROOT / "app/src/main/java/wex/ui/core/feature"
+        feature = ROOT / "app/src/main/java/dev/mindlink/feature"
         bridge = (feature / "ComposePayloadBridge.java").read_text(encoding="utf-8")
         self.assertIn("DesktopUi.create(", bridge)
         self.assertIn("Application.getProcessName()", bridge)
@@ -49,7 +49,7 @@ class SharedMaterial3Checks(unittest.TestCase):
         self.assertTrue((UI / "ui/MindLinkColors.java").is_file())
         self.assertIn(":app:assembleRelease", (ROOT / "scripts/build.sh").read_text(encoding="utf-8"))
         self.assertIn(":app:assembleRelease", (ROOT / "scripts/build.ps1").read_text(encoding="utf-8"))
-        self.assertIn("new Palette(MindLinkColors.LIGHT)", (ROOT / "app/src/main/java/wex/ui/core/feature/SettingsTheme.java").read_text(encoding="utf-8"))
+        self.assertIn("new Palette(MindLinkColors.LIGHT)", (ROOT / "app/src/main/java/dev/mindlink/feature/SettingsTheme.java").read_text(encoding="utf-8"))
 
     def test_desktop_reports_xposed_activation(self):
         desktop = (UI / "compose/DesktopUi.kt").read_text(encoding="utf-8")

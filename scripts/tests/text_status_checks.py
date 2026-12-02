@@ -75,7 +75,7 @@ def main():
             classes = Path(temporary) / suite
             classes.mkdir()
             sources = common + sorted((TESTS / suite).rglob("*.java"))
-            sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (production + ".java")]
+            sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (production + ".java")]
             print(f"Compile real {production}.java ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US",
                             "-encoding", "UTF-8", "-sourcepath", str(TESTS / suite),
@@ -85,7 +85,7 @@ def main():
                 continue
             for case in selected:
                 code = execute([str(java), "-cp", str(classes),
-                                "wex.ui.core.feature." + entrypoint, case])
+                                "dev.mindlink.feature." + entrypoint, case])
                 if code:
                     failures.append(f"{suite}/{case} (exit {code})")
     if failures:

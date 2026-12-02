@@ -367,7 +367,7 @@ public final class XposedBridge {
         }
     }
 }""",
-    "wex/ui/core/WexStore.java": """package wex.ui.core;
+    "dev/mindlink/WexStore.java": """package dev.mindlink;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -378,7 +378,7 @@ public class WexStore {
     public void putBool(String k, boolean v) { bools.put(k, v); }
     public void putString(String k, String v) { strings.put(k, v); }
 }""",
-    "wex/ui/core/feature/ChatWindowInsetsCoordinator.java": """package wex.ui.core.feature;
+    "dev/mindlink/feature/ChatWindowInsetsCoordinator.java": """package dev.mindlink.feature;
 public final class ChatWindowInsetsCoordinator {
     public static boolean topOwned;
     public static boolean isTopOwned(android.view.Window w) { return topOwned; }
@@ -429,10 +429,10 @@ def main():
             file.write_text(content, encoding="utf-8")
             files.append(file)
         files += [
-            ROOT / "app/src/main/java/wex/ui/core/feature/GlobalWallpaper.java",
-            ROOT / "app/src/main/java/wex/ui/core/feature/HomeWallpaperFeature.java",
-            ROOT / "app/src/main/java/wex/ui/core/feature/GlobalBackgroundFeature.java",
-            ROOT / "scripts/tests/wallpaper/wex/ui/core/feature/WallpaperChecks.java",
+            ROOT / "app/src/main/java/dev/mindlink/feature/GlobalWallpaper.java",
+            ROOT / "app/src/main/java/dev/mindlink/feature/HomeWallpaperFeature.java",
+            ROOT / "app/src/main/java/dev/mindlink/feature/GlobalBackgroundFeature.java",
+            ROOT / "scripts/tests/wallpaper/dev/mindlink/feature/WallpaperChecks.java",
         ]
         classes = temp / "classes"
         classes.mkdir()
@@ -444,7 +444,7 @@ def main():
         if compile_res.returncode:
             return compile_res.returncode
         return subprocess.run(
-            [str(args.jdk / f"bin/java{suffix}"), "-ea", "-cp", str(classes), "wex.ui.core.feature.WallpaperChecks"],
+            [str(args.jdk / f"bin/java{suffix}"), "-ea", "-cp", str(classes), "dev.mindlink.feature.WallpaperChecks"],
             cwd=ROOT,
         ).returncode
 

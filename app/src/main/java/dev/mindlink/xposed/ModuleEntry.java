@@ -9,11 +9,11 @@ import io.github.libxposed.api.XposedModuleInterface;
 
 /**
  * libxposed 入口（META-INF/xposed/java_init.list），参照 WeKit LxpHookEntry。
- * 只转接到现有的 wex.ui.core.xposed.HookEntry，不改变功能代码的启动顺序。
+ * 只转接到现有的 dev.mindlink.xposed.HookEntry，不改变功能代码的启动顺序。
  */
 public final class ModuleEntry extends XposedModule {
     static final String HOST_PACKAGE = "com.tencent.mm";
-    static final String HOOK_ENTRY = "wex.ui.core.xposed.HookEntry";
+    static final String HOOK_ENTRY = "dev.mindlink.xposed.HookEntry";
 
     private Object entry;
 

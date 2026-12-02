@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/dev/mindlink/feature"
 
 SOURCES = {
 "android/os/Looper.java": r'''package android.os;
@@ -173,7 +173,7 @@ public class ImageView extends android.view.View {
         }
     }
 }''',
-"wex/ui/core/WexStore.java": r'''package wex.ui.core;
+"dev/mindlink/WexStore.java": r'''package dev.mindlink;
 import java.util.*;
 public class WexStore {
     public static final WexStore INSTANCE = new WexStore();
@@ -228,7 +228,7 @@ public class XposedBridge {
         dispatchAfterResult(m, receiver, args, null);
     }
 }''',
-"wex/ui/core/feature/HostTargetResolver.java": r'''package wex.ui.core.feature;
+"dev/mindlink/feature/HostTargetResolver.java": r'''package dev.mindlink.feature;
 import java.lang.reflect.Method;
 import java.util.*;
 public class HostTargetResolver {
@@ -444,7 +444,7 @@ def main():
         test_sources = list((ROOT / "scripts/tests/avatar-corner").rglob("*.java"))
         all_sources = sorted(src.rglob("*.java")) + production + sorted(test_sources)
         run([str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-encoding", "UTF-8", "-d", str(classes), *map(str, all_sources)])
-        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "wex.ui.core.feature.AvatarCornerChecks"])
+        run([str(args.jdk / "bin/java.exe"), "-cp", str(classes), "dev.mindlink.feature.AvatarCornerChecks"])
     return 0
 
 

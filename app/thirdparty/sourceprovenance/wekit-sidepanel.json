@@ -385,11 +385,10 @@
   "icons": {
     "current": "Lucide 1.77.0 (lucide-static icon-nodes.json), ISC, Copyright (c) Lucide Icons and Contributors; generated into src/main/java/dev/mindlink/ui/LucideIcons.kt by scripts/import_lucide_icons.py",
     "removed2026-11-22": {
-      "file": "thirdparty/material-symbols-selected-2.2.1.jar",
       "sha256": "dbbc3443518e326dd717583ad8e5451b3e3ceab1ef3e01ab7faf325b187e9fe9",
       "wrapperLicense": "MIT (Composable Horizons composeicons 2.2.1, cached POM)",
       "geometryLicense": "Apache-2.0 (Google Material Symbols)",
-      "note": "Material Symbols replaced by Lucide in every copied component; the selected-class JAR is no longer a dependency"
+      "note": "Material Symbols replaced by Lucide in every copied component; the selected-class JAR is no longer a dependency and was removed from the repository"
     }
   },
   "localAdaptations": {

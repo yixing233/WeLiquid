@@ -28,15 +28,15 @@ def main():
             "scripts/tests/navigation-hooks/dev/mindlink/xposed/XC_MethodHook.java",
             "scripts/tests/navigation-hooks/dev/mindlink/xposed/callbacks/XC_LoadPackage.java",
             "scripts/tests/menu/android/os/Build.java",
-            "scripts/tests/wex/ui/core/WexStore.java",
+            "scripts/tests/dev/mindlink/WexStore.java",
         ]]
-        sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (name + ".java")
+        sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (name + ".java")
                     for name in ["HostTargetResolver", "HostDatabaseBridge", "ReadOnlySql"]]
         commands = [
             [str(args.jdk / ("bin/javac" + executable)), "-J-Duser.language=en", "-J-Duser.country=US",
              "-encoding", "UTF-8", "-d", temporary, *map(str, sources)],
             [str(args.jdk / ("bin/java" + executable)), "-cp", temporary,
-             "wex.ui.core.feature.HostTargetResolverChecks", *([] if args.case == "isolation" else [args.case])],
+             "dev.mindlink.feature.HostTargetResolverChecks", *([] if args.case == "isolation" else [args.case])],
         ]
         for command in commands:
             result = subprocess.run(command, capture_output=True, text=True,

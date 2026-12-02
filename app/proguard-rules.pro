@@ -2,11 +2,11 @@
 
 # Xposed / LSPosed module entrypoints & manifest components
 -keep class dev.mindlink.xposed.** { *; }
--keep class wex.ui.core.MainActivity { *; }
--keep class wex.ui.core.WexStore { *; }
--keep class wex.ui.core.WexCallback { *; }
--keep class wex.ui.core.xposed.** { *; }
--keep class wex.ui.core.feature.** { *; }
+-keep class dev.mindlink.MainActivity { *; }
+-keep class dev.mindlink.WexStore { *; }
+-keep class dev.mindlink.WexCallback { *; }
+-keep class dev.mindlink.core.** { *; }
+-keep class dev.mindlink.feature.** { *; }
 
 # DexKit JNI / reflective query APIs
 -keep class org.luckypray.dexkit.** { *; }

@@ -17,13 +17,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mindlink-frosted-") as temporary:
         sources = sorted((ROOT / "scripts/tests/menu").rglob("*.java"))
         sources += sorted((ROOT / "scripts/tests/navigation").rglob("*.java"))
-        sources += [ROOT / "app/src/main/java/wex/ui/core/feature/NavigationFrostedController.java",
+        sources += [ROOT / "app/src/main/java/dev/mindlink/feature/NavigationFrostedController.java",
                     ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java",
-                    ROOT / "app/src/main/java/wex/ui/core/feature/PlusMenuExtra.java",
-                    ROOT / "app/src/main/java/wex/ui/core/feature/SettingsTheme.java"]
+                    ROOT / "app/src/main/java/dev/mindlink/feature/PlusMenuExtra.java",
+                    ROOT / "app/src/main/java/dev/mindlink/feature/SettingsTheme.java"]
         commands = [[str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-J-Duser.country=US",
                      "-encoding", "UTF-8", "-d", temporary, *map(str, sources)],
-                    [str(args.jdk / "bin/java.exe"), "-cp", temporary, "wex.ui.core.feature.NavigationFrostedChecks"]]
+                    [str(args.jdk / "bin/java.exe"), "-cp", temporary, "dev.mindlink.feature.NavigationFrostedChecks"]]
         for command in commands:
             result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
             print(result.stdout + result.stderr)
@@ -36,14 +36,14 @@ def main():
         hook_sources += hook_overrides
         hook_sources += [ROOT / "scripts/tests/navigation/com/tencent/mm/pluginsdk/ui/chat/ChattingUILayout.java"]
         hook_sources += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
-        hook_sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (name + ".java") for name in
+        hook_sources += [ROOT / "app/src/main/java/dev/mindlink/feature" / (name + ".java") for name in
                          ["NavigationFrostedController", "NavigationBarFeature", "NavigationBarViews", "NativeTabBridge",
                           "NavigationBottomSpace", "NavigationContactViewport", "ContactsViewportSupport", "NavigationTabModel", "NavigationScrollState", "LiquidGlassMotion", "ChatToolbarLifecycle", "PlusMenuExtra", "SettingsTheme"]]
         hook_classes = Path(temporary) / "hooks"
         hook_classes.mkdir()
         commands = [[str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-J-Duser.country=US",
                      "-encoding", "UTF-8", "-d", str(hook_classes), *map(str, hook_sources)],
-                    [str(args.jdk / "bin/java.exe"), "-cp", str(hook_classes), "wex.ui.core.feature.NavigationHookChecks"]]
+                    [str(args.jdk / "bin/java.exe"), "-cp", str(hook_classes), "dev.mindlink.feature.NavigationHookChecks"]]
         for command in commands:
             result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
             print(result.stdout + result.stderr)
