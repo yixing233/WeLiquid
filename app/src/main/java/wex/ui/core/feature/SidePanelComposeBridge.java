@@ -7,13 +7,13 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.view.View;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+
+import dev.mindlink.compose.SidePanelUi;
 
 /**
  * Independent WeKit side-panel entry. Only platform types cross its isolated Compose runtime.
@@ -40,10 +40,12 @@ import java.util.Objects;
  * image: imageAssetId?:string,imageKey?:string,heightDp:int (80..800, step 8),
  * scaleMode?:crop|fit|fill_bounds|auto_ratio,imageWidthPx?:int,imageHeightPx?:int,importing?:boolean.
  * horizontal_actions / vertical_actions: actions:ArrayList<Bundle> {id:string,kind:string enum name}.
+ * floatingWindows?:Bundle {available:boolean, count:int, items:ArrayList<Bundle> {index:int, title:string, subtitle?:string, iconKey?:string}}.
  *
  * Callback keys (Runnable, executed on the UI thread, absent means unavailable):
  * open_profile,open_status,refresh_status,open_settings,open_panel,close_panel,enter_edit,
- * save_edit,discard_edit,add_card,scan,payment_code,card_settings:<cardId>,delete:<cardId>,
+ * save_edit,discard_edit,add_card,scan,payment_code,open_floating_windows,open_floating_window:<index>,
+ * card_settings:<cardId>,delete:<cardId>,
  * gesture_start,gesture_end,move_card:<cardId>:<destinationIndex>,
  * refresh_weather:<cardId>,toggle_wallet:<cardId>,refresh_hitokoto:<cardId>,select_image:<cardId>,
  * run:<cardId>:<actionId>,delete_action:<cardId>:<actionId>,add_action:<cardId>,
@@ -67,10 +69,7 @@ public final class SidePanelComposeBridge {
         @Override public void run() { }
         @Override public void accept(Bundle input) { mainThread(); consumer.accept(new Bundle(input)); }
     }
-    private static final String ENTRY = "dev.mindlink.compose.SidePanelUi";
-    private static final String PREFIX = "sidepanel-compose-payload";
     private static final String TAG = "mdl_isolated_side_panel";
-    private static Class<?> entry;
 
     private SidePanelComposeBridge() { }
 
@@ -102,6 +101,12 @@ public final class SidePanelComposeBridge {
                 if (require((Bundle) card, "id", String.class).trim().isEmpty())
                     throw new IllegalArgumentException("Card ids must not be blank");
                 require((Bundle) card, "cardType", String.class);
+            }
+            if (this.values.containsKey("floatingWindows")) {
+                Bundle floatingWindows = require(this.values, "floatingWindows", Bundle.class);
+                require(floatingWindows, "available", Boolean.class);
+                require(floatingWindows, "count", Integer.class);
+                require(floatingWindows, "items", ArrayList.class);
             }
             LinkedHashMap<String, Bitmap> safeImages = new LinkedHashMap<>();
             if (images != null) {
@@ -143,70 +148,50 @@ public final class SidePanelComposeBridge {
         Objects.requireNonNull(callbacks, "callbacks");
         if (activity == null || activity.isFinishing() || activity.isDestroyed())
             throw new IllegalStateException("Side-panel Activity is not active");
-        try {
-            Context module = moduleContext(activity);
-            View view = (View) entry(module).getMethod("create", Activity.class, Context.class, Bundle.class,
-                    Bundle.class, Map.class, Map.class, boolean.class).invoke(null,
-                    activity, module, saved, snapshot.values, snapshot.images, callbacks.actions, toolbar);
-            view.setTag(TAG);
-            return view;
-        } catch (ReflectiveOperationException | java.io.IOException error) {
-            throw failure(error);
-        }
+        Context module = moduleContext(activity);
+        View view = SidePanelUi.create(activity, module, saved, snapshot.values, snapshot.images, callbacks.actions, toolbar);
+        view.setTag(TAG);
+        return view;
     }
 
     public static void update(View view, Snapshot snapshot) {
+        mainThread();
         Objects.requireNonNull(snapshot, "snapshot");
-        call(view, "update", new Class<?>[]{View.class, Bundle.class, Map.class}, snapshot.values, snapshot.images);
+        if (requireTagged(view)) SidePanelUi.update(view, snapshot.values, snapshot.images);
     }
 
     /** Update pre-bound actions after card/action IDs change, without rebuilding the composition. */
     public static void update(View view, Snapshot snapshot, Callbacks callbacks) {
+        mainThread();
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(callbacks, "callbacks");
-        call(view, "update", new Class<?>[]{View.class, Bundle.class, Map.class, Map.class},
-                snapshot.values, snapshot.images, callbacks.actions);
+        if (requireTagged(view)) SidePanelUi.update(view, snapshot.values, snapshot.images, callbacks.actions);
     }
 
     public static void save(View view, Bundle saved) {
-        call(view, "save", new Class<?>[]{View.class, Bundle.class}, saved);
+        mainThread();
+        if (requireTagged(view)) SidePanelUi.save(view, saved);
     }
 
     public static void lifecycle(View view, boolean resumed) {
-        call(view, "lifecycle", new Class<?>[]{View.class, boolean.class}, resumed);
+        mainThread();
+        if (requireTagged(view)) SidePanelUi.lifecycle(view, resumed);
     }
 
     public static void dispose(View view) {
-        call(view, "dispose", new Class<?>[]{View.class});
-    }
-
-    private static Object call(View view, String name, Class<?>[] types, Object... args) {
         mainThread();
-        if (view == null) return null;
-        if (!TAG.equals(view.getTag())) throw new IllegalArgumentException("Not an isolated side-panel view");
-        try {
-            Class<?> ui = entry;
-            if (ui == null || view.getClass().getClassLoader() != ui.getClassLoader())
-                throw new IllegalStateException("Side-panel view runtime mismatch");
-            Object[] parameters = new Object[args.length + 1];
-            parameters[0] = view;
-            System.arraycopy(args, 0, parameters, 1, args.length);
-            Method method = ui.getMethod(name, types);
-            return method.invoke(null, parameters);
-        } catch (ReflectiveOperationException error) {
-            throw failure(error);
-        }
+        if (requireTagged(view)) SidePanelUi.dispose(view);
     }
 
-    private static synchronized Class<?> entry(Context module) throws ReflectiveOperationException, java.io.IOException {
-        if (entry == null) entry = ComposePayloadLoader.entry(module, PREFIX, ENTRY);
-        return entry;
+    private static boolean requireTagged(View view) {
+        if (view == null) return false;
+        if (!TAG.equals(view.getTag())) throw new IllegalArgumentException("Not a MindLink side-panel view");
+        return true;
     }
 
     private static Context moduleContext(Activity activity) {
         if ("dev.mindlink".equals(activity.getPackageName())) return activity;
         try {
-            // No INCLUDE_CODE: assets/resources only; never use the host's class loader as parent.
             return activity.createPackageContext("dev.mindlink", Context.CONTEXT_IGNORE_SECURITY);
         } catch (android.content.pm.PackageManager.NameNotFoundException error) {
             throw new IllegalStateException("Installed MindLink resources are unavailable", error);
@@ -216,12 +201,6 @@ public final class SidePanelComposeBridge {
     private static void mainThread() {
         if (Looper.myLooper() != Looper.getMainLooper())
             throw new IllegalStateException("Side-panel bridge must run on the main thread");
-    }
-
-    private static IllegalStateException failure(Exception error) {
-        Throwable cause = error instanceof InvocationTargetException
-                ? ((InvocationTargetException) error).getCause() : error;
-        return new IllegalStateException("WeKit/Compose side-panel failed", cause);
     }
 
     @SuppressWarnings("deprecation")

@@ -7,4 +7,9 @@ public final class ImagePicker {
         calls++;
         throw new AssertionError("host image picker used on desktop");
     }
+
+    public static void forceStopSelf(android.content.Context ctx) {
+        calls++;
+        throw new AssertionError("host forceStopSelf used on desktop");
+    }
 }

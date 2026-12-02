@@ -6,12 +6,14 @@ import subprocess
 import sys
 import tempfile
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings_systembar_checks as bar_checks
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "java_src/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
 
 
 def build_sources():
@@ -47,6 +49,14 @@ def build_sources():
         "public void toast(android.content.Context a,String s){toasts.add(s);}"
         "public static void forceStopSelf(android.content.Context c){forceStopCalls++;lastForceStop=c;}}"
     )
+    sources["dev/mindlink/compose/DesktopUi.java"] = (
+        ROOT / "scripts/tests/compose-boundary/dev/mindlink/compose/DesktopUi.java"
+    ).read_text(encoding="utf-8")
+    sources["wex/ui/core/feature/TopBarFeature.java"] = (
+        "package wex.ui.core.feature;public class TopBarFeature {"
+        "public static final TopBarFeature INSTANCE=new TopBarFeature();"
+        "public void applyTopBar(android.app.Activity a){}}"
+    )
     sources["wex/ui/core/feature/FeatureDiagnostics.java"] = (
         ROOT / "scripts/tests/dashboard/wex/ui/core/feature/FeatureDiagnostics.java"
     ).read_text(encoding="utf-8")
@@ -73,13 +83,12 @@ def checks(jdk, out):
             "WechatRestartBridge",
             "AboutPageBuilder",
             "ComposePayloadBridge",
-            "ComposePayloadLoader",
             "SettingsShell",
             "SettingsTheme",
             "PlusMenuExtra",
         )
     ]
-    real_sources += sorted((ROOT / "shared-ui/src/main/java").rglob("*.java"))
+    real_sources += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
     real_sources.append(ROOT / "scripts/tests/restart/wex/ui/core/feature/WechatRestartChecks.java")
 
     compile_cmd = [

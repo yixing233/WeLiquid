@@ -59,6 +59,9 @@ final class HomeSidePanelActions {
             case MARK_ALL_READ:
                 MarkAllReadFeature.markAllRead(activity);
                 break;
+            case FLOATING_WINDOW:
+                HomeSidePanelMultiTask.openPanel(activity);
+                break;
             default:
                 break;
         }

@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -73,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -88,7 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.mindlink.ui.FontAwesomeIcons
+import dev.mindlink.ui.LucideIcons
 import dev.mindlink.ui.LiquidTopBarButton
 import dev.mindlink.ui.MindLinkCard
 import dev.mindlink.ui.MindLinkColors
@@ -107,20 +109,42 @@ import kotlinx.coroutines.withContext
 object DesktopUi {
     private class DocMeta(
         val title: String,
+        val summary: String,
         val icon: ImageVector,
     )
 
+    private sealed interface DesktopRoute {
+        data object Home : DesktopRoute
+        data object Acknowledgements : DesktopRoute
+        data class Document(val file: String, val title: String) : DesktopRoute
+    }
+
     private class Navigation(saved: Bundle?) {
         var document by mutableStateOf(saved?.getString(DOCUMENT_KEY)?.takeIf { it in documents.keys })
+        var showRawNotice by mutableStateOf(
+            saved?.getBoolean(RAW_NOTICE_KEY, false) == true && document == NOTICES_FILE,
+        )
         var forward by mutableStateOf(true)
         var refreshTick by mutableStateOf(0)
 
         fun open(file: String) {
             forward = true
+            showRawNotice = false
             document = file
         }
 
+        fun openRawNotice() {
+            forward = true
+            document = NOTICES_FILE
+            showRawNotice = true
+        }
+
         fun close(): Boolean {
+            if (showRawNotice) {
+                forward = false
+                showRawNotice = false
+                return true
+            }
             if (document == null) return false
             forward = false
             document = null
@@ -130,15 +154,17 @@ object DesktopUi {
 
     private val navigation = WeakHashMap<View, Navigation>()
     private const val DOCUMENT_KEY = "mdl_desktop_document"
+    private const val RAW_NOTICE_KEY = "mdl_desktop_raw_notice"
+    private const val NOTICES_FILE = "THIRD-PARTY-NOTICES.md"
     private const val WECHAT = "com.tencent.mm"
     private const val MODULE_PKG = "dev.mindlink"
     private const val LSPOSED_MANAGER = "org.lsposed.manager"
     private const val XPOSED_AUTHORITY = "dev.mindlink.XposedService"
     private const val XPOSED_PROP = "META-INF/xposed/module.prop"
     private val documents = linkedMapOf(
-        "README.md" to DocMeta("项目说明", FontAwesomeIcons.BookOpen),
-        "THIRD-PARTY-NOTICES.md" to DocMeta("致谢与第三方声明", FontAwesomeIcons.CodeBranch),
-        "LICENSE.txt" to DocMeta("GPL-3.0 许可", FontAwesomeIcons.ScaleBalanced),
+        "README.md" to DocMeta("项目说明", "功能概览、模块架构与使用方式", LucideIcons.BookOpen),
+        NOTICES_FILE to DocMeta("致谢", "上游项目、液态玻璃与开源组件署名", LucideIcons.Heart),
+        "LICENSE.txt" to DocMeta("GPL-3.0 许可", "GNU General Public License v3.0 全文", LucideIcons.Scale),
     )
 
     @JvmStatic
@@ -182,6 +208,7 @@ object DesktopUi {
         mainThread()
         SettingsUi.save(view, output)
         output.putString(DOCUMENT_KEY, navigation[view]?.document)
+        output.putBoolean(RAW_NOTICE_KEY, navigation[view]?.showRawNotice == true)
     }
 
     @JvmStatic
@@ -205,8 +232,17 @@ object DesktopUi {
 
     @Composable
     private fun DesktopScreen(activity: Activity, state: Navigation) {
-        val document = state.document
+        val currentRoute: DesktopRoute = when (val document = state.document) {
+            null -> DesktopRoute.Home
+            NOTICES_FILE -> if (state.showRawNotice) {
+                DesktopRoute.Document(NOTICES_FILE, "第三方声明原文")
+            } else {
+                DesktopRoute.Acknowledgements
+            }
+            else -> DesktopRoute.Document(document, documents[document]?.title.orEmpty())
+        }
         val homeListState = rememberLazyListState()
+        val creditsListState = rememberLazyListState()
         val docListState = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val wechat = remember { packageVersion(activity.packageManager, WECHAT) }
@@ -232,36 +268,46 @@ object DesktopUi {
             xposed = withContext(Dispatchers.IO) { queryXposedStatus(activity) }
         }
 
-        LaunchedEffect(document) {
-            if (document != null) docListState.scrollToItem(0)
+        LaunchedEffect(currentRoute) {
+            if (currentRoute is DesktopRoute.Document) docListState.scrollToItem(0)
         }
 
-        val showScrollTop by remember(document) {
+        val activeListState = when (currentRoute) {
+            DesktopRoute.Home -> null
+            DesktopRoute.Acknowledgements -> creditsListState
+            is DesktopRoute.Document -> docListState
+        }
+        val showScrollTop by remember(activeListState) {
             derivedStateOf {
-                document != null &&
-                    (docListState.firstVisibleItemIndex > 0 || docListState.firstVisibleItemScrollOffset > 120)
+                activeListState != null &&
+                    (activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 120)
             }
+        }
+        val topTitle = when (currentRoute) {
+            DesktopRoute.Home -> ""
+            DesktopRoute.Acknowledgements -> "致谢"
+            is DesktopRoute.Document -> currentRoute.title
         }
 
         MindLinkPage(header = {
             MindLinkTopBar(
-                title = document?.let { documents[it]?.title }.orEmpty(),
+                title = topTitle,
                 navigation = {
-                    if (document != null) {
-                        LiquidTopBarButton(FontAwesomeIcons.ArrowLeft, "返回", onClick = { state.close() })
+                    if (currentRoute != DesktopRoute.Home) {
+                        LiquidTopBarButton(LucideIcons.ArrowLeft, "返回", onClick = { state.close() })
                     }
                 },
                 actions = {
-                    if (document != null) {
+                    if (activeListState != null) {
                         AnimatedVisibility(
                             visible = showScrollTop,
                             enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.85f),
                             exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f),
                         ) {
                             LiquidTopBarButton(
-                                FontAwesomeIcons.ArrowUp,
+                                LucideIcons.ArrowUp,
                                 "回到顶部",
-                                onClick = { scope.launch { docListState.animateScrollToItem(0) } },
+                                onClick = { scope.launch { activeListState.animateScrollToItem(0) } },
                             )
                         }
                     }
@@ -269,7 +315,7 @@ object DesktopUi {
             )
         }) { top ->
             AnimatedContent(
-                targetState = document,
+                targetState = currentRoute,
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     val direction = if (state.forward) 1 else -1
@@ -278,10 +324,8 @@ object DesktopUi {
                 },
                 label = "desktop-route",
             ) { target ->
-                if (target != null) {
-                    DocumentReader(activity, target, docListState, top)
-                } else {
-                    Home(
+                when (target) {
+                    DesktopRoute.Home -> Home(
                         activity = activity,
                         wechat = wechat,
                         xposed = xposed,
@@ -292,6 +336,14 @@ object DesktopUi {
                         top = top,
                         onOpenDocument = { state.open(it) },
                     )
+                    DesktopRoute.Acknowledgements -> AcknowledgementsPage(
+                        activity = activity,
+                        listState = creditsListState,
+                        top = top,
+                        onOpenRawNotice = { state.openRawNotice() },
+                        onOpenLicense = { state.open("LICENSE.txt") },
+                    )
+                    is DesktopRoute.Document -> DocumentReader(activity, target.file, docListState, top)
                 }
             }
         }
@@ -375,14 +427,14 @@ object DesktopUi {
                         },
                         leading = {
                             TonalIconTile(
-                                icon = FontAwesomeIcons.Sliders,
+                                icon = LucideIcons.SlidersHorizontal,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         },
                         trailing = {
                             Icon(
-                                FontAwesomeIcons.ArrowUpRightFromSquare,
+                                LucideIcons.ExternalLink,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp),
@@ -399,6 +451,7 @@ object DesktopUi {
                             if (index > 0) RowDivider()
                             MindLinkListRow(
                                 title = meta.title,
+                                summary = meta.summary,
                                 modifier = Modifier.clickable { onOpenDocument(file) },
                                 leading = {
                                     TonalIconTile(
@@ -409,7 +462,7 @@ object DesktopUi {
                                 },
                                 trailing = {
                                     Icon(
-                                        FontAwesomeIcons.ChevronRight,
+                                        LucideIcons.ChevronRight,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(15.dp),
@@ -425,7 +478,7 @@ object DesktopUi {
         if (confirmRestart) {
             AlertDialog(
                 onDismissRequest = { confirmRestart = false },
-                icon = { Icon(FontAwesomeIcons.RotateRight, contentDescription = null) },
+                icon = { Icon(LucideIcons.RotateCw, contentDescription = null) },
                 title = { Text("重启微信") },
                 text = {
                     Text("微信会被结束并重新打开，正在编辑的内容可能丢失。\n\n需要 root 授权；首次使用时 root 管理器会弹窗询问。")
@@ -498,7 +551,7 @@ object DesktopUi {
                                 Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize())
                             } else {
                                 Icon(
-                                    FontAwesomeIcons.Sliders,
+                                    LucideIcons.SlidersHorizontal,
                                     contentDescription = null,
                                     tint = colors.primary,
                                     modifier = Modifier.size(28.dp),
@@ -548,7 +601,7 @@ object DesktopUi {
                                 content = tone.second,
                             )
                             StatusPill(
-                                icon = if (wechat != null) FontAwesomeIcons.CircleCheck else FontAwesomeIcons.TriangleExclamation,
+                                icon = if (wechat != null) LucideIcons.CircleCheck else LucideIcons.TriangleAlert,
                                 text = wechat?.let { "微信 $it" } ?: "未安装微信",
                                 container = if (wechat != null) colors.secondaryContainer else colors.errorContainer,
                                 content = if (wechat != null) colors.onSecondaryContainer else colors.onErrorContainer,
@@ -569,7 +622,7 @@ object DesktopUi {
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
                         Icon(
-                            FontAwesomeIcons.ArrowUpRightFromSquare,
+                            LucideIcons.ExternalLink,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
                         )
@@ -586,7 +639,7 @@ object DesktopUi {
                             CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(
-                                FontAwesomeIcons.RotateRight,
+                                LucideIcons.RotateCw,
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp),
                             )
@@ -611,14 +664,14 @@ object DesktopUi {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(FontAwesomeIcons.CircleCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(LucideIcons.CircleCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
                                 "已发送重启指令，正在重新打开微信",
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(onClick = onDismissSuccess, modifier = Modifier.size(30.dp)) {
-                                Icon(FontAwesomeIcons.Xmark, contentDescription = "关闭", modifier = Modifier.size(13.dp))
+                                Icon(LucideIcons.X, contentDescription = "关闭", modifier = Modifier.size(13.dp))
                             }
                         }
                     }
@@ -644,7 +697,7 @@ object DesktopUi {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    FontAwesomeIcons.TriangleExclamation,
+                                    LucideIcons.TriangleAlert,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -654,7 +707,7 @@ object DesktopUi {
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(onClick = onDismissError, modifier = Modifier.size(30.dp)) {
-                                    Icon(FontAwesomeIcons.Xmark, contentDescription = "关闭", modifier = Modifier.size(13.dp))
+                                    Icon(LucideIcons.X, contentDescription = "关闭", modifier = Modifier.size(13.dp))
                                 }
                             }
                             if (restartError != null) {
@@ -742,7 +795,7 @@ object DesktopUi {
                 trailing = {
                     IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            FontAwesomeIcons.RotateRight,
+                            LucideIcons.RotateCw,
                             contentDescription = "重新检测",
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(15.dp),
@@ -822,6 +875,576 @@ object DesktopUi {
         }
     }
 
+    // ---------------------------------------------------------------- 致谢页
+
+    private class CreditLink(
+        val label: String,
+        val url: String,
+    )
+
+    private enum class CreditTone {
+        PRIMARY,
+        TERTIARY,
+        SECONDARY,
+        ;
+
+        fun colors(cs: androidx.compose.material3.ColorScheme): Pair<Color, Color> = when (this) {
+            PRIMARY -> cs.primaryContainer to cs.onPrimaryContainer
+            TERTIARY -> cs.tertiaryContainer to cs.onTertiaryContainer
+            SECONDARY -> cs.secondaryContainer to cs.onSecondaryContainer
+        }
+    }
+
+    private class CreditEntry(
+        val id: String,
+        val name: String,
+        val author: String,
+        val license: String,
+        val summary: String,
+        val detail: String,
+        val icon: ImageVector,
+        val links: List<CreditLink>,
+    )
+
+    private class CreditGroup(
+        val title: String,
+        val summary: String,
+        val tone: CreditTone,
+        val items: List<CreditEntry>,
+    )
+
+    private val creditGroups: List<CreditGroup> by lazy {
+        listOf(
+            CreditGroup(
+                title = "核心上游项目",
+                summary = "GPL-3.0 开源基础与核心功能来源",
+                tone = CreditTone.PRIMARY,
+                items = listOf(
+                    CreditEntry(
+                        id = "wex",
+                        name = "Wex",
+                        author = "Ql1121",
+                        license = "GPL-3.0",
+                        summary = "本项目基础工程与核心模块架构来源",
+                        detail = "提供模块主入口（HookEntry）、存储与辅助接口、日历/音乐/图片卡片及 MainActivity 与 FeatureSettingsActivity 宿主外壳（现行界面已重构为 Material 3 Compose）。",
+                        icon = LucideIcons.GitBranch,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/Ql1121/Wex")),
+                    ),
+                    CreditEntry(
+                        id = "wekit",
+                        name = "WeKit",
+                        author = "Ujhhgtg · 上游 cwuom",
+                        license = "GPL-3.0",
+                        summary = "功能设计、交互机制与侧栏 Compose 卡片源码来源",
+                        detail = "涵盖聊天工具栏、自定义气泡、会话分组、一键已读、全局壁纸、液态玻璃底栏及侧滑面板数据卡片，按 GPL-3.0 协议移植并适配。",
+                        icon = LucideIcons.Puzzle,
+                        links = listOf(
+                            CreditLink("Ujhhgtg / WeKit", "https://github.com/Ujhhgtg/WeKit"),
+                            CreditLink("上游 cwuom", "https://github.com/cwuom/WeKit"),
+                        ),
+                    ),
+                ),
+            ),
+            CreditGroup(
+                title = "视觉设计与液态玻璃",
+                summary = "界面风格、着色器算法与材质参考",
+                tone = CreditTone.TERTIARY,
+                items = listOf(
+                    CreditEntry(
+                        id = "hyperchanger",
+                        name = "HyperChanger",
+                        author = "ColdP · btm_m",
+                        license = "Apache-2.0",
+                        summary = "桌面设置结构与微信内顶栏渐进模糊参考",
+                        detail = "桌面与设置页沿用其分组与卡片式布局（LiquidTopScaffold），微信内首页、朋友圈、聊天与原生页顶栏的渐进模糊（ProgressiveTopBlur）移植适配自其 ProgressiveBlurLayer。",
+                        icon = LucideIcons.Palette,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/ColdP/HyperChanger")),
+                    ),
+                    CreditEntry(
+                        id = "liquidglass",
+                        name = "AndroidLiquidGlass",
+                        author = "Kyant (Kyant0)",
+                        license = "Apache-2.0",
+                        summary = "Backdrop 液态玻璃折射、色散与材质渲染核心",
+                        detail = "提供 Backdrop 运行时（com.kyant.backdrop）以及圆角矩形折射、七点色散 AGSL 着色器实现。",
+                        icon = LucideIcons.Sparkles,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/Kyant0/AndroidLiquidGlass")),
+                    ),
+                    CreditEntry(
+                        id = "miuix-blur",
+                        name = "miuix-blur",
+                        author = "compose-miuix-ui",
+                        license = "Apache-2.0",
+                        summary = "颜色控制矩阵与双光源 Bloom 高光着色器",
+                        detail = "基于 miuix-blur-android 0.9.4-rc01 公式实现玻璃背景色彩校正、微高光与通透质感调制。",
+                        icon = LucideIcons.Layers,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/compose-miuix-ui/miuix")),
+                    ),
+                    CreditEntry(
+                        id = "installerx",
+                        name = "InstallerX-Revived",
+                        author = "iamr0s & Contributors",
+                        license = "GPL-3.0 / Apache-2.0",
+                        summary = "Material 3 选项菜单与液态玻璃组件封装参考",
+                        detail = "直接复用了侧栏图片卡的 ExpressiveOptionDropdown（GPL-3.0-only）组件，并参考其经 WeKit 引入的液态玻璃组件封装（内阴影来自 AndroidLiquidGlass，Bloom 描边来自 miuix）。",
+                        icon = LucideIcons.Droplets,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/InstallerX-Revived/InstallerX-Revived")),
+                    ),
+                ),
+            ),
+            CreditGroup(
+                title = "图标与底层组件",
+                summary = "矢量图标体系、动态适配与运行时框架",
+                tone = CreditTone.SECONDARY,
+                items = listOf(
+                    CreditEntry(
+                        id = "lucide",
+                        name = "Lucide Icons",
+                        author = "Lucide · Feather Contributors",
+                        license = "ISC / MIT",
+                        summary = "全模块统一的线性矢量图标体系",
+                        detail = "基于 lucide-static 1.77.0 生成 74 个 Compose ImageVector 及 View 侧图标，统一用于桌面入口、致谢页、「Mdl 设置」、侧栏、底栏与工具栏。",
+                        icon = LucideIcons.Shapes,
+                        links = listOf(
+                            CreditLink("官方网站", "https://lucide.dev"),
+                            CreditLink("GitHub 仓库", "https://github.com/lucide-icons/lucide"),
+                        ),
+                    ),
+                    CreditEntry(
+                        id = "dexkit",
+                        name = "DexKit",
+                        author = "LuckyPray",
+                        license = "Apache-2.0",
+                        summary = "跨微信版本的高性能字节码与类定位引擎",
+                        detail = "通过 Java API 与 Native SO 运行时支撑 DexKitAutoAdapt，在不同版本微信中自动定位混淆方法与类。",
+                        icon = LucideIcons.Cpu,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/LuckyPray/DexKit")),
+                    ),
+                    CreditEntry(
+                        id = "libxposed",
+                        name = "libxposed API",
+                        author = "LSPosed / libxposed",
+                        license = "Apache-2.0",
+                        summary = "现代 Xposed 模块标准接口与运行时服务协议",
+                        detail = "提供 libxposed API 101 模块入口、Hook 桥接与激活状态查询接口，支撑 LSPosed 等兼容框架稳定运行。",
+                        icon = LucideIcons.Plug,
+                        links = listOf(
+                            CreditLink("libxposed / api", "https://github.com/libxposed/api"),
+                            CreditLink("LSPosed", "https://github.com/LSPosed/LSPosed"),
+                        ),
+                    ),
+                    CreditEntry(
+                        id = "androidx-compose",
+                        name = "AndroidX · Compose · Kotlin",
+                        author = "Google · JetBrains",
+                        license = "Apache-2.0",
+                        summary = "声明式 UI、Material 3 Expressive 与协程运行时",
+                        detail = "提供隔离 ClassLoader 下的 Material 3 1.5 / Compose 1.13 运行时、生命周期调度与 Kotlin 协程标准库。",
+                        icon = LucideIcons.Code,
+                        links = listOf(
+                            CreditLink("AndroidX", "https://github.com/androidx/androidx"),
+                            CreditLink("Kotlin", "https://github.com/JetBrains/kotlin"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun AcknowledgementsPage(
+        activity: Activity,
+        listState: LazyListState,
+        top: Dp,
+        onOpenRawNotice: () -> Unit,
+        onOpenLicense: () -> Unit,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        val padding = MindLinkColors.CONTENT_PADDING_DP.dp
+        val totalCount = remember { creditGroups.sumOf { it.items.size } }
+        var expandedId by remember { mutableStateOf<String?>(null) }
+        var linkError by remember { mutableStateOf<String?>(null) }
+
+        fun launchUrl(url: String) {
+            linkError = if (openExternalUrl(activity, url)) null else "无法打开浏览器：$url"
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = padding, top = padding, end = padding, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "credits-top-pad") {
+                if (top > 0.dp) Spacer(Modifier.height((top - padding).coerceAtLeast(0.dp)))
+            }
+            item(key = "credits-hero") {
+                AcknowledgementsHeroCard(
+                    totalCount = totalCount,
+                    onOpenLicense = onOpenLicense,
+                )
+            }
+            item(key = "credits-link-error") {
+                AnimatedVisibility(
+                    visible = linkError != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Surface(
+                        color = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                LucideIcons.TriangleAlert,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                linkError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { linkError = null }, modifier = Modifier.size(30.dp)) {
+                                Icon(LucideIcons.X, contentDescription = "关闭", modifier = Modifier.size(13.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            items(creditGroups, key = { it.title }) { group ->
+                val toneColors = group.tone.colors(colors)
+                Column(Modifier.fillMaxWidth()) {
+                    MindLinkSectionHeader(group.title, group.summary)
+                    MindLinkCard(modifier = Modifier.fillMaxWidth()) {
+                        group.items.forEachIndexed { index, entry ->
+                            if (index > 0) RowDivider()
+                            CreditItemRow(
+                                entry = entry,
+                                iconContainer = toneColors.first,
+                                iconContent = toneColors.second,
+                                expanded = expandedId == entry.id,
+                                onToggle = {
+                                    expandedId = if (expandedId == entry.id) null else entry.id
+                                },
+                                onOpenUrl = ::launchUrl,
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "credits-legal") {
+                Column(Modifier.fillMaxWidth()) {
+                    MindLinkSectionHeader("声明与合规")
+                    MindLinkCard(modifier = Modifier.fillMaxWidth()) {
+                        MindLinkListRow(
+                            title = "完整第三方声明原文",
+                            summary = "包含逐项文件映射、版本锁与历史变更记录",
+                            modifier = Modifier.clickable { onOpenRawNotice() },
+                            leading = {
+                                TonalIconTile(
+                                    icon = LucideIcons.FileText,
+                                    containerColor = colors.secondaryContainer,
+                                    contentColor = colors.onSecondaryContainer,
+                                )
+                            },
+                            trailing = {
+                                Icon(
+                                    LucideIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            },
+                        )
+                        RowDivider()
+                        MindLinkListRow(
+                            title = "GPL-3.0 开源许可",
+                            summary = "GNU General Public License v3.0 全文",
+                            modifier = Modifier.clickable { onOpenLicense() },
+                            leading = {
+                                TonalIconTile(
+                                    icon = LucideIcons.Scale,
+                                    containerColor = colors.secondaryContainer,
+                                    contentColor = colors.onSecondaryContainer,
+                                )
+                            },
+                            trailing = {
+                                Icon(
+                                    LucideIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            },
+                        )
+                        RowDivider()
+                        MindLinkListRow(
+                            title = "署名更正与反馈",
+                            summary = "github.com/yixing233/WeLiquid/issues",
+                            modifier = Modifier.clickable { launchUrl("https://github.com/yixing233/WeLiquid/issues") },
+                            leading = {
+                                TonalIconTile(
+                                    icon = LucideIcons.GitBranch,
+                                    containerColor = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
+                                )
+                            },
+                            trailing = {
+                                Icon(
+                                    LucideIcons.ExternalLink,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            item(key = "credits-disclaimer") {
+                Text(
+                    "本项目不含任何来自微信（腾讯）的源代码，亦不包含上述第三方项目的商标；所有宿主增强均在运行时通过 Xposed Hook 实现。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun AcknowledgementsHeroCard(
+        totalCount: Int,
+        onOpenLicense: () -> Unit,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        val gradient = Brush.linearGradient(
+            listOf(colors.primaryContainer.copy(alpha = 0.45f), colors.surfaceContainerLow),
+        )
+        MindLinkCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), MaterialTheme.shapes.extraLarge),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(gradient)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(LucideIcons.Heart, contentDescription = null, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "开源致谢",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "致敬每一位开源作者与贡献者",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    "WeLiquid（MindLink）基于优秀的开源生态构建而成。以下按核心上游、视觉设计与底层组件分类列出致谢项目；点击任意条目可展开使用范围与仓库地址。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        icon = LucideIcons.Scale,
+                        text = "GPL-3.0 开源",
+                        container = colors.primaryContainer,
+                        content = colors.onPrimaryContainer,
+                        onClick = onOpenLicense,
+                    )
+                    StatusPill(
+                        icon = LucideIcons.GitBranch,
+                        text = "共 $totalCount 项开源致谢",
+                        container = colors.secondaryContainer,
+                        content = colors.onSecondaryContainer,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CreditItemRow(
+        entry: CreditEntry,
+        iconContainer: Color,
+        iconContent: Color,
+        expanded: Boolean,
+        onToggle: () -> Unit,
+        onOpenUrl: (String) -> Unit,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        val chevronAngle by animateFloatAsState(
+            targetValue = if (expanded) 180f else 0f,
+            animationSpec = tween(220),
+            label = "credit-chevron",
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TonalIconTile(
+                    icon = entry.icon,
+                    containerColor = iconContainer,
+                    contentColor = iconContent,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            entry.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Surface(
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurfaceVariant,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                entry.license,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        entry.author,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        entry.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    LucideIcons.ChevronDown,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp).rotate(chevronAngle),
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(150)),
+            ) {
+                Surface(
+                    color = colors.surfaceContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "使用与参考范围",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                            )
+                            Text(
+                                entry.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurface,
+                            )
+                        }
+                        if (entry.links.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                entry.links.forEach { link ->
+                                    Surface(
+                                        onClick = { onOpenUrl(link.url) },
+                                        color = colors.secondaryContainer,
+                                        contentColor = colors.onSecondaryContainer,
+                                        shape = CircleShape,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                LucideIcons.ExternalLink,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(11.dp),
+                                            )
+                                            Text(
+                                                link.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 文档阅读器
 
     private sealed interface DocBlock {
@@ -887,7 +1510,10 @@ object DesktopUi {
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            section.blocks.forEach { block ->
+                            section.blocks.forEachIndexed { index, block ->
+                                if (index > 0 && block is DocBlock.SubHeading) {
+                                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                                }
                                 DocBlockView(block, colors.surfaceContainerHighest, colors.onSurface)
                             }
                         }
@@ -1177,10 +1803,10 @@ object DesktopUi {
     }
 
     private enum class ActivationLevel(val badge: String, val icon: ImageVector) {
-        PENDING("检测中", FontAwesomeIcons.RotateRight),
-        ACTIVE("已激活", FontAwesomeIcons.CircleCheck),
-        NO_SCOPE("未勾选微信", FontAwesomeIcons.TriangleExclamation),
-        INACTIVE("未激活", FontAwesomeIcons.TriangleExclamation),
+        PENDING("检测中", LucideIcons.RotateCw),
+        ACTIVE("已激活", LucideIcons.CircleCheck),
+        NO_SCOPE("未勾选微信", LucideIcons.TriangleAlert),
+        INACTIVE("未激活", LucideIcons.TriangleAlert),
         ;
 
         fun tone(colors: androidx.compose.material3.ColorScheme): Pair<Color, Color> = when (this) {
@@ -1281,6 +1907,13 @@ object DesktopUi {
     private fun openAppSettings(activity: Activity, packageName: String): Boolean = runCatching {
         activity.startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
+        true
+    }.getOrDefault(false)
+
+    private fun openExternalUrl(activity: Activity, url: String): Boolean = runCatching {
+        activity.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         true
     }.getOrDefault(false)

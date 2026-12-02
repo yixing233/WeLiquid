@@ -100,17 +100,59 @@ final class ChatWindowInsetsCoordinator {
         return (window.getDecorView().getSystemUiVisibility() & LAYOUT_FLAGS) != state.lastLayout;
     }
 
-    @SuppressWarnings("deprecation")
+    private static boolean isTearingDown(State state) {
+        Activity activity = state == null ? null : state.activity.get();
+        return activity != null && (activity.isFinishing() || activity.isDestroyed());
+    }
+
     static synchronized void release(Window window, int owner) {
+        release(window, owner, false);
+    }
+
+    static synchronized void release(final Window window, final int owner, boolean detaching) {
         if (window == null) return;
-        State state = STATES.get(window);
+        final State state = STATES.get(window);
         if (state == null || (state.owners & owner) == 0) return;
+        final boolean releaseTop = (owner & TOP) != 0 && (state.owners & TOP) != 0;
+        final boolean releaseBottom = (owner & BOTTOM) != 0 && (state.owners & BOTTOM) != 0;
         state.owners &= ~owner;
+        final boolean releaseLayout = state.owners == 0;
+        if (releaseLayout) STATES.remove(window);
+        View decor = window.getDecorView();
+        if (isTearingDown(state) || (detaching && (decor == null || !decor.isAttachedToWindow()))) {
+            if (releaseBottom) SystemBarsCoordinator.detach(window);
+            return;
+        }
+        if (detaching) {
+            decor.post(() -> finishRelease(window, state, releaseTop, releaseBottom, releaseLayout));
+            return;
+        }
+        applyRelease(window, state, releaseTop, releaseBottom, releaseLayout);
+    }
+
+    private static synchronized void finishRelease(Window window, State snapshot,
+                                                   boolean releaseTop, boolean releaseBottom, boolean releaseLayout) {
+        if (window == null) return;
+        View decor = window.getDecorView();
+        if (isTearingDown(snapshot) || decor == null || !decor.isAttachedToWindow()) {
+            if (releaseBottom && !isBottomOwned(window)) SystemBarsCoordinator.detach(window);
+            return;
+        }
+        boolean doTop = releaseTop && !isTopOwned(window);
+        boolean doBottom = releaseBottom && !isBottomOwned(window);
+        boolean doLayout = releaseLayout && STATES.get(window) == null;
+        if (!doTop && !doBottom && !doLayout) return;
+        applyRelease(window, snapshot, doTop, doBottom, doLayout);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applyRelease(Window window, State state,
+                                     boolean releaseTop, boolean releaseBottom, boolean releaseLayout) {
         WindowInsetsController controller = window.getInsetsController();
         int statusMask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
         int currentStatus = controller == null ? 0 : controller.getSystemBarsAppearance() & statusMask;
         int restoredStatus = currentStatus == state.lastAppearance ? state.appearance & statusMask : currentStatus;
-        if ((owner & TOP) != 0 && (state.owners & TOP) == 0) {
+        if (releaseTop) {
             if (window.getStatusBarColor() == Color.TRANSPARENT) window.setStatusBarColor(state.statusColor);
             View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
@@ -125,8 +167,8 @@ final class ChatWindowInsetsCoordinator {
                 controller.setSystemBarsAppearance(restoredAppearance, mask);
             }
         }
-        if ((owner & BOTTOM) != 0 && (state.owners & BOTTOM) == 0) SystemBarsCoordinator.restore(window);
-        if (state.owners == 0) {
+        if (releaseBottom) SystemBarsCoordinator.restore(window);
+        if (releaseLayout) {
             View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
             if ((flags & LAYOUT_FLAGS) == state.lastLayout) {
@@ -136,14 +178,13 @@ final class ChatWindowInsetsCoordinator {
                 decor.setSystemUiVisibility((flags & ~LAYOUT_FLAGS) | (state.systemUiVisibility & LAYOUT_FLAGS));
                 decor.requestApplyInsets();
             }
-            STATES.remove(window);
         }
         // The final layout-only legacy call can also update the controller synchronously.
-        int finalStatus = (owner & TOP) != 0 ? restoredStatus : currentStatus;
+        int finalStatus = releaseTop ? restoredStatus : currentStatus;
         if (controller != null && (controller.getSystemBarsAppearance() & statusMask) != finalStatus) {
             controller.setSystemBarsAppearance(finalStatus, statusMask);
         }
-        if ((owner & TOP) != 0) SystemBarsCoordinator.refreshHome(state.activity.get());
+        if (releaseTop) SystemBarsCoordinator.refreshHome(state.activity.get());
     }
 
     private static final class State {

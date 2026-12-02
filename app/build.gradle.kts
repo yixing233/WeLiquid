@@ -61,6 +61,12 @@ android {
     lint {
         checkReleaseBuilds = !providers.gradleProperty("mdlSkipLint").map(String::toBoolean).getOrElse(false)
     }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {

@@ -52,7 +52,8 @@ final class HomeSidePanelLayout {
 
     enum ActionKind {
         ADD_FRIEND, SCAN, MOMENTS, WALLET, CHANNELS, WECHAT_SETTINGS,
-        FAVORITES, WEKIT_SETTINGS, RESTART_WECHAT, FORCE_STOP_WECHAT, MARK_ALL_READ;
+        FAVORITES, WEKIT_SETTINGS, RESTART_WECHAT, FORCE_STOP_WECHAT, MARK_ALL_READ,
+        FLOATING_WINDOW;
 
         static ActionKind from(String raw) {
             for (ActionKind kind : values()) {

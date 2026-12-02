@@ -383,11 +383,7 @@ public final class HostTargetResolver {
     }
 
     private static void loadNative() throws Exception {
-        Class<?> adapt = moduleClass("wex.ui.core.feature.DexKitAutoAdapt");
-        Object instance = adapt.getField("INSTANCE").get(null);
-        Method method = adapt.getDeclaredMethod("loadNative");
-        method.setAccessible(true);
-        if (!Boolean.TRUE.equals(method.invoke(instance))) {
+        if (!DexKitAutoAdapt.INSTANCE.loadNative()) {
             throw new IllegalStateException("libdexkit.so could not be loaded");
         }
     }

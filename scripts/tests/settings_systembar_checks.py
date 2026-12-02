@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "java_src/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
 SUITE = ROOT / "scripts/tests/systembars/wex/ui/core/feature/SettingsBarsChecks.java"
 
 
@@ -88,7 +88,7 @@ static void saveCurrent(org.json.JSONObject place){throw new AssertionError("No 
 static String label(org.json.JSONObject place){throw new AssertionError("No place labels");}}"""
     sources["wex/ui/core/feature/HomeSidePanelFeature.java"] = """package wex.ui.core.feature;
 final class HomeSidePanelFeature {static void refreshOpenDrawers(){throw new AssertionError("No drawer refresh");}}"""
-    sources["wex/ui/core/feature/ImagePicker.java"] = "package wex.ui.core.feature;public class ImagePicker{public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}}"
+    sources["wex/ui/core/feature/ImagePicker.java"] = "package wex.ui.core.feature;public class ImagePicker{public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}public static void forceStopSelf(android.content.Context c){}}"
     # The panel body is an isolated Compose view; only the host contract is under test here.
     sources["android/os/Bundle.java"] = """package android.os;import java.util.*;
 public class Bundle {private final Map<String,String> values=new LinkedHashMap<>();
@@ -107,6 +107,7 @@ public static void dispose(android.view.View v){}}
     sources["wex/ui/core/feature/SettingsBack.java"] = "package wex.ui.core.feature;final class SettingsBack{static void bind(android.app.Dialog d,android.view.View v){}}"
     # The slide transition needs the platform animator; this suite only checks bars.
     sources["wex/ui/core/feature/SettingsTransition.java"] = "package wex.ui.core.feature;final class SettingsTransition{static void prepare(android.app.Dialog d,android.view.View v,int b){}}"
+    sources["wex/ui/core/feature/TopBarFeature.java"] = "package wex.ui.core.feature;public final class TopBarFeature{public static final TopBarFeature INSTANCE=new TopBarFeature();public void applyTopBar(android.app.Activity a){}}"
     sources["wex/ui/core/feature/WechatRestartBridge.java"] = "package wex.ui.core.feature;final class WechatRestartBridge{static void requestRestart(android.app.Activity a){}}"
     sources["wex/ui/core/feature/SettingsPanelModel.java"] = """package wex.ui.core.feature;
 public class SettingsPanelModel {
@@ -128,7 +129,7 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     actual = [args.source_dir / (n + ".java") for n in ("SettingsShell", "SettingsTheme")]
-    actual += sorted((ROOT / "shared-ui/src/main/java").rglob("*.java"))
+    actual += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
     sources = []
     for name, content in fixtures().items():
         path = args.out / "fixtures" / name

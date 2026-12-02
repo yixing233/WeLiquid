@@ -10,8 +10,9 @@ import java.util.Map;
 /** Isolated init doubles; all feature call order and injected Throwables are visible. */
 final class BootstrapDoubles {
     static final List<String> ORDER = List.of("resolver", "host-profile", "profile", "system-bars", "database",
-            "text-status", "conversation-storage", "conversation-list", "background",
-            "navigation", "side-panel", "header", "footer", "home-top-cards", "moments-top-cards", "native-top-cards");
+            "text-status", "conversation-storage", "conversation-list", "background", "home-wallpaper",
+            "navigation", "side-panel", "header", "footer", "home-top-cards", "moments-top-cards",
+            "native-top-cards", "avatar-corner", "plus-menu-card", "discover-page-cards");
     static final List<String> calls = new ArrayList<>();
     static final Map<String, Throwable> failures = new LinkedHashMap<>();
     static final Map<String, Object[]> arguments = new LinkedHashMap<>();
@@ -58,6 +59,9 @@ final class ConversationListBridge {
 final class GlobalBackgroundFeature {
     public static void init() { BootstrapDoubles.call("background"); }
 }
+final class HomeWallpaperFeature {
+    static void init() { BootstrapDoubles.call("home-wallpaper"); }
+}
 final class NavigationBarFeature {
     public static void init(XC_LoadPackage.LoadPackageParam load) { BootstrapDoubles.call("navigation", load); }
 }
@@ -78,4 +82,13 @@ final class MomentsTopBarCards {
 }
 final class NativeTopBarCards {
     static void init() { BootstrapDoubles.call("native-top-cards"); }
+}
+final class AvatarCornerFeature {
+    static void init(ClassLoader loader) { BootstrapDoubles.call("avatar-corner", loader); }
+}
+final class PlusMenuCard {
+    static void init() { BootstrapDoubles.call("plus-menu-card"); }
+}
+final class DiscoverPageCards {
+    static void init() { BootstrapDoubles.call("discover-page-cards"); }
 }

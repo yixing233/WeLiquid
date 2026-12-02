@@ -5,40 +5,49 @@ import android.app.Application;
 import android.os.Bundle;
 import android.view.View;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
+import dev.mindlink.compose.DesktopUi;
 
-/** Loads only the signed app's own Compose payload, with no parent access to the old runtime. */
+/** Direct bridge to the unified Material3 DesktopUi inside the single APK. */
 final class ComposePayloadBridge {
-    private static final String TAG="mdl_isolated_compose";
-    private static Class<?> entry;
-    private ComposePayloadBridge(){}
+    private static final String TAG = "mdl_isolated_compose";
 
-    static View build(Activity activity,Bundle saved){
-        try{
-            Class<?> ui=entry(activity);
-            View view=(View)ui.getMethod("create",Activity.class,Bundle.class).invoke(null,activity,saved);
-            view.setTag(TAG);return view;
-        }catch(ReflectiveOperationException|java.io.IOException error){throw failure(error);}
+    private ComposePayloadBridge() { }
+
+    static View build(Activity activity, Bundle saved) {
+        ensureModuleProcess(activity);
+        View view = DesktopUi.create(activity, saved);
+        view.setTag(TAG);
+        return view;
     }
-    static void save(Activity activity,Bundle state){call(activity,"save",new Class<?>[]{View.class,Bundle.class},state);}
-    static void lifecycle(Activity activity,boolean resumed){call(activity,"lifecycle",new Class<?>[]{View.class,boolean.class},resumed);}
-    static void dispose(Activity activity){call(activity,"dispose",new Class<?>[]{View.class});}
-    static boolean back(Activity activity){Object result=call(activity,"back",new Class<?>[]{View.class});return Boolean.TRUE.equals(result);}
-    private static Object call(Activity activity,String name,Class<?>[] types,Object... args){
-        View view=activity.getWindow().getDecorView().findViewWithTag(TAG);
-        if(view==null)return null;
-        try{
-            Object[] parameters=new Object[args.length+1];parameters[0]=view;System.arraycopy(args,0,parameters,1,args.length);
-            Method method=entry(activity).getMethod(name,types);return method.invoke(null,parameters);
-        }catch(ReflectiveOperationException|java.io.IOException error){throw failure(error);}
+
+    static void save(Activity activity, Bundle state) {
+        View view = tagged(activity);
+        if (view != null) DesktopUi.save(view, state);
     }
-    private static synchronized Class<?> entry(Activity activity)throws ReflectiveOperationException,java.io.IOException{
-        if(!"dev.mindlink".equals(activity.getPackageName())||!"dev.mindlink".equals(Application.getProcessName()))
+
+    static void lifecycle(Activity activity, boolean resumed) {
+        View view = tagged(activity);
+        if (view != null) DesktopUi.lifecycle(view, resumed);
+    }
+
+    static void dispose(Activity activity) {
+        View view = tagged(activity);
+        if (view != null) DesktopUi.dispose(view);
+    }
+
+    static boolean back(Activity activity) {
+        View view = tagged(activity);
+        return view != null && DesktopUi.back(view);
+    }
+
+    private static View tagged(Activity activity) {
+        ensureModuleProcess(activity);
+        return activity.getWindow().getDecorView().findViewWithTag(TAG);
+    }
+
+    private static void ensureModuleProcess(Activity activity) {
+        if (!"dev.mindlink".equals(activity.getPackageName()) || !"dev.mindlink".equals(Application.getProcessName())) {
             throw new IllegalStateException("Compose UI is desktop-process only");
-        if(entry!=null)return entry;
-        entry=ComposePayloadLoader.entry(activity,"sidepanel-compose-payload","dev.mindlink.compose.DesktopUi");
-        return entry;
+        }
     }
-    private static IllegalStateException failure(Exception error){Throwable cause=error instanceof InvocationTargetException?((InvocationTargetException)error).getCause():error;return new IllegalStateException("Material3/Compose desktop failed",cause);}
 }

@@ -28,66 +28,6 @@ public final class TabBgDrawHook extends XC_MethodHook {
 
     @Override
     protected void beforeHookedMethod(MethodHookParam param) {
-        try {
-            if (!(param.thisObject instanceof View view)) {
-                return;
-            }
-            // 只在聊天页视图树内跳过壁纸蒙层；其余页面一律保持原生行为。
-            // （聊天页叠在主界面之上，Activity 仍是 LauncherUI，只能靠视图树判断）
-            boolean inChatting = isInChattingTree(view);
-            XposedBridge.log("WEX: 壁纸判断 inChatting=" + inChatting + " cls=" + view.getClass().getName());
-            if (inChatting) {
-                hideOverlay(view);
-                return;
-            }
-            if (!WexStore.INSTANCE.getBool("tab_bg_enabled", false)) {
-                return;
-            }
-            if (view.getWidth() <= 0 || view.getHeight() <= 0) {
-                return;
-            }
-            // 优先用「全局壁纸」；没有配置时再回落到原来的四页分页图
-            BitmapDrawable drawable = GlobalWallpaper.getDrawable(view);
-            if (drawable == null) {
-                int idx = TabBackgroundFeature.INSTANCE.pageIndexOf(view);
-                if (idx < 0 || idx >= 4) {
-                    return;
-                }
-                drawable = TabBackgroundFeature.INSTANCE.bgDrawable(idx, view);
-            }
-            if (drawable == null) {
-                return;
-            }
-            View rootView = view.getRootView();
-            if (!(rootView instanceof ViewGroup root)) {
-                return;
-            }
-            View existing = root.findViewWithTag(TAG_BG);
-            ImageView overlay = existing instanceof ImageView ? (ImageView) existing : null;
-            if (overlay == null) {
-                overlay = new ImageView(view.getContext());
-                overlay.setTag(TAG_BG);
-                overlay.setClickable(false);
-                overlay.setFocusable(false);
-                overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                overlay.setLayoutParams(new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
-                overlay.setElevation(100.0f);
-                root.addView(overlay);
-            }
-            // 只在「新建那一刻」做一次设置，避免每帧触发重布局导致顶部筛选栏闪烁。
-            if (overlay.getDrawable() == null) {
-                overlay.setImageDrawable(drawable);
-                overlay.setAlpha(readAlpha() / 255.0f);
-                trackOverlay(overlay);
-                overlay.bringToFront();
-            }
-            if (overlay.getVisibility() != View.VISIBLE) {
-                overlay.setVisibility(View.VISIBLE);
-            }
-        } catch (Throwable ignored) {
-        }
     }
 
     static Activity activityOf(View view) {
@@ -229,17 +169,6 @@ public final class TabBgDrawHook extends XC_MethodHook {
     }
 
     public static void refreshOverlays() {
-        try {
-            float alpha = readAlpha() / 255.0f;
-            for (int i = 0; i < OVERLAYS.size(); i++) {
-                ImageView overlay = OVERLAYS.get(i);
-                if (overlay != null) {
-                    overlay.setAlpha(alpha);
-                    overlay.invalidate();
-                }
-            }
-            OVERLAYS.clear();
-        } catch (Throwable ignored) {
-        }
+        HomeWallpaperFeature.refresh();
     }
 }

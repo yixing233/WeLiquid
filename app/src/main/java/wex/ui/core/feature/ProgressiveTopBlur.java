@@ -46,6 +46,9 @@ final class ProgressiveTopBlur {
     private final Paint tint = new Paint();
     private RuntimeShader mask;
     private LinearGradient gradient;
+    private ViewBackdropSampler lastSampler;
+    private long lastRevision = Long.MIN_VALUE;
+    private int lastOffsetX, lastOffsetY, lastLeft, lastTop, lastWidth, lastHeight;
     private int effectWidth = -1, effectHeight = -1, gradientTop, gradientBottom, gradientColor;
     private float effectBlur = -1f;
     private boolean failed, logged;
@@ -68,29 +71,59 @@ final class ProgressiveTopBlur {
                 && sampler.prepare(canvas, region);
         if (sampled) {
             try {
-                node.setPosition(region.left, region.top, region.right, region.bottom);
-                RecordingCanvas recording = node.beginRecording(w, h);
-                try {
-                    recording.translate(-region.left, -region.top);
-                    sampler.draw(recording);
-                } finally { node.endRecording(); }
-                float blur = BLUR_DP * density;
-                if (effectWidth != w || effectHeight != h || effectBlur != blur) {
+                // Record & blur at half resolution: halves the blur radius too so visual appearance stays identical
+                // while cutting offscreen texture area by 75% and GPU blur cost dramatically, plus reuse across unchanged frames.
+                int sw = Math.max(1, (w + 1) >> 1);
+                int sh = Math.max(1, (h + 1) >> 1);
+                boolean dirty = !node.hasDisplayList()
+                        || lastSampler != sampler
+                        || lastRevision != sampler.revision()
+                        || lastOffsetX != sampler.offsetX()
+                        || lastOffsetY != sampler.offsetY()
+                        || lastLeft != region.left
+                        || lastTop != region.top
+                        || lastWidth != w
+                        || lastHeight != h;
+                if (dirty) {
+                    node.setPosition(0, 0, sw, sh);
+                    RecordingCanvas recording = node.beginRecording(sw, sh);
+                    try {
+                        recording.scale((float) sw / w, (float) sh / h);
+                        recording.translate(-region.left, -region.top);
+                        sampler.draw(recording);
+                    } finally { node.endRecording(); }
+                    lastSampler = sampler;
+                    lastRevision = sampler.revision();
+                    lastOffsetX = sampler.offsetX();
+                    lastOffsetY = sampler.offsetY();
+                    lastLeft = region.left;
+                    lastTop = region.top;
+                    lastWidth = w;
+                    lastHeight = h;
+                }
+                float blur = BLUR_DP * density * 0.5f;
+                if (effectWidth != sw || effectHeight != sh || effectBlur != blur) {
                     if (mask == null) mask = new RuntimeShader(MASK);
-                    mask.setFloatUniform("size", w, h);
+                    mask.setFloatUniform("size", sw, sh);
                     // Chain: blur first (inner), then the alpha mask over the blurred image.
                     node.setRenderEffect(RenderEffect.createChainEffect(
                             RenderEffect.createRuntimeShaderEffect(mask, "content"),
                             RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)));
-                    effectWidth = w; effectHeight = h; effectBlur = blur;
+                    effectWidth = sw; effectHeight = sh; effectBlur = blur;
                 }
                 node.setAlpha(alpha);
+                int save = canvas.save();
+                canvas.translate(region.left, region.top);
+                canvas.scale((float) w / sw, (float) h / sh);
                 canvas.drawRenderNode(node);
-                if (!logged) { logged = true; log("已启用 band=" + h + " blur=" + Math.round(blur)); }
+                canvas.restoreToCount(save);
+                if (!logged) { logged = true; log("已启用 band=" + h + " blur=" + Math.round(BLUR_DP * density)); }
             } catch (Throwable error) {
                 // A device without AGSL effects keeps the tint only; never retried every frame.
                 failed = true;
                 node.discardDisplayList();
+                lastSampler = null;
+                lastRevision = Long.MIN_VALUE;
                 log("渐进模糊不可用，仅保留渐变着色 " + error.getClass().getSimpleName());
             }
         }
@@ -110,6 +143,8 @@ final class ProgressiveTopBlur {
 
     void release() {
         node.discardDisplayList();
+        lastSampler = null;
+        lastRevision = Long.MIN_VALUE;
         effectWidth = effectHeight = -1; effectBlur = -1f;
     }
 

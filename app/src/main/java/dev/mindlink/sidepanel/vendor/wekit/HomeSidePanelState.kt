@@ -19,6 +19,20 @@ data class HomeSidePanelUiState(
     val editing: Boolean,
     val initialized: Boolean,
     val imageImportingCardIds: Set<String> = emptySet(),
+    val floatingWindows: HomeSidePanelFloatingWindowsUiState = HomeSidePanelFloatingWindowsUiState(),
+)
+
+data class HomeSidePanelFloatingWindowItem(
+    val index: Int,
+    val title: String,
+    val subtitle: String = "",
+    val iconBitmap: Bitmap? = null,
+)
+
+data class HomeSidePanelFloatingWindowsUiState(
+    val available: Boolean = false,
+    val count: Int = 0,
+    val items: List<HomeSidePanelFloatingWindowItem> = emptyList(),
 )
 
 sealed interface HomeSidePanelRoute {
@@ -159,6 +173,8 @@ class HomeSidePanelState(snapshot: Bundle, images: Map<String, Bitmap>, callback
     fun discardEditing() = call("discard_edit")
     fun saveEditing() = call("save_edit")
     fun openPanel() = call("open_panel")
+    fun openFloatingWindows() = call("open_floating_windows")
+    fun openFloatingWindow(index: Int) = call("open_floating_window:$index")
 
     private fun imageKeys(snapshot: Bundle): Map<String, String> = snapshot.bundles("cards")
         .filter { it.string("cardType") == "image" }
@@ -247,7 +263,23 @@ private fun readSnapshot(values: Bundle, images: Map<String, Bitmap>): HomeSideP
         !editing -> HomeSidePanelRoute.Home
         else -> readEditorRoute(values.optionalString("editorRoute"), cards)
     }
-    return HomeSidePanelUiState(profile, HomeSidePanelLayout(cards = cards), runtime, route, editing, initialized, importing)
+    val floatingWindows = readFloatingWindows(values.optionalBundle("floatingWindows"), images)
+    return HomeSidePanelUiState(profile, HomeSidePanelLayout(cards = cards), runtime, route, editing, initialized, importing, floatingWindows)
+}
+
+private fun readFloatingWindows(value: Bundle?, images: Map<String, Bitmap>): HomeSidePanelFloatingWindowsUiState {
+    if (value == null) return HomeSidePanelFloatingWindowsUiState()
+    val available = value.boolean("available", false)
+    val count = value.integer("count", 0)
+    val items = value.bundles("items").map { item ->
+        HomeSidePanelFloatingWindowItem(
+            index = item.integer("index"),
+            title = item.string("title", ""),
+            subtitle = item.string("subtitle", ""),
+            iconBitmap = item.optionalString("iconKey")?.let { images[it] }?.takeUnless { it.isRecycled },
+        )
+    }
+    return HomeSidePanelFloatingWindowsUiState(available = available, count = count, items = items)
 }
 
 /** Editor routes arrive as strings; unknown values degrade to the editor root, never crash. */

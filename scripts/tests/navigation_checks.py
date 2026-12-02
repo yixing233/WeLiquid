@@ -17,10 +17,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mindlink-frosted-") as temporary:
         sources = sorted((ROOT / "scripts/tests/menu").rglob("*.java"))
         sources += sorted((ROOT / "scripts/tests/navigation").rglob("*.java"))
-        sources += [ROOT / "java_src/wex/ui/core/feature/NavigationFrostedController.java",
-                    ROOT / "shared-ui/src/main/java/dev/mindlink/ui/MindLinkColors.java",
-                    ROOT / "java_src/wex/ui/core/feature/PlusMenuExtra.java",
-                    ROOT / "java_src/wex/ui/core/feature/SettingsTheme.java"]
+        sources += [ROOT / "app/src/main/java/wex/ui/core/feature/NavigationFrostedController.java",
+                    ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java",
+                    ROOT / "app/src/main/java/wex/ui/core/feature/PlusMenuExtra.java",
+                    ROOT / "app/src/main/java/wex/ui/core/feature/SettingsTheme.java"]
         commands = [[str(args.jdk / "bin/javac.exe"), "-J-Duser.language=en", "-J-Duser.country=US",
                      "-encoding", "UTF-8", "-d", temporary, *map(str, sources)],
                     [str(args.jdk / "bin/java.exe"), "-cp", temporary, "wex.ui.core.feature.NavigationFrostedChecks"]]
@@ -35,8 +35,8 @@ def main():
                         if source.relative_to(ROOT / "scripts/tests/menu") not in overridden]
         hook_sources += hook_overrides
         hook_sources += [ROOT / "scripts/tests/navigation/com/tencent/mm/pluginsdk/ui/chat/ChattingUILayout.java"]
-        hook_sources += [ROOT / "shared-ui/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
-        hook_sources += [ROOT / "java_src/wex/ui/core/feature" / (name + ".java") for name in
+        hook_sources += [ROOT / "app/src/main/java/dev/mindlink/ui/MindLinkColors.java"]
+        hook_sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (name + ".java") for name in
                          ["NavigationFrostedController", "NavigationBarFeature", "NavigationBarViews", "NativeTabBridge",
                           "NavigationBottomSpace", "NavigationContactViewport", "ContactsViewportSupport", "NavigationTabModel", "NavigationScrollState", "LiquidGlassMotion", "ChatToolbarLifecycle", "PlusMenuExtra", "SettingsTheme"]]
         hook_classes = Path(temporary) / "hooks"

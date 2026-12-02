@@ -83,4 +83,10 @@ fun homeSidePanelActionSpec(kind: HomeSidePanelActionKind): HomeSidePanelActionS
         R.string.wekit_sp_fab_default_mark_all_read,
         LucideIcons.MessageCircleCheck,
     )
+
+    HomeSidePanelActionKind.FLOATING_WINDOW -> HomeSidePanelActionSpec(
+        kind,
+        R.string.wekit_sp_home_side_panel_action_floating_window,
+        LucideIcons.Layers,
+    )
 }

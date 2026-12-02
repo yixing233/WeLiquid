@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "java_src/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
 SUITE = ROOT / "scripts/tests/systembars/wex/ui/core/feature/SystemBarsChecks.java"
 SOURCES = {
 "android/R.java": "package android; public final class R {public static final class id {public static final int content=1;}}",

@@ -46,8 +46,8 @@
       "sourceSha256": "537fead6aba1a166fffeedde4d0963d5663838308e98eed6a5c6e2990668d6c6",
       "sourceLines": 308,
       "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelLayout.kt",
-      "targetSha256": "4e802d6dfef61f9cbea3c516d9f68928e6e5541f1d9a2c4813cbaa183b8b5026",
-      "modifications": "retain original card/action/image models and constants; serialization/codec/host migration omitted; config-only weather city nullable during loading",
+      "targetSha256": "379833ced9e8c0597398952a6363e5b511719392eb1c8853b9fa98e5db30db8f",
+      "modifications": "retain original card/action/image models and constants; serialization/codec/host migration omitted; config-only weather city nullable during loading; 2026-12-01: add FLOATING_WINDOW action kind",
       "diff": "HomeSidePanelLayout.kt.patch"
     },
     {
@@ -82,8 +82,8 @@
       "sourceSha256": "ff39ce97b45033e4b45ef4ca23b13ccaf5ad80260e6956fc79a984c9d9095ff4",
       "sourceLines": 722,
       "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelHome.kt",
-      "targetSha256": "6fc598414f01ea5ddb35a00c087fbb68b5287476d874fd2ff343be4f2a0a3eb1",
-      "modifications": "original LazyColumn, in-place editor pulse, 58dp header, 32dp toolbar and all card dispatch retained; drag/full editor host omitted; typed callbacks/platform Bitmap bind existing host; 2026-11-21: list-owned long press, overlay draft reorder, edge scrolling and accessible move actions.; drag preview preserves recorded drawing and dimensions; original shape forwarded; 2026-11-22: image cards dispatch to the shared card editor; 2026-11-24: pinned blurred profile header and explicit edit action",
+      "targetSha256": "15f6104caabf558cb8dfabe73f7cb8e21058e46c0dd6eaff29874c43f85ce096",
+      "modifications": "original LazyColumn, in-place editor pulse, 58dp header, 32dp toolbar and all card dispatch retained; drag/full editor host omitted; typed callbacks/platform Bitmap bind existing host; 2026-11-21: list-owned long press, overlay draft reorder, edge scrolling and accessible move actions.; drag preview preserves recorded drawing and dimensions; original shape forwarded; 2026-11-22: image cards dispatch to the shared card editor; 2026-11-24: pinned blurred profile header and explicit edit action; 2026-12-01: dynamic floating windows card above cards in display mode",
       "diff": "HomeSidePanelHome.kt.patch"
     },
     {
@@ -109,8 +109,8 @@
       "sourceSha256": "eed8ae0ccd53ee117967323da0b0fa712daceaf3f33e11d7a09c812ff387ebaa",
       "sourceLines": 208,
       "target": "src/main/java/dev/mindlink/sidepanel/vendor/wekit/HomeSidePanelActions.kt",
-      "targetSha256": "8fd229297d042a929d6a9493dc08954dd580354e230fc3e52a21dd663dc63bec",
-      "modifications": "original enum-label-MaterialSymbols mapping only; all native action/payment/service executor code remains in Java callbacks",
+      "targetSha256": "b8017658f9e4e589b2e4b2027454266832d254e46ff14bec9f3c508f0f5606d2",
+      "modifications": "original enum-label-MaterialSymbols mapping only; all native action/payment/service executor code remains in Java callbacks; 2026-12-01: add FLOATING_WINDOW spec using Lucide Layers icon",
       "diff": "HomeSidePanelActions.kt.patch"
     },
     {

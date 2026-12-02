@@ -429,9 +429,9 @@ def main():
             file.write_text(content, encoding="utf-8")
             files.append(file)
         files += [
-            ROOT / "java_src/wex/ui/core/feature/GlobalWallpaper.java",
-            ROOT / "java_src/wex/ui/core/feature/HomeWallpaperFeature.java",
-            ROOT / "java_src/wex/ui/core/feature/GlobalBackgroundFeature.java",
+            ROOT / "app/src/main/java/wex/ui/core/feature/GlobalWallpaper.java",
+            ROOT / "app/src/main/java/wex/ui/core/feature/HomeWallpaperFeature.java",
+            ROOT / "app/src/main/java/wex/ui/core/feature/GlobalBackgroundFeature.java",
             ROOT / "scripts/tests/wallpaper/wex/ui/core/feature/WallpaperChecks.java",
         ]
         classes = temp / "classes"

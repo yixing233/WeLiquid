@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "java_src/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
 
 # Boundary doubles, not a copy of the production marker parser or padding logic.
 FAKES = {

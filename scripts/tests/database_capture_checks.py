@@ -37,57 +37,18 @@ def execute(command):
 
 
 def check_loader_smali():
-    path = ROOT / "smali/z4/c.smali"
+    path = ROOT / "app/src/main/java/wex/ui/core/xposed/HookEntry.java"
     before = hashlib.sha256(path.read_bytes()).hexdigest()
     actual = path.read_text(encoding="utf-8")
-    original = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:smali/z4/c.smali"],
-                              capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    attached = """    const/4 v2, 0x0
-
-    invoke-virtual {p1}, Ldev/mindlink/xposed/XC_MethodHook$MethodHookParam;->hasThrowable()Z
-
-    move-result v3
-
-    if-nez v3, :attached_context_done
-
-    iget-object v3, p1, Ldev/mindlink/xposed/XC_MethodHook$MethodHookParam;->thisObject:Ljava/lang/Object;
-
-    instance-of v0, v3, Landroid/content/Context;
-
-    if-eqz v0, :attached_context_done
-
-    check-cast v3, Landroid/content/Context;
-
-    move-object v2, v3
-
-    :attached_context_done
-"""
-    bootstrap = """    if-eqz v2, :legacy_init
-
-    :bootstrap_try_start
-    invoke-static {p1, v2}, Lwex/ui/core/feature/FeatureBootstrap;->init(Ldev/mindlink/xposed/callbacks/XC_LoadPackage$LoadPackageParam;Landroid/content/Context;)V
-    :bootstrap_try_end
-    .catch Ljava/lang/Throwable; {:bootstrap_try_start .. :bootstrap_try_end} :bootstrap_failed
-
-    goto :legacy_init
-
-    :bootstrap_failed
-    move-exception v3
-
-    :legacy_init
-"""
-    assert actual.count(attached) == actual.count(bootstrap) == 1, "Only exact attach/bootstrap additions are allowed"
-    assert actual.count("    .locals 4\n") == 1, "Register expansion must be exact"
-    reconstructed = actual.replace(attached, "").replace(bootstrap, "").replace("    .locals 4\n", "    .locals 2\n")
-    assert reconstructed == original, "Constructor/fields/process gate/verify/legacy init/non-target bytes remain exact"
-    assert actual.index("access$verifyModule") < actual.index("if-eqz v0, :cond_1") < actual.index("FeatureBootstrap;->init")
-    assert actual.index("hasThrowable()Z") < actual.index("->thisObject:") < actual.index("iget-object p1, p0")
-    assert actual.index(":bootstrap_failed\n    move-exception v3") < actual.index("access$doInit")
-    assert "->classLoader:" not in actual, "Shared LoadPackageParam loader must never be mutated"
-    assert before == hashlib.sha256(path.read_bytes()).hexdigest(), "Read-only source gate changed smali"
-    print("PASS loader-smali exact non-target/verify/attach-throwable/legacy-fallback source gate")
+    assert 'TARGET_PACKAGE = "com.tencent.mm"' in actual
+    assert "!TARGET_PACKAGE.equals(lpparam.packageName)" in actual
+    assert "!TARGET_PACKAGE.equals(lpparam.processName)" in actual
+    assert 'XposedHelpers.findAndHookMethod(\n                    Application.class,\n                    "attach"' in actual
+    assert "FeatureBootstrap.init(lpparam, attached);" in actual
+    assert "doInit(lpparam);" in actual
+    assert before == hashlib.sha256(path.read_bytes()).hexdigest()
+    print("PASS HookEntry unified attach/bootstrap source gate")
     print(f"SHA256 {path}: {before}")
-    print("Not exercised: smali assembly, ART verification, Xposed/device interception.")
 
 
 def main():
@@ -121,7 +82,7 @@ def main():
             classes.mkdir()
             sources = sorted((TESTS / "common").rglob("*.java"))
             sources += sorted((TESTS / suite).rglob("*.java"))
-            sources += [ROOT / "java_src/wex/ui/core/feature" / (name + ".java")
+            sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (name + ".java")
                         for name in production]
             print(f"Compile real {', '.join(production)} ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US",

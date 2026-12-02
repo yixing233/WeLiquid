@@ -168,11 +168,11 @@ public class ImproveSnsTimelineUI extends android.app.Activity {
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(content, encoding="utf-8")
             files.append(file)
-        files += [ROOT / "java_src/wex/ui/core/feature/HomeTopBarCards.java",
-                  ROOT / "java_src/wex/ui/core/feature/MomentsTopBarCards.java",
-                  ROOT / "java_src/wex/ui/core/feature/NativeTopBarCards.java",
-                  ROOT / "java_src/wex/ui/core/feature/HeaderButtonRipple.java",
-                  ROOT / "java_src/wex/ui/core/feature/FloatingButtonPress.java",
+        files += [ROOT / "app/src/main/java/wex/ui/core/feature/HomeTopBarCards.java",
+                  ROOT / "app/src/main/java/wex/ui/core/feature/MomentsTopBarCards.java",
+                  ROOT / "app/src/main/java/wex/ui/core/feature/NativeTopBarCards.java",
+                  ROOT / "app/src/main/java/wex/ui/core/feature/HeaderButtonRipple.java",
+                  ROOT / "app/src/main/java/wex/ui/core/feature/FloatingButtonPress.java",
                   ROOT / "scripts/tests/moments-topbar/wex/ui/core/feature/MomentsTopBarChecks.java"]
         classes = temp / "classes"
         classes.mkdir()

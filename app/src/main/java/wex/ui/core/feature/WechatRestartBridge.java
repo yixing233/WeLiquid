@@ -205,13 +205,8 @@ final class WechatRestartBridge {
             return;
         }
         try {
-            Class<?> picker = loadModuleClass(activity, "wex.ui.core.feature.ImagePicker");
-            if (picker != null) {
-                Method m = picker.getDeclaredMethod("forceStopSelf", Context.class);
-                m.setAccessible(true);
-                m.invoke(null, activity);
-                return;
-            }
+            ImagePicker.forceStopSelf(activity);
+            return;
         } catch (Throwable error) {
             log("forceStopSelf 调用失败 " + error.getClass().getSimpleName());
         }
@@ -241,25 +236,6 @@ final class WechatRestartBridge {
             System.exit(0);
         } catch (Throwable ignored) {
         }
-    }
-
-    private static Class<?> loadModuleClass(Activity activity, String name) {
-        ClassLoader[] candidates = new ClassLoader[]{
-                WechatRestartBridge.class.getClassLoader(),
-                WechatRestartBridge.class.getClassLoader() == null ? null
-                        : WechatRestartBridge.class.getClassLoader().getParent(),
-                activity == null ? null : activity.getClassLoader(),
-                Thread.currentThread().getContextClassLoader(),
-                ClassLoader.getSystemClassLoader()
-        };
-        for (ClassLoader cl : candidates) {
-            if (cl == null) continue;
-            try {
-                return cl.loadClass(name);
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
     }
 
     private static void safeToast(Activity activity, String message) {

@@ -75,7 +75,7 @@ def main():
             classes = Path(temporary) / suite
             classes.mkdir()
             sources = common + sorted((TESTS / suite).rglob("*.java"))
-            sources += [ROOT / "java_src/wex/ui/core/feature" / (production + ".java")]
+            sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (production + ".java")]
             print(f"Compile real {production}.java ({suite} isolated source set)", flush=True)
             code = execute([str(javac), "-J-Duser.language=en", "-J-Duser.country=US",
                             "-encoding", "UTF-8", "-sourcepath", str(TESTS / suite),

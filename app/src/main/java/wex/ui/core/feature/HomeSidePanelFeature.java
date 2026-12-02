@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Outline;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,6 +26,7 @@ import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,6 +55,12 @@ public final class HomeSidePanelFeature {
 
     private static final String TAG = "WEX: 侧栏: ";
     private static final String LAUNCHER = "com.tencent.mm.ui.LauncherUI";
+    private static final String CHAT = "com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout";
+    private static final String TABS_ADAPTER = "com.tencent.mm.ui.MainTabUI$TabsAdapter";
+    private static final String TASKBAR_VIEW = "com.tencent.mm.plugin.taskbar.ui.TaskBarView";
+    private static final String MULTITASK_LIST = "com.tencent.mm.plugin.multitask.ui.panel.OverScrollMultiTaskRecyclerView";
+    private static final String CONVERSATION_LIST = "com.tencent.mm.ui.conversation.ConversationListView";
+    private static final int TREE_SCAN_LIMIT = 1024;
     /**
      * Width of the left-edge strip where a rightward swipe opens the drawer (was 32dp, then 56dp).
      * Vertical list scrolls starting here are still left alone by the 1.25 direction ratio.
@@ -66,6 +74,9 @@ public final class HomeSidePanelFeature {
             new WeakHashMap<Activity, Integer>();
     private static final WeakHashMap<Activity, Bundle> SAVED = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Runnable> RESUMES = new WeakHashMap<>();
+    private static final WeakHashMap<Class<?>, Method> LAUNCHER_CHATTING = new WeakHashMap<>();
+    private static final WeakHashMap<Class<?>, Method> PAGER_ADAPTER = new WeakHashMap<>();
+    private static final WeakHashMap<Class<?>, Method> PAGER_ITEM = new WeakHashMap<>();
     private static List<HomeSidePanelLayout.Card> layout;
 
     private HomeSidePanelFeature() {
@@ -169,8 +180,12 @@ public final class HomeSidePanelFeature {
         if (activity == null || !isEnabled()) {
             return;
         }
-        Integer page = SELECTED_PAGES.get(activity);
-        if (page != null && page != 0) return;
+        Window window = activity.getWindow();
+        View decor = window == null ? null : window.getDecorView();
+        DrawerSession existing = SESSIONS.get(activity);
+        if (!isFirstLevelHome(activity, decor, existing == null ? null : existing.overlay)) {
+            return;
+        }
         attach(activity);
         DrawerSession session = SESSIONS.get(activity);
         if (session != null) {
@@ -262,6 +277,133 @@ public final class HomeSidePanelFeature {
             if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) return activity;
         }
         return null;
+    }
+
+    static boolean isFirstLevelHome(Activity activity, View decor, View ignoredOverlay) {
+        if (activity == null || !LAUNCHER.equals(activity.getClass().getName())
+                || activity.isFinishing() || activity.isDestroyed() || !isEnabled()) {
+            return false;
+        }
+        return !hasNonFirstLevelState(activity, decor, ignoredOverlay);
+    }
+
+    static boolean hasNonFirstLevelState(Activity activity, View decor, View ignoredOverlay) {
+        Integer page = SELECTED_PAGES.get(activity);
+        if (page != null && page != 0) return true;
+        if (Boolean.TRUE.equals(chatForeground(activity))) return true;
+        if (decor == null) return false;
+        boolean decorAttached = decor.isAttachedToWindow();
+        Rect bounds = new Rect();
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(decor);
+        for (int visited = 0; !queue.isEmpty() && visited < TREE_SCAN_LIMIT; visited++) {
+            View view = queue.removeFirst();
+            if (view == ignoredOverlay) continue;
+            if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) continue;
+            String name = view.getClass().getName();
+            if (CHAT.equals(name)) {
+                if (isViewVisiblyPresented(view, decorAttached, bounds)) return true;
+                continue;
+            }
+            if (TASKBAR_VIEW.equals(name)) {
+                if (isExpandedTaskBar(view, decor, decorAttached, bounds)) return true;
+                continue;
+            }
+            if (MULTITASK_LIST.equals(name)) {
+                if (HomeSidePanelMultiTask.isExpandedMultiTask(view, decor, decorAttached, bounds)) return true;
+                continue;
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                if (name.contains("ViewPager") && isOffFirstTab(group, decorAttached)) {
+                    return true;
+                }
+                if (isType(view.getClass(), "android.widget.AbsListView")) {
+                    if (CONVERSATION_LIST.equals(name)) {
+                        int count = Math.min(3, group.getChildCount());
+                        for (int i = 0; i < count; i++) {
+                            View child = group.getChildAt(i);
+                            if (child != null && child.getClass().getName().contains("TaskBar")) {
+                                queue.addLast(child);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return !queue.isEmpty();
+    }
+
+    private static boolean isViewVisiblyPresented(View view, boolean decorAttached, Rect bounds) {
+        if (decorAttached) {
+            return view.isAttachedToWindow() && view.getGlobalVisibleRect(bounds);
+        }
+        return view.getWidth() > 0 && view.getHeight() > 0;
+    }
+
+    private static boolean isExpandedTaskBar(View view, View decor, boolean decorAttached, Rect bounds) {
+        if (!isViewVisiblyPresented(view, decorAttached, bounds)) return false;
+        int decorHeight = decor.getHeight();
+        int visibleHeight = decorAttached ? (bounds.bottom - bounds.top) : view.getHeight();
+        return decorHeight > 0 ? visibleHeight >= decorHeight / 3 : visibleHeight > 0;
+    }
+
+    private static Boolean chatForeground(Activity activity) {
+        Method method = cachedMethod(LAUNCHER_CHATTING, activity.getClass(), "e7", boolean.class);
+        if (method == null) return null;
+        try {
+            Object value = method.invoke(activity);
+            return value instanceof Boolean ? (Boolean) value : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isOffFirstTab(ViewGroup pager, boolean decorAttached) {
+        Method adapterMethod = cachedMethod(PAGER_ADAPTER, pager.getClass(), "getAdapter", null);
+        if (adapterMethod == null) return false;
+        try {
+            Object adapter = adapterMethod.invoke(pager);
+            if (adapter == null || !TABS_ADAPTER.equals(adapter.getClass().getName())) {
+                return false;
+            }
+            if (decorAttached && !pager.isShown()) return true;
+            Method itemMethod = cachedMethod(PAGER_ITEM, pager.getClass(), "getCurrentItem", int.class);
+            if (itemMethod == null) return false;
+            Object current = itemMethod.invoke(pager);
+            return current instanceof Integer && (Integer) current != 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Method cachedMethod(WeakHashMap<Class<?>, Method> cache, Class<?> type,
+                                      String name, Class<?> requiredReturnType) {
+        synchronized (cache) {
+            if (cache.containsKey(type)) return cache.get(type);
+        }
+        Method resolved = null;
+        try {
+            Method candidate = type.getMethod(name);
+            if (requiredReturnType == null || candidate.getReturnType() == requiredReturnType) {
+                resolved = candidate;
+            }
+        } catch (Throwable ignored) { }
+        synchronized (cache) {
+            cache.put(type, resolved);
+        }
+        return resolved;
+    }
+
+    private static boolean isType(Class<?> type, String name) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            if (name.equals(current.getName())) return true;
+        }
+        return false;
     }
 
     private static Method inherited(Class<?> type, String name) throws NoSuchMethodException {
@@ -362,6 +504,7 @@ public final class HomeSidePanelFeature {
         Bundle composeState;
         List<HomeSidePanelLayout.Card> displayCards = new ArrayList<>();
         List<HomeSidePanelLayout.Card> editorDraft;
+        HomeSidePanelMultiTask.State multiTask = HomeSidePanelMultiTask.State.EMPTY;
         /** Editing UI route driven by Java snapshots: edit_home / add_card / card_settings:<id>. */
         String editorRoute = ROUTE_EDIT_HOME;
         Set<String> originalAssets;
@@ -501,17 +644,23 @@ public final class HomeSidePanelFeature {
                     || activity.isFinishing() || activity.isDestroyed()) return;
             updating = true;
             try {
-                if (!closing && activityResumed && progress > 0f)
+                if (!closing && activityResumed && progress > 0f) {
                     weatherPlaces.ensureCurrent(editorDraft == null ? displayCards : editorDraft, false);
+                    multiTask = editorDraft == null
+                            ? HomeSidePanelMultiTask.capture(activity)
+                            : HomeSidePanelMultiTask.State.EMPTY;
+                } else {
+                    multiTask = HomeSidePanelMultiTask.State.EMPTY;
+                }
                 if (editorDraft != null) {
                     // Editing state: the draft (not the saved layout) feeds the Compose editor pages.
                     SidePanelComposeBridge.update(compose, weatherPlaces.decorate(HomeSidePanelSnapshot.build(true, true, editorRoute,
                             editorDraft, walletMasks, images.snapshot(editorDraft),
-                            activityResumed && progress > 0f)), callbacks());
+                            activityResumed && progress > 0f, HomeSidePanelMultiTask.State.EMPTY)), callbacks());
                 } else {
-                    SidePanelComposeBridge.update(compose, weatherPlaces.decorate(HomeSidePanelSnapshot.build(true, false,
+                    SidePanelComposeBridge.update(compose, weatherPlaces.decorate(HomeSidePanelSnapshot.build(true, false, "",
                             displayCards, walletMasks, images.snapshot(displayCards),
-                            activityResumed && progress > 0f)), callbacks());
+                            activityResumed && progress > 0f, multiTask)), callbacks());
                 }
             } catch (RuntimeException | LinkageError error) { bridgeError("更新", error); }
             finally { updating = false; }
@@ -522,9 +671,12 @@ public final class HomeSidePanelFeature {
             if (compose == null && !bridgeFailed) {
                 updating = true;
                 try {
+                    multiTask = (!closing && activityResumed && progress > 0f && editorDraft == null)
+                            ? HomeSidePanelMultiTask.capture(activity)
+                            : HomeSidePanelMultiTask.State.EMPTY;
                     compose = SidePanelComposeBridge.build(activity, composeState,
-                            weatherPlaces.decorate(HomeSidePanelSnapshot.build(true, false, displayCards, walletMasks,
-                                    images.snapshot(displayCards), activityResumed && progress > 0f)), callbacks());
+                            weatherPlaces.decorate(HomeSidePanelSnapshot.build(true, false, "", displayCards, walletMasks,
+                                    images.snapshot(displayCards), activityResumed && progress > 0f, multiTask)), callbacks());
                     drawer.removeAllViews();
                     drawer.addView(compose, new FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -562,6 +714,14 @@ public final class HomeSidePanelFeature {
             actions.put("add_card", () -> enterEditor(ROUTE_ADD_CARD));
             actions.put("scan", () -> HomeSidePanelActions.run(activity, HomeSidePanelLayout.ActionKind.SCAN));
             actions.put("payment_code", this::openPaymentCode);
+            actions.put("open_floating_windows", () -> { close(false); HomeSidePanelMultiTask.openPanel(activity); });
+            final HomeSidePanelMultiTask.State capturedMultiTask = editorDraft == null
+                    ? multiTask : HomeSidePanelMultiTask.State.EMPTY;
+            for (HomeSidePanelMultiTask.Item item : capturedMultiTask.items) {
+                final int itemIndex = item.index;
+                actions.put("open_floating_window:" + itemIndex,
+                        () -> { close(false); HomeSidePanelMultiTask.openItem(activity, capturedMultiTask, itemIndex); });
+            }
             List<HomeSidePanelLayout.Card> cards = editorDraft == null ? displayCards : editorDraft;
             if (editorDraft != null) {
                 // Add-card page: one callback per card type carrying the serial name.
@@ -916,6 +1076,10 @@ public final class HomeSidePanelFeature {
         void resumed(boolean value) {
             if (!value) { composeGesture = false; tracking = false; dragging = false; caught = false; releaseVelocity(); }
             activityResumed = value;
+            if (value && !detached && progress > 0f && hasNonFirstLevelState(activity, decor, overlay)) {
+                close(false);
+                return;
+            }
             if (value && progress > 0f) subscribe(); else unsubscribe();
             syncLifecycle();
             if (value && progress > 0f) updateSnapshot();
@@ -1011,7 +1175,11 @@ public final class HomeSidePanelFeature {
                     animator.cancel();
                 }
                 downProgress = progress;
-                tracking = progress > 0f || downX <= dp(activity, EDGE_DP);
+                boolean canOpen = downProgress <= 0f
+                        && !detached && activityResumed
+                        && downX <= dp(activity, EDGE_DP)
+                        && isFirstLevelHome(activity, decor, overlay);
+                tracking = downProgress > 0f || canOpen;
                 dragging = false;
                 releaseVelocity();
                 if (tracking) velocity = VelocityTracker.obtain();

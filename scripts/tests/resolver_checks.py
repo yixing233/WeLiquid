@@ -30,7 +30,7 @@ def main():
             "scripts/tests/menu/android/os/Build.java",
             "scripts/tests/wex/ui/core/WexStore.java",
         ]]
-        sources += [ROOT / "java_src/wex/ui/core/feature" / (name + ".java")
+        sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (name + ".java")
                     for name in ["HostTargetResolver", "HostDatabaseBridge", "ReadOnlySql"]]
         commands = [
             [str(args.jdk / ("bin/javac" + executable)), "-J-Duser.language=en", "-J-Duser.country=US",

@@ -2,16 +2,21 @@ package wex.ui.core.feature;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.ImageView;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import dev.mindlink.xposed.XC_MethodHook;
 import dev.mindlink.xposed.XposedBridge;
@@ -42,33 +47,81 @@ public final class GlobalBackgroundFeature {
 
     /** 直接搬自 WeKit 的黑名单（包名前缀按 `com.tencent.mm.` 展开）。 */
     static final Set<String> BLACKLISTED_ACTIVITIES = buildBlacklist();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Activity, WeakReference<ImageView>> OVERLAYS =
-            Collections.synchronizedMap(new HashMap<Activity, WeakReference<ImageView>>());
+            Collections.synchronizedMap(new WeakHashMap<Activity, WeakReference<ImageView>>());
+    private static final Map<Activity, Boolean> ACTIVITIES =
+            Collections.synchronizedMap(new WeakHashMap<Activity, Boolean>());
+    private static final Map<Activity, Integer> STATUS_COLORS =
+            Collections.synchronizedMap(new WeakHashMap<Activity, Integer>());
     private static final Set<View> ATTACHED_IMAGE_VIEWS =
-            Collections.synchronizedSet(Collections.newSetFromMap(new java.util.WeakHashMap<View, Boolean>()));
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
+    private static boolean initialized;
 
     private GlobalBackgroundFeature() {
     }
 
-    public static void init() {
+    public static synchronized void init() {
+        if (initialized) {
+            return;
+        }
+        initialized = true;
         try {
             XposedBridge.hookAllMethods(Activity.class, "onResume", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    apply((Activity) param.thisObject);
+                    if (param.thisObject instanceof Activity) {
+                        Activity activity = (Activity) param.thisObject;
+                        if ("com.tencent.mm".equals(activity.getPackageName())) {
+                            ACTIVITIES.put(activity, Boolean.TRUE);
+                            apply(activity);
+                        }
+                    }
                 }
             });
             XposedBridge.hookAllMethods(Activity.class, "onWindowFocusChanged", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.args.length == 1 && Boolean.TRUE.equals(param.args[0])) {
-                        apply((Activity) param.thisObject);
+                    if (param.args.length == 1 && Boolean.TRUE.equals(param.args[0])
+                            && param.thisObject instanceof Activity) {
+                        Activity activity = (Activity) param.thisObject;
+                        if ("com.tencent.mm".equals(activity.getPackageName())) {
+                            ACTIVITIES.put(activity, Boolean.TRUE);
+                            apply(activity);
+                        }
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(Activity.class, "onDestroy", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof Activity) {
+                        Activity activity = (Activity) param.thisObject;
+                        ACTIVITIES.remove(activity);
+                        removeOverlay(activity);
+                        restoreStatusBar(activity);
                     }
                 }
             });
             log("Activity Hook 已注册");
         } catch (Throwable error) {
             log("注册失败 " + error.getClass().getSimpleName());
+        }
+    }
+
+    public static void refresh() {
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                for (Activity activity : new ArrayList<Activity>(ACTIVITIES.keySet())) {
+                    apply(activity);
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            MAIN.post(task);
         }
     }
 
@@ -110,16 +163,19 @@ public final class GlobalBackgroundFeature {
 
     static void apply(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
-                || !isEnabled()) {
+                || !"com.tencent.mm".equals(activity.getPackageName())) {
+            return;
+        }
+        ACTIVITIES.put(activity, Boolean.TRUE);
+        if (!isEnabled()) {
+            removeOverlay(activity);
+            restoreStatusBar(activity);
             return;
         }
         String path = imagePath();
-        if (path.length() == 0) {
+        if (path.length() == 0 || BLACKLISTED_ACTIVITIES.contains(activity.getClass().getName())) {
             removeOverlay(activity);
-            return;
-        }
-        if (BLACKLISTED_ACTIVITIES.contains(activity.getClass().getName())) {
-            removeOverlay(activity);
+            restoreStatusBar(activity);
             return;
         }
         ViewGroup decor = activity.getWindow() == null
@@ -141,14 +197,51 @@ public final class GlobalBackgroundFeature {
                         ViewGroup.LayoutParams.MATCH_PARENT));
                 overlay.setElevation(100f);
                 decor.addView(overlay);
-                OVERLAYS.put(activity, new WeakReference<ImageView>(overlay));
             }
-            overlay.setVisibility(View.VISIBLE);
+            OVERLAYS.put(activity, new WeakReference<ImageView>(overlay));
+            if (!GlobalWallpaper.applyTo(overlay, path)) {
+                removeOverlay(activity);
+                restoreStatusBar(activity);
+                return;
+            }
+            overlay.setVisibility(ATTACHED_IMAGE_VIEWS.isEmpty() ? View.VISIBLE : View.INVISIBLE);
             overlay.setAlpha(opacity());
             overlay.setTag(TAG_URI_KEY, path);
-            GlobalWallpaper.loadInto(overlay, path);
+            if (decor.getChildCount() > 0 && decor.getChildAt(decor.getChildCount() - 1) != overlay) {
+                overlay.bringToFront();
+            }
+            if (transparentStatusBar()) {
+                applyStatusBar(activity);
+            } else {
+                restoreStatusBar(activity);
+            }
         } catch (Throwable error) {
             log("应用蒙层失败 " + error.getClass().getSimpleName());
+        }
+    }
+
+    private static void applyStatusBar(Activity activity) {
+        Window window = activity.getWindow();
+        if (window == null || ChatWindowInsetsCoordinator.isTopOwned(window)) {
+            return;
+        }
+        if (!STATUS_COLORS.containsKey(activity)) {
+            STATUS_COLORS.put(activity, window.getStatusBarColor());
+        }
+        if (window.getStatusBarColor() != Color.TRANSPARENT) {
+            window.setStatusBarColor(Color.TRANSPARENT);
+        }
+    }
+
+    private static void restoreStatusBar(Activity activity) {
+        Integer saved = STATUS_COLORS.remove(activity);
+        if (saved == null) {
+            return;
+        }
+        Window window = activity.getWindow();
+        if (window != null && !ChatWindowInsetsCoordinator.isTopOwned(window)
+                && window.getStatusBarColor() == Color.TRANSPARENT) {
+            window.setStatusBarColor(saved);
         }
     }
 

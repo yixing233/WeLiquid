@@ -78,8 +78,8 @@ public final class ChatEntrySupport {
             Long previous = OBSERVED.get(layout);
             if (previous != null && now - previous < 750) return;
             OBSERVED.put(layout, now);
-            FloatingChatHeaderFeature.observe(layout);
-        } catch (Exception error) {
+            FloatingChatHeaderFeature.observeDeferred(layout);
+        } catch (Throwable error) {
             log("setup failed " + error.getClass().getSimpleName() + ": " + error.getMessage());
         }
     }
@@ -135,7 +135,7 @@ public final class ChatEntrySupport {
                     || candidate.getHeight() > Math.round(120 * decor.getResources().getDisplayMetrics().density)
                     || xy[1] < 0 || xy[1] > decor.getHeight() / 3) return null;
             return candidate;
-        } catch (Exception error) {
+        } catch (Throwable error) {
             log("header fallback failed " + error.getClass().getSimpleName() + ": " + error.getMessage());
             return null;
         }

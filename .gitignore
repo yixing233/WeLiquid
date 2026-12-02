@@ -1,7 +1,6 @@
-# apktool / 原包敏感与产物
+# 根级反编译 / 残留目录
 original/
-META-INF/
-!unknown/META-INF/
+/META-INF/
 AndroidManifest.xml.orig
 *.orig
 
@@ -49,9 +48,8 @@ replay_pid*.log
 *.log
 *.tmp
 *.bak
-ui-compose/local.properties
+local.properties
 **/local.properties
-ui-compose/generated-res/
 
 # Python 缓存与虚拟环境
 __pycache__/

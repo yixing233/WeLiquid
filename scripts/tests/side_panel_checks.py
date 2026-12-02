@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "java_src/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
 BASE = runpy.run_path(str(ROOT / "scripts/tests/chat-footer-checks.py"))["SOURCES"]
 SOURCES = {name: value for name, value in BASE.items()
            if name.startswith("android/") and not name.startswith("android/widget/")}
@@ -67,6 +67,7 @@ SOURCES.update({
 "wex/ui/core/feature/LucideIcons.java": r'''package wex.ui.core.feature;public class LucideIcons {public static boolean isDark(){return false;}public static android.graphics.drawable.Drawable drawableDp(String n,int s,int c){return new android.graphics.drawable.Drawable();}}''',
 "wex/ui/core/feature/SystemBarsCoordinator.java": r'''package wex.ui.core.feature;public class SystemBarsCoordinator {public static void padOverlay(android.view.View v,int l,int t,int r,int b){v.setPadding(l,t,r,b);}}''',
 "wex/ui/core/feature/SettingsShell.java": r'''package wex.ui.core.feature;public class SettingsShell {public static Class<?> loadModuleClassOrNull(android.app.Activity a,String n){return null;}}''',
+"wex/ui/core/xposed/SettingsPanelHelper.java": r'''package wex.ui.core.xposed;public class SettingsPanelHelper {public static final SettingsPanelHelper INSTANCE=new SettingsPanelHelper();public void show(android.app.Activity a,Runnable r){}}''',
 "wex/ui/core/feature/ImagePicker.java": r'''package wex.ui.core.feature;public class ImagePicker {public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String m){}}''',
 "wex/ui/core/feature/HomeSidePanelActions.java": r'''package wex.ui.core.feature;public class HomeSidePanelActions {public static HomeSidePanelLayout.ActionKind last;public static void run(android.app.Activity a,HomeSidePanelLayout.ActionKind k){last=k;HomeSidePanelFeature.close(a);}}''',
 "wex/ui/core/feature/HomeSidePanelImages.java": r'''package wex.ui.core.feature;public class HomeSidePanelImages {public static final java.util.Set<String> removed=java.util.concurrent.ConcurrentHashMap.newKeySet();public static final java.util.Map<String,android.graphics.Bitmap> results=new java.util.concurrent.ConcurrentHashMap<>();public static final java.util.Set<String> failures=java.util.concurrent.ConcurrentHashMap.newKeySet();public static volatile int reads;public static volatile java.util.concurrent.CountDownLatch entered,release;public static volatile String held="";public static android.graphics.Bitmap load(android.content.Context c,String id){if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())throw new AssertionError("image decoded on main");reads++;if(id.equals(held)&&entered!=null){entered.countDown();try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();return null;}}if(failures.contains(id))return null;return results.getOrDefault(id,new android.graphics.Bitmap(640,480));}public static void remove(android.content.Context c,String id){removed.add(id);}}''',
@@ -194,7 +195,7 @@ def main():
                 android = sorted((android / "platforms").glob("*/android.jar"))[-1]
             sdk_classes = base / "sdk-classes"; sdk_classes.mkdir()
             classpath = ";".join(map(str, (android, args.host_build / "out", args.host_build / "stub")))
-            names = [*PRODUCTION, "SidePanelComposeBridge", "ComposePayloadLoader"]
+            names = [*PRODUCTION, "SidePanelComposeBridge"]
             print("Compile scoped family against actual Android SDK (no full build)", flush=True)
             execute([javac, "-J-Duser.language=en", "-source", "11", "-target", "11", "-encoding", "UTF-8",
                      "-classpath", classpath, "-sourcepath", empty, "-d", sdk_classes,

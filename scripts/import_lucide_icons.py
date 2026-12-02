@@ -4,10 +4,10 @@ Usage (project root):
     python -I scripts/import_lucide_icons.py --nodes <lucide-static>/icon-nodes.json --version 1.77.0
 
 Writes, from one mapping table, every vector icon the module draws:
-  * java_src/wex/ui/core/feature/LucideIcons.java  (data block between GENERATED markers;
+  * app/src/main/java/wex/ui/core/feature/LucideIcons.java  (data block between GENERATED markers;
     the hand-written renderer around it is kept)
-  * java_src/wex/ui/core/feature/NavigationIcons.java  (home bar tabs, android.graphics.Path)
-  * ui-compose/sidepanel/src/main/java/dev/mindlink/ui/LucideIcons.kt  (Compose ImageVector)
+  * app/src/main/java/wex/ui/core/feature/NavigationIcons.java  (home bar tabs, android.graphics.Path)
+  * app/src/main/java/dev/mindlink/ui/LucideIcons.kt  (Compose ImageVector)
 
 SVG elements (path / circle / ellipse / rect / line / polyline / polygon) are converted to
 absolute M / L / C / Z only: relative commands, H/V/S/Q/T and elliptical arcs become lines and
@@ -317,7 +317,7 @@ def main():
     header = "Lucide %s · ISC · Copyright (c) Lucide Icons and Contributors" % args.version
 
     # ---- Java renderer data block
-    java_path = root / "java_src/wex/ui/core/feature/LucideIcons.java"
+    java_path = root / "app/src/main/java/wex/ui/core/feature/LucideIcons.java"
     source = java_path.read_text(encoding="utf-8")
     begin, end = "    // BEGIN GENERATED (scripts/import_lucide_icons.py)\n", "    // END GENERATED\n"
     a, z = source.index(begin) + len(begin), source.index(end)
@@ -360,7 +360,7 @@ def main():
                     nav.append("        path.close();")
         nav += ["        return path;", "    }"]
     nav.append("}")
-    (root / "java_src/wex/ui/core/feature/NavigationIcons.java").write_text(
+    (root / "app/src/main/java/wex/ui/core/feature/NavigationIcons.java").write_text(
         "\n".join(nav) + "\n", encoding="utf-8", newline="\r\n")
 
     # ---- Compose ImageVectors
@@ -391,7 +391,7 @@ def main():
             kt += kotlin_ops(ops, "            ")
         kt += ["        }", "    }"]
     kt.append("}")
-    (root / "ui-compose/sidepanel/src/main/java/dev/mindlink/ui/LucideIcons.kt").write_text(
+    (root / "app/src/main/java/dev/mindlink/ui/LucideIcons.kt").write_text(
         "\n".join(kt) + "\n", encoding="utf-8", newline="\r\n")
     used = sorted({n for _, n in JAVA_ICONS + JAVA_FILLED} | set(NAVIGATION) | set(COMPOSE))
     print("Lucide %s: %d distinct icons (Java %d keys, navigation %d, Compose %d)"

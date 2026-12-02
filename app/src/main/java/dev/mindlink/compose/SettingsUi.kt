@@ -76,7 +76,7 @@ object SettingsUi {
             panel.setViewTreeSavedStateRegistryOwner(owner)
             panel.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             panel.bindParent()
-            Log.i("MindLinkSettings", "panel-created runtime=isolated")
+            Log.i("MindLinkSettings", "panel-created runtime=unified")
             return panel
         } catch (error: Throwable) {
             panel.dispose()

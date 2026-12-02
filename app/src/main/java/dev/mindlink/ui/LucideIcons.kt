@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -29,6 +30,25 @@ object LucideIcons {
             strokeLineJoin = StrokeJoin.Round,
             pathBuilder = block,
         )
+    }.build()
+
+    private fun lucidePath(name: String, vararg paths: String): ImageVector = ImageVector.Builder(
+        name = "Lucide.$name",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        for (d in paths) {
+            addPath(
+                pathData = PathParser().parsePathString(d).toNodes(),
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
     }.build()
 
     val Plus: ImageVector by lazy {
@@ -1258,5 +1278,173 @@ object LucideIcons {
             curveTo(13.657f, 3f, 15f, 4.343f, 15f, 6f)
             lineTo(15f, 7.13f)
         }
+    }
+
+    val ArrowUp: ImageVector by lazy {
+        lucidePath("arrow-up", "M5 12l7-7 7 7", "M12 19V5")
+    }
+
+    val ExternalLink: ImageVector by lazy {
+        lucidePath(
+            "external-link",
+            "M15 3h6v6",
+            "M10 14L21 3",
+            "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+        )
+    }
+
+    val SlidersHorizontal: ImageVector by lazy {
+        lucidePath(
+            "sliders-horizontal",
+            "M21 4h-7",
+            "M10 4H3",
+            "M21 12h-9",
+            "M8 12H3",
+            "M21 20h-5",
+            "M12 20H3",
+            "M14 2v4",
+            "M8 10v4",
+            "M16 18v4",
+        )
+    }
+
+    val CircleCheck: ImageVector by lazy {
+        lucidePath("circle-check", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z", "M9 12l2 2 4-4")
+    }
+
+    val TriangleAlert: ImageVector by lazy {
+        lucidePath(
+            "triangle-alert",
+            "M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z",
+            "M12 9v4",
+            "M12 17h.01",
+        )
+    }
+
+    val BookOpen: ImageVector by lazy {
+        lucidePath(
+            "book-open",
+            "M12 7v14",
+            "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
+        )
+    }
+
+    val Heart: ImageVector by lazy {
+        lucidePath(
+            "heart",
+            "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z",
+        )
+    }
+
+    val Scale: ImageVector by lazy {
+        lucidePath(
+            "scale",
+            "M16 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z",
+            "M2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z",
+            "M7 21h10",
+            "M12 3v18",
+            "M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2",
+        )
+    }
+
+    val GitBranch: ImageVector by lazy {
+        lucidePath(
+            "git-branch",
+            "M6 3v12",
+            "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+            "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+            "M18 9a9 9 0 0 1-9 9",
+        )
+    }
+
+    val Palette: ImageVector by lazy {
+        lucidePath(
+            "palette",
+            "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z",
+            "M13.5 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
+            "M17.5 10.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
+            "M8.5 7.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
+            "M6.5 12.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
+        )
+    }
+
+    val Sparkles: ImageVector by lazy {
+        lucidePath(
+            "sparkles",
+            "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
+            "M20 3v4",
+            "M22 5h-4",
+            "M4 17v2",
+            "M5 18H3",
+        )
+    }
+
+    val Shapes: ImageVector by lazy {
+        lucidePath(
+            "shapes",
+            "M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z",
+            "M3 14h7v7H3z",
+            "M21 17.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z",
+        )
+    }
+
+    val Cpu: ImageVector by lazy {
+        lucidePath(
+            "cpu",
+            "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
+            "M9 8h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z",
+            "M15 2v2",
+            "M15 20v2",
+            "M2 15h2",
+            "M2 9h2",
+            "M20 15h2",
+            "M20 9h2",
+            "M9 2v2",
+            "M9 20v2",
+        )
+    }
+
+    val Plug: ImageVector by lazy {
+        lucidePath(
+            "plug",
+            "M12 22v-5",
+            "M9 8V2",
+            "M15 8V2",
+            "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z",
+        )
+    }
+
+    val Code: ImageVector by lazy {
+        lucidePath("code", "M16 18l6-6-6-6", "M8 6l-6 6 6 6")
+    }
+
+    val FileText: ImageVector by lazy {
+        lucidePath(
+            "file-text",
+            "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+            "M14 2v4a2 2 0 0 0 2 2h4",
+            "M10 9H8",
+            "M16 13H8",
+            "M16 17H8",
+        )
+    }
+
+    val LayoutGrid: ImageVector by lazy {
+        lucidePath(
+            "layout-grid",
+            "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z",
+            "M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z",
+            "M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z",
+            "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z",
+        )
+    }
+
+    val CircleUser: ImageVector by lazy {
+        lucidePath(
+            "circle-user",
+            "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+            "M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+            "M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662",
+        )
     }
 }

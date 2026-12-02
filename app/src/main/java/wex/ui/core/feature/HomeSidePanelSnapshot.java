@@ -68,6 +68,13 @@ final class HomeSidePanelSnapshot {
     static SidePanelComposeBridge.Snapshot build(boolean initialized, boolean editing, String editorRoute,
             List<HomeSidePanelLayout.Card> cards, Map<String, Boolean> masks,
             Map<String, Bitmap> loadedImages, boolean requestIfExpired) {
+        return build(initialized, editing, editorRoute, cards, masks, loadedImages, requestIfExpired, null);
+    }
+
+    static SidePanelComposeBridge.Snapshot build(boolean initialized, boolean editing, String editorRoute,
+            List<HomeSidePanelLayout.Card> cards, Map<String, Boolean> masks,
+            Map<String, Bitmap> loadedImages, boolean requestIfExpired,
+            HomeSidePanelMultiTask.State multiTask) {
         Bundle values = new Bundle();
         Map<String, Bitmap> images = new LinkedHashMap<>();
         values.putInt("schemaVersion", 1);
@@ -75,6 +82,26 @@ final class HomeSidePanelSnapshot {
         values.putBoolean("editing", editing);
         if (editorRoute != null) values.putString("editorRoute", editorRoute);
         values.putBundle("profile", profile(images));
+        if (multiTask != null && multiTask.available) {
+            Bundle floatingWindows = new Bundle();
+            floatingWindows.putBoolean("available", true);
+            floatingWindows.putInt("count", multiTask.count);
+            ArrayList<Bundle> floatingItems = new ArrayList<>();
+            for (HomeSidePanelMultiTask.Item item : multiTask.items) {
+                Bundle itemBundle = new Bundle();
+                itemBundle.putInt("index", item.index);
+                itemBundle.putString("title", safe(item.title));
+                itemBundle.putString("subtitle", safe(item.subtitle));
+                if (item.icon != null && !item.icon.isRecycled()) {
+                    String iconKey = "multitask:icon:" + item.index;
+                    images.put(iconKey, item.icon);
+                    itemBundle.putString("iconKey", iconKey);
+                }
+                floatingItems.add(itemBundle);
+            }
+            floatingWindows.putParcelableArrayList("items", floatingItems);
+            values.putBundle("floatingWindows", floatingWindows);
+        }
         ArrayList<Bundle> encoded = new ArrayList<>();
         for (HomeSidePanelLayout.Card card : cards) {
             Bundle value = new Bundle();

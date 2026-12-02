@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "scripts/tests"
-PRODUCTION = ROOT / "java_src/wex/ui/core/feature"
+PRODUCTION = ROOT / "app/src/main/java/wex/ui/core/feature"
 CASES = (
     "actual-db-field-evidence", "last-query-close-rejected",
     "class-identity-metadata", "source-version-queued-reject",

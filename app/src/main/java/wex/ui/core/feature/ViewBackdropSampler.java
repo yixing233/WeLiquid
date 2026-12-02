@@ -33,12 +33,14 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
     private final int[] rootPosition = new int[2];
     private final Rect visible = new Rect(), requested = new Rect(), sourceVisible = new Rect(), lastRegion = new Rect();
     private final ArrayDeque<View> backgrounds = new ArrayDeque<>();
+    private final ArrayDeque<View> scanQueue = new ArrayDeque<>();
     private final BackgroundState[] backgroundStates = new BackgroundState[16];
     private ViewTreeObserver observer;
     private Object windowToken;
     private long generation, contentRevision, contentGeneration;
     private boolean running, recording, warned, retryPending, availabilityBlocked, hasRegion, hostDirty;
     private int offsetX, offsetY, visited, logs, backgroundCount;
+    private int clipTop = -1, clipBottom = -1, recordedTop = -1, recordedBottom = -1, clipSourceHeight = -1;
     private int contentWidth, contentHeight, contentScrollX, contentScrollY;
     private boolean observedBackgrounds, observedContent;
     private Reason reason = Reason.STOPPED;
@@ -178,6 +180,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
     private void resetCapture() {
         cancelRetry();
         recheckKey = null; rechecks = 0;
+        clipTop = clipBottom = recordedTop = recordedBottom = clipSourceHeight = -1;
         state.invalidate();
         sourceNode.discardDisplayList();
         pendingNode.discardDisplayList();
@@ -298,8 +301,24 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         if (availabilityBlocked) { availabilityBlocked = false; generation++; }
         observeHostContent(source, content);
         BackdropCaptureState.Key key = captureKey(source, token);
-        // A cached success is reusable only while the actual published node still exists.
-        if (!sourceNode.hasDisplayList()) state.captureUnavailable();
+        int margin = Math.max(32, Math.round(48f * key.density));
+        int rawTop = Math.max(0, requested.top - sourcePosition[1] - margin);
+        int rawBottom = Math.min(key.height, Math.max(rawTop, requested.bottom - sourcePosition[1] + margin));
+        int band = Math.max(384, key.height / 4);
+        int reqTop = Math.max(0, (rawTop / band) * band);
+        int reqBottom = Math.min(key.height, Math.max(reqTop, ((rawBottom + band - 1) / band) * band));
+        if (clipSourceHeight != key.height || clipTop < 0) {
+            clipTop = reqTop;
+            clipBottom = reqBottom;
+            clipSourceHeight = key.height;
+        } else {
+            if (reqTop < clipTop) clipTop = reqTop;
+            if (reqBottom > clipBottom) clipBottom = reqBottom;
+        }
+        // A cached success is reusable only while the actual published node still exists and covers the requested band.
+        if (!sourceNode.hasDisplayList() || recordedTop > clipTop || recordedBottom < clipBottom) {
+            state.captureUnavailable();
+        }
         long now = SystemClock.uptimeMillis();
         BackdropCaptureState.Decision decision = state.decide(key, now);
         Reason result = decision == BackdropCaptureState.Decision.SKIP ? Reason.RETRY_WAIT : Reason.READY;
@@ -314,6 +333,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
                 began = true;
                 // View.draw does not apply the parent's scroll transform to the pager.
                 if (source == content) {
+                    if (clipBottom > clipTop) capture.clipRect(0, clipTop, key.width, clipBottom);
                     capture.translate(-key.scrollX, -key.scrollY);
                     source.draw(capture);
                 } else recordParent(capture, source, content);
@@ -329,6 +349,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
             if (failure == null && pendingNode.hasDisplayList()) {
                 RenderNode previous = sourceNode;
                 sourceNode = pendingNode; pendingNode = previous;
+                recordedTop = clipTop; recordedBottom = clipBottom;
                 state.succeeded(key); contentRevision++;
             } else {
                 pendingNode.discardDisplayList();
@@ -349,6 +370,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         // A structural gap/surface must never resurrect a pre-gap frame when it clears.
         if (!availabilityBlocked) {
             cancelRetry(); sourceNode.discardDisplayList(); pendingNode.discardDisplayList();
+            clipTop = clipBottom = recordedTop = recordedBottom = clipSourceHeight = -1;
             state.captureUnavailable();
             availabilityBlocked = true;
         }
@@ -429,21 +451,26 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private Reason hasUncapturableSurface(View source, View consumer) {
-        ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(source);
-        while (!queue.isEmpty()) {
-            View view = queue.removeFirst();
-            if (view == consumer || view == excludedRef.get() || !view.isShown() || view.getAlpha() <= 0f) continue;
-            boolean intersects = windowVisible(view, visible) && Rect.intersects(visible, requested);
-            ViewGroup group = view instanceof ViewGroup ? (ViewGroup) view : null;
-            // Unclipped groups can draw children outside their own bounds: descend conservatively.
-            if (!intersects && (group == null || group.getClipChildren())) continue;
-            if (visited == TREE_BUDGET) return Reason.TREE_BUDGET;
-            visited++;
-            if (intersects && (view instanceof SurfaceView || view instanceof TextureView)
-                    && !conversationPullWallpaper(view, source)) return Reason.SURFACE;
-            if (group != null) for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+        scanQueue.clear();
+        scanQueue.add(source);
+        try {
+            while (!scanQueue.isEmpty()) {
+                View view = scanQueue.removeFirst();
+                if (view == consumer || view == excludedRef.get() || !view.isShown() || view.getAlpha() <= 0f) continue;
+                boolean intersects = windowVisible(view, visible) && Rect.intersects(visible, requested);
+                ViewGroup group = view instanceof ViewGroup ? (ViewGroup) view : null;
+                // Unclipped groups can draw children outside their own bounds: descend conservatively.
+                if (!intersects && (group == null || group.getClipChildren())) continue;
+                if (visited == TREE_BUDGET) return Reason.TREE_BUDGET;
+                visited++;
+                if (intersects && (view instanceof SurfaceView || view instanceof TextureView)
+                        && !conversationPullWallpaper(view, source)) return Reason.SURFACE;
+                if (group != null) for (int i = 0; i < group.getChildCount(); i++) scanQueue.addLast(group.getChildAt(i));
+            }
+            return Reason.READY;
+        } finally {
+            scanQueue.clear();
         }
-        return Reason.READY;
     }
 
     /**
@@ -481,10 +508,18 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         }
         content.getLocationInWindow(childPosition);
         int save = capture.save();
-        capture.clipRect(childPosition[0] - sourcePosition[0], childPosition[1] - sourcePosition[1],
-                childPosition[0] - sourcePosition[0] + content.getWidth(), childPosition[1] - sourcePosition[1] + content.getHeight());
-        capture.translate(childPosition[0] - sourcePosition[0] - content.getScrollX(),
-                childPosition[1] - sourcePosition[1] - content.getScrollY());
+        int contentLeft = childPosition[0] - sourcePosition[0];
+        int contentTop = childPosition[1] - sourcePosition[1];
+        int clipRectTop = clipBottom > clipTop ? Math.max(contentTop, clipTop) : contentTop;
+        int clipRectBottom = clipBottom > clipTop
+                ? Math.min(contentTop + content.getHeight(), clipBottom) : contentTop + content.getHeight();
+        if (clipRectBottom > clipRectTop) {
+            capture.clipRect(contentLeft, clipRectTop, contentLeft + content.getWidth(), clipRectBottom);
+        } else {
+            capture.clipRect(contentLeft, contentTop, contentLeft + content.getWidth(), contentTop + content.getHeight());
+        }
+        capture.translate(contentLeft - content.getScrollX(),
+                contentTop - content.getScrollY());
         content.draw(capture);
         capture.restoreToCount(save);
     }

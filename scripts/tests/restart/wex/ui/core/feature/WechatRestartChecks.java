@@ -279,15 +279,13 @@ public final class WechatRestartChecks {
         check(WechatRestartBridge.tryBuild(savedAct, new Bundle()) == null,
                 "savedInstanceState != null falls through to normal MainActivity");
 
-        // 3. Normal ACTION_MAIN fails closed into ComposePayloadBridge instead of intercepting
+        // 3. Normal ACTION_MAIN delegates to ComposePayloadBridge instead of intercepting
         normal.setIntent(new Intent(Intent.ACTION_MAIN));
-        try {
-            AboutPageBuilder.build(normal, null);
-            throw new AssertionError("expected ComposePayloadBridge path");
-        } catch (IllegalStateException expected) {
-            check(expected.getMessage().contains("Material3/Compose desktop failed"),
-                    "normal launch delegates to ComposePayloadBridge");
-        }
+        int createsBefore = dev.mindlink.compose.DesktopUi.creates;
+        View built = AboutPageBuilder.build(normal, null);
+        normal.setContentView(built);
+        check(built != null && dev.mindlink.compose.DesktopUi.creates == createsBefore + 1,
+                "normal launch delegates to ComposePayloadBridge");
         check(!AboutPageBuilder.back(normal), "normal MainActivity back falls through");
     }
 

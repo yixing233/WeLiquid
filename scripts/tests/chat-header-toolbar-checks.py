@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = ROOT / "java_src/wex/ui/core/feature"
+FEATURE = ROOT / "app/src/main/java/wex/ui/core/feature"
 SOURCES = dict(runpy.run_path(str(ROOT / "scripts/tests/chat-footer-checks.py"))["SOURCES"])
 
 # Expand only this test's temporary Android doubles, never shared fixtures.

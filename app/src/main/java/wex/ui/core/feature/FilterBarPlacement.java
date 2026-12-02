@@ -31,8 +31,6 @@ public final class FilterBarPlacement {
             new WeakHashMap<ListView, WeakReference<Mount>>();
     private static final WeakHashMap<Activity, Resume> RESUMES = new WeakHashMap<Activity, Resume>();
     private static WeakReference<Mount> active = new WeakReference<Mount>(null);
-    private static Method readyMethod;
-    private static Method releaseMethod;
 
     private FilterBarPlacement() {
     }
@@ -82,19 +80,11 @@ public final class FilterBarPlacement {
             }
             RESUMES.remove(target);
             try {
-                if (readyMethod == null) {
-                    readyMethod = feature().getMethod("onHomeReady", Activity.class);
-                }
-                readyMethod.invoke(null, target);
+                ConversationFilterFeature.onHomeReady(target);
             } catch (Throwable error) {
                 log("筛选回调失败 " + error.getClass().getSimpleName());
             }
         }
-    }
-
-    private static Class<?> feature() throws ClassNotFoundException {
-        return Class.forName("wex.ui.core.feature.ConversationFilterFeature", false,
-                FilterBarPlacement.class.getClassLoader());
     }
 
     private static ListView findList(View root) {
@@ -481,10 +471,7 @@ public final class FilterBarPlacement {
             return;
         }
         try {
-            if (releaseMethod == null) {
-                releaseMethod = feature().getMethod("releaseList", ListView.class);
-            }
-            releaseMethod.invoke(null, list);
+            ConversationFilterFeature.releaseList(list);
         } catch (Throwable error) {
             log("清理筛选引用失败 " + error.getClass().getSimpleName());
         }

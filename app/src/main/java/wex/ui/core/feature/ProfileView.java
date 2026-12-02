@@ -16,13 +16,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
 import dev.mindlink.xposed.XposedBridge;
+import wex.ui.core.xposed.SettingsPanelHelper;
 
 /** Live home/profile header. Avatar, status and settings have separate click targets, like WeKit. */
 public final class ProfileView {
@@ -279,25 +278,7 @@ public final class ProfileView {
 
     static void openSettings(Activity activity) {
         try {
-            Class<?> helper = SettingsShell.loadModuleClassOrNull(activity, "wex.ui.core.xposed.SettingsPanelHelper");
-            if (helper == null) throw new IllegalStateException("Settings helper unavailable");
-            Object instance = helper.getField("INSTANCE").get(null);
-            Method show = null;
-            for (Method candidate : helper.getDeclaredMethods()) {
-                if (candidate.getName().equals("show") && candidate.getParameterCount() == 2
-                        && candidate.getParameterTypes()[0] == Activity.class) { show = candidate; break; }
-            }
-            if (show == null) throw new NoSuchMethodException("SettingsPanelHelper.show");
-            Class<?> callbackType = show.getParameterTypes()[1];
-            Object callback = Proxy.newProxyInstance(callbackType.getClassLoader(), new Class<?>[]{callbackType},
-                    (proxy, method, args) -> {
-                        if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
-                        if (method.getName().equals("equals")) return args != null && args.length == 1 && proxy == args[0];
-                        if (method.getName().equals("toString")) return "MindLinkSettingsCallback";
-                        return null;
-                    });
-            show.setAccessible(true);
-            show.invoke(instance, activity, callback);
+            SettingsPanelHelper.INSTANCE.show(activity, null);
         } catch (Exception | LinkageError error) {
             XposedBridge.log("WEX: 顶栏资料: 设置入口失败 " + error.getClass().getSimpleName());
             ImagePicker.INSTANCE.toast(activity, "设置面板不可用");

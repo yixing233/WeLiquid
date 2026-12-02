@@ -8,14 +8,16 @@ the bundled DexKit smali; no native DexKit, Android runtime, device or network i
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "scripts/tests/profile-config"
-PRODUCTION = ROOT / "java_src/wex/ui/core/feature"
+PRODUCTION = ROOT / "app/src/main/java/wex/ui/core/feature"
 BRIDGE_CASES = (
     "unique-instance-target", "first-callback-during-hook", "failed-first-callback",
     "collision", "missing-target", "static-target", "abstract-target",
@@ -31,21 +33,36 @@ BRIDGE_CASES = (
 )
 METADATA_CASES = ("real-config-metadata", "real-metadata-collision", "typed-array-primitive")
 SIGNATURES = {
-    "query/matchers/MethodMatcher.smali": (
-        "paramTypes([Ljava/lang/String;)Lorg/luckypray/dexkit/query/matchers/MethodMatcher;",
-        "declaredClass(Lorg/luckypray/dexkit/query/matchers/ClassMatcher;)Lorg/luckypray/dexkit/query/matchers/MethodMatcher;",
-        "returnType(Ljava/lang/String;)Lorg/luckypray/dexkit/query/matchers/MethodMatcher;",
-        "paramCount(I)Lorg/luckypray/dexkit/query/matchers/MethodMatcher;",
-        "modifiers(I)Lorg/luckypray/dexkit/query/matchers/MethodMatcher;",
+    "org.luckypray.dexkit.query.matchers.MethodMatcher": (
+        "paramTypes(java.lang.String...)",
+        "declaredClass(org.luckypray.dexkit.query.matchers.ClassMatcher)",
+        "returnType(java.lang.String)",
+        "paramCount(int)",
+        "modifiers(int)",
     ),
-    "query/matchers/ClassMatcher.smali": (
-        "usingEqStrings([Ljava/lang/String;)Lorg/luckypray/dexkit/query/matchers/ClassMatcher;",
+    "org.luckypray.dexkit.query.matchers.ClassMatcher": (
+        "usingEqStrings(java.lang.String...)",
     ),
-    "query/FindMethod.smali": (
-        "matcher(Lorg/luckypray/dexkit/query/matchers/MethodMatcher;)Lorg/luckypray/dexkit/query/FindMethod;",
-        "searchPackages([Ljava/lang/String;)Lorg/luckypray/dexkit/query/FindMethod;",
+    "org.luckypray.dexkit.query.FindMethod": (
+        "matcher(org.luckypray.dexkit.query.matchers.MethodMatcher)",
+        "searchPackages(java.lang.String...)",
     ),
 }
+
+
+def find_dexkit_aar():
+    candidates = []
+    gradle_home = os.environ.get("GRADLE_USER_HOME")
+    if gradle_home:
+        candidates.append(Path(gradle_home) / "caches/modules-2/files-2.1/org.luckypray/dexkit/2.0.7")
+    candidates.append(ROOT / "build/material3-gradle-home/caches/modules-2/files-2.1/org.luckypray/dexkit/2.0.7")
+    candidates.append(Path.home() / ".gradle/caches/modules-2/files-2.1/org.luckypray/dexkit/2.0.7")
+    for base in candidates:
+        if base.exists():
+            aars = sorted(base.rglob("dexkit-2.0.7.aar"))
+            if aars:
+                return aars[0]
+    return None
 
 
 def execute(command):
@@ -58,15 +75,21 @@ def execute(command):
     return result.returncode
 
 
-def check_metadata_signatures():
-    for relative, signatures in SIGNATURES.items():
-        source = ROOT / "smali/org/luckypray/dexkit" / relative
-        methods = [line.strip() for line in source.read_text(encoding="utf-8").splitlines()
-                   if line.startswith(".method public ")]
-        for signature in signatures:
-            if not any(line.endswith(" " + signature) for line in methods):
-                raise RuntimeError(f"Bundled DexKit public API missing: {source}: {signature}")
-    print("PASS bundled DexKit public signatures (8 exact String[]/ClassMatcher/primitive/finder APIs)", flush=True)
+def check_metadata_signatures(jdk):
+    aar = find_dexkit_aar()
+    if aar is None:
+        raise RuntimeError("Cached dexkit-2.0.7.aar not found in Gradle cache")
+    javap = jdk / ("bin/javap.exe" if (jdk / "bin/javap.exe").is_file() else "bin/javap")
+    with zipfile.ZipFile(aar) as zf, tempfile.TemporaryDirectory(prefix="mindlink-dexkit-javap-") as td:
+        jar = Path(td) / "classes.jar"
+        jar.write_bytes(zf.read("classes.jar"))
+        out = subprocess.check_output([str(javap), "-cp", str(jar), *SIGNATURES.keys()],
+                                      text=True, encoding="utf-8", errors="replace")
+    for cls, signatures in SIGNATURES.items():
+        for sig in signatures:
+            if sig not in out:
+                raise RuntimeError(f"Cached dexkit-2.0.7 public API missing: {cls}: {sig}")
+    print("PASS cached dexkit-2.0.7 public signatures (8 exact String.../ClassMatcher/primitive/finder APIs)", flush=True)
 
 
 def main():
@@ -90,7 +113,7 @@ def main():
     failures = []
     if args.suite in ("all", "metadata"):
         try:
-            check_metadata_signatures()
+            check_metadata_signatures(args.jdk)
         except (OSError, RuntimeError) as error:
             print(f"FAILED: {error}", file=sys.stderr)
             return 1

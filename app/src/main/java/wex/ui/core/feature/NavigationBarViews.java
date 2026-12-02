@@ -349,11 +349,13 @@ final class NavigationBarViews {
             }
             // Do not acquire dimensions from a partially visible offscreen page or an early selected callback.
             if (bar.selected != 1) { releaseContacts(); return false; }
-            if (bar.pagerScrolling || bar.pagerOffset) {
+            boolean settlingToContacts = bar.isContactsSettling();
+            if ((bar.pagerScrolling || bar.pagerOffset) && !settlingToContacts) {
                 if (bar.selected == 1) contactViewport.diagnose("pager-moving", pager, pager, nativeReserveHeight);
                 return false;
             }
-            ViewGroup list = NavigationContactViewport.currentList(pager, adapterRef.get(), contactViewport, nativeReserveHeight);
+            ViewGroup list = NavigationContactViewport.currentList(
+                    pager, adapterRef.get(), contactViewport, nativeReserveHeight, settlingToContacts);
             if (list == null) { releaseContacts(); return false; }
             if (contactList.get() != list) {
                 releaseContacts();
@@ -436,6 +438,7 @@ final class NavigationBarViews {
         private long frameTime;
         private boolean frameQueued, dragging, pointerDown, scrollHidden, hidden, suspended, fallbackLogged;
         private boolean activeCapture, endSpaceDirty = true, reattachQueued, pagerScrolling, pagerOffset;
+        private int pagerScrollState, contactPreDrawSkips;
         private boolean badgesQueued, liquidContent, baseRetryQueued, listKnown, listEmpty;
         private WeakReference<AbsListView> sourceList = new WeakReference<>(null);
         private int listPosition, listTop;
@@ -536,6 +539,7 @@ final class NavigationBarViews {
             sourceList.clear(); listKnown = false; liquidContent = false;
             removeCallbacks(animate); removeCallbacks(reconcileSelection); frameQueued = false; frameTime = 0;
             animate().cancel(); pointerDown = dragging = false; pointerId = -1;
+            pagerScrollState = 0; contactPreDrawSkips = 0;
             clearClickTarget();
             motion.snap(selected);
         }
@@ -567,8 +571,19 @@ final class NavigationBarViews {
             if (!suspended && getHeight() > 0) {
                 boolean viewportPending = session.updateContactViewport();
                 if (endSpaceDirty) { endSpaceDirty = false; session.updateEndSpace(); }
-                if (viewportPending) endSpaceDirty = true;
-            } else session.releaseContacts();
+                if (viewportPending) {
+                    endSpaceDirty = true;
+                    if (contactPreDrawSkips < 2) {
+                        contactPreDrawSkips++;
+                        return false;
+                    }
+                } else {
+                    contactPreDrawSkips = 0;
+                }
+            } else {
+                contactPreDrawSkips = 0;
+                session.releaseContacts();
+            }
             return true;
         }
 
@@ -743,7 +758,7 @@ final class NavigationBarViews {
             if (!started || inactive) session.releaseContacts();
             if (lifecycleStarted == started && suspended == inactive) return;
             lifecycleStarted = started; suspended = inactive;
-            if (!started) { pagerScrolling = pagerOffset = false; clearClickTarget(); }
+            if (!started) { pagerScrolling = pagerOffset = false; pagerScrollState = 0; clearClickTarget(); }
             updateVisibility();
         }
 
@@ -807,12 +822,23 @@ final class NavigationBarViews {
             } catch (Throwable ignored) { } // Optional host getter; keep the last confirmed selection.
         }
 
+        boolean isContactsSettling() {
+            return selected == 1 && pagerScrollState != 1 && !pointerDown
+                    && (pagerScrollState == 2 || clickTarget == 1);
+        }
+
         void pageScrollState(int state) {
+            pagerScrollState = state;
             if (state == 1 || state == 0) clearClickTarget();
             pagerScrolling = state != 0;
             if (!pagerScrolling) {
                 pagerOffset = false; syncSelected();
                 if (!pointerDown) { motion.animateTo(selected); queueFrame(); }
+            }
+            if (!suspended && getHeight() > 0 && selected == 1 && !session.disposed
+                    && session.updateContactViewport()) {
+                endSpaceDirty = true;
+                postInvalidateOnAnimation();
             }
         }
 
@@ -840,6 +866,11 @@ final class NavigationBarViews {
             if (!pointerDown && !pagerScrolling && !pagerOffset) { motion.animateTo(position); queueFrame(); }
             if (position != 0) { scroll.reset(); scrollHidden = recentHidden = false; updateVisibility(); }
             updateTargets(); sampler.changed(); queueBadges();
+            if (position == 1 && !suspended && getHeight() > 0 && !session.disposed
+                    && session.updateContactViewport()) {
+                endSpaceDirty = true;
+                postInvalidateOnAnimation();
+            }
         }
 
         void updateTargets() { for (TabTarget target : targets) { target.setSelected(target.index == selected); target.updateDescription(); target.invalidate(); } }

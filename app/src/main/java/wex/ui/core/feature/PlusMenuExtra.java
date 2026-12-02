@@ -40,9 +40,26 @@ public final class PlusMenuExtra {
     private static final String TAG_GROUP = "wex_plus_menu_extra_group";
     private static final String TAG_READ = "wex_mark_all_read_item";
     private static final String TAG_SETTINGS = "w\u0435\u0445_plus_item";
+    private static final float ICON_PADDING = 2f;
     private static final Map<ViewGroup, WeakReference<MenuGroup>> GROUPS =
             new WeakHashMap<ViewGroup, WeakReference<MenuGroup>>();
     private static boolean warned;
+
+    interface SyncListener {
+        void onSynced(ViewGroup host);
+    }
+
+    static volatile SyncListener syncListener;
+
+    static ViewGroup extraGroupFor(ViewGroup host) {
+        if (host == null) return null;
+        WeakReference<MenuGroup> ref = GROUPS.get(host);
+        return ref == null ? null : ref.get();
+    }
+
+    static int expectedExtraRowCount() {
+        return QuickActionCard.isEnabled() ? 2 : 1;
+    }
 
     private PlusMenuExtra() {
     }
@@ -87,6 +104,8 @@ public final class PlusMenuExtra {
                 }
                 GROUPS.put(host, new WeakReference<MenuGroup>(group));
             }
+            SyncListener listener = syncListener;
+            if (listener != null) listener.onSynced(host);
         } catch (Throwable t) {
             warn("菜单同步失败: " + t.getClass().getSimpleName());
         }
@@ -335,7 +354,7 @@ public final class PlusMenuExtra {
             setOrientation(VERTICAL);
             setClickable(false);
             setFocusable(false);
-            settings = new MenuRow(context, TAG_SETTINGS, "Mdl 设置", "wex_setting_icon.png");
+            settings = new MenuRow(context, TAG_SETTINGS, "WeLiquid", "wex_setting_icon.png");
             addView(settings);
         }
 
@@ -413,7 +432,7 @@ public final class PlusMenuExtra {
             setMinimumHeight(style.height);
             setLayoutParams(style.rowParams());
             // 优先按原生图标实际画出的墨迹对齐大小与中心；量不到时退回铺满原生图标框。
-            int[] fit = LucideIcons.matchNative(style.nativeIcon, iconName, style.iconWidth, style.iconHeight);
+            int[] fit = LucideIcons.matchNative(style.nativeIcon, iconName, style.iconWidth, style.iconHeight, ICON_PADDING);
             int iconSize;
             if (fit != null) {
                 iconSize = fit[0];
@@ -423,7 +442,7 @@ public final class PlusMenuExtra {
                 iconSize = Math.max(1, Math.min(style.iconWidth - style.iconPadding[0] - style.iconPadding[2],
                         style.iconHeight - style.iconPadding[1] - style.iconPadding[3]));
             }
-            icon.setImageDrawable(LucideIcons.drawable(iconName, iconSize, style.iconColors.getDefaultColor()));
+            icon.setImageDrawable(LucideIcons.drawable(iconName, iconSize, style.iconColors.getDefaultColor(), ICON_PADDING));
             icon.setImageTintList(style.iconColors);
             LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(style.iconWidth, style.iconHeight);
             iconParams.setMarginStart(style.iconInset);

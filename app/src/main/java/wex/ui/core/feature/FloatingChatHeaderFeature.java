@@ -67,13 +67,17 @@ public final class FloatingChatHeaderFeature {
         try {
             XposedBridge.hookAllConstructors(layout, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.thisObject instanceof View) observe((View) param.thisObject);
+                    try {
+                        if (param.thisObject instanceof View) observe((View) param.thisObject);
+                    } catch (Throwable error) { unavailable("ctor", error); }
                 }
             });
         } catch (Throwable error) { unavailable("constructor", error); }
         XC_MethodHook changed = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (!param.hasThrowable() && param.thisObject instanceof View) observeHost((View) param.thisObject);
+                try {
+                    if (!param.hasThrowable() && param.thisObject instanceof View) observeHostDeferred((View) param.thisObject);
+                } catch (Throwable error) { unavailable("host-change", error); }
             }
         };
         optionalHook(layout, "onLayout", changed, boolean.class, int.class, int.class, int.class, int.class);
@@ -92,12 +96,14 @@ public final class FloatingChatHeaderFeature {
             Class<?> footer = XposedHelpers.findClass(FOOTER, loader);
             optionalHook(footer, "onAttachedToWindow", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (!(param.thisObject instanceof View) || !FOOTER.equals(param.thisObject.getClass().getName())) return;
-                    View current = (View) param.thisObject;
-                    for (int depth = 0; depth < 24 && current.getParent() instanceof View; depth++) {
-                        current = (View) current.getParent();
-                        if (LAYOUT.equals(current.getClass().getName())) { observe(current); return; }
-                    }
+                    try {
+                        if (!(param.thisObject instanceof View) || !FOOTER.equals(param.thisObject.getClass().getName())) return;
+                        View current = (View) param.thisObject;
+                        for (int depth = 0; depth < 24 && current.getParent() instanceof View; depth++) {
+                            current = (View) current.getParent();
+                            if (LAYOUT.equals(current.getClass().getName())) { observeDeferred(current); return; }
+                        }
+                    } catch (Throwable error) { unavailable("footer-attach", error); }
                 }
             });
         } catch (Throwable error) { unavailable("footer-attach", error); }
@@ -211,13 +217,15 @@ public final class FloatingChatHeaderFeature {
 
     public static void refresh() {
         MAIN.post(() -> {
-            config = new Config();
-            for (WeakReference<State> reference : new ArrayList<>(STATES.values())) {
-                State state = reference.get(); if (state != null) { state.watch(); state.apply(); }
-            }
-            Activity activity = resumed.get();
-            if (!config.enabled || !chatActivity(activity)) { cancelDiscovery(); return; }
-            if (discovery == null) { discovery = new Discovery(activity); MAIN.post(discovery); }
+            try {
+                config = new Config();
+                for (WeakReference<State> reference : new ArrayList<>(STATES.values())) {
+                    State state = reference.get(); if (state != null) { state.watch(); state.apply(); }
+                }
+                Activity activity = resumed.get();
+                if (!config.enabled || !chatActivity(activity)) { cancelDiscovery(); return; }
+                if (discovery == null) { discovery = new Discovery(activity); MAIN.post(discovery); }
+            } catch (Throwable error) { unavailable("refresh", error); }
         });
     }
 
@@ -263,19 +271,21 @@ public final class FloatingChatHeaderFeature {
             if (discovery == this) discovery = null;
         }
         @Override public void run() {
-            Activity activity = activityRef.get(); View root = rootRef.get();
-            // Never require this Activity to still be the resumed one: a notification
-            // launch can move resume to LauncherUI while the chat decor keeps its tree.
-            // The decor identity is the real stop condition.
-            if (cancelled || !config.enabled || root == null || activity == null
-                    || activity.isFinishing() || activity.isDestroyed()
-                    || activity.getWindow() == null || activity.getWindow().getDecorView() != root) { cancel(); return; }
-            View layout = root.isAttachedToWindow() ? findActiveLayout(root, activity) : null;
-            if (layout != null) { observe(layout); log("stage=discover found attempts=" + (attempts + 1)); cancel(); return; }
-            // The chat tree can arrive long after the notification transition, so the
-            // discoverer only slows down; it must not retire while the decor is alive.
-            attempts++;
-            MAIN.postDelayed(this, attempts < 8 ? 120L : 500L);
+            try {
+                Activity activity = activityRef.get(); View root = rootRef.get();
+                // Never require this Activity to still be the resumed one: a notification
+                // launch can move resume to LauncherUI while the chat decor keeps its tree.
+                // The decor identity is the real stop condition.
+                if (cancelled || !config.enabled || root == null || activity == null
+                        || activity.isFinishing() || activity.isDestroyed()
+                        || activity.getWindow() == null || activity.getWindow().getDecorView() != root) { cancel(); return; }
+                View layout = root.isAttachedToWindow() ? findActiveLayout(root, activity) : null;
+                if (layout != null) { observe(layout); log("stage=discover found attempts=" + (attempts + 1)); cancel(); return; }
+                // The chat tree can arrive long after the notification transition, so the
+                // discoverer only slows down; it must not retire while the decor is alive.
+                attempts++;
+                MAIN.postDelayed(this, attempts < 8 ? 120L : 500L);
+            } catch (Throwable error) { unavailable("discover", error); cancel(); }
         }
         @Override public void onViewAttachedToWindow(View view) {
             if (cancelled) return;
@@ -313,6 +323,29 @@ public final class FloatingChatHeaderFeature {
             view = (View) view.getParent();
             if (LAYOUT.equals(view.getClass().getName())) { observe(view); return; }
         }
+    }
+
+    private static void observeHostDeferred(View view) {
+        if (LAYOUT.equals(view.getClass().getName())) { observeDeferred(view); return; }
+        if (!FOOTER.equals(view.getClass().getName())) return;
+        for (int depth = 0; depth < 24 && view.getParent() instanceof View; depth++) {
+            view = (View) view.getParent();
+            if (LAYOUT.equals(view.getClass().getName())) { observeDeferred(view); return; }
+        }
+    }
+
+    static void observeDeferred(View layout) {
+        if (layout == null || !LAYOUT.equals(layout.getClass().getName())) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            WeakReference<View> ref = new WeakReference<>(layout); MAIN.post(() -> observeDeferred(ref.get())); return;
+        }
+        State state = state(layout);
+        if (state == null) {
+            state = new State(layout); STATES.put(layout, new WeakReference<>(state));
+            layout.addOnAttachStateChangeListener(state);
+            log("stage=observe registered attached=" + layout.isAttachedToWindow());
+        }
+        state.watch(); state.scheduleApply();
     }
 
     static void observe(View layout) {
@@ -373,13 +406,30 @@ public final class FloatingChatHeaderFeature {
         HeaderParent originalHeaderParent;
         Padding originalPadding;
         Margin originalHeaderMargin;
-        boolean posted, stripCaptured, stripChanged, applying, warned;
+        boolean posted, applyScheduled, stripCaptured, stripChanged, applying, warned;
         Runnable reparentTask;
+        final Runnable applyTask = new Runnable() {
+            @Override public void run() {
+                applyScheduled = false;
+                apply();
+            }
+        };
         String stage;
         Paint strip;
         int stripAlpha;
 
         State(View layout) { layoutRef = new WeakReference<>(layout); }
+
+        void scheduleApply() {
+            if (applyScheduled) return;
+            applyScheduled = true;
+            MAIN.post(applyTask);
+        }
+
+        void cancelApply() {
+            applyScheduled = false;
+            MAIN.removeCallbacks(applyTask);
+        }
 
         void watch() {
             View layout = layoutRef.get();
@@ -390,7 +440,7 @@ public final class FloatingChatHeaderFeature {
         }
 
         @Override public boolean onPreDraw() {
-            apply();
+            try { apply(); } catch (Throwable error) { unavailable("preDraw", error); }
             // Hiding the expand scrim changes this frame's layout; skip one draw so the full-height
             // group never flashes. Never two in a row, so a host that relights it cannot stall drawing.
             boolean skip = tipsRelayout && !tipsSkipped;
@@ -401,8 +451,9 @@ public final class FloatingChatHeaderFeature {
         void apply() {
             View layout = layoutRef.get();
             if (layout == null || applying) return;
-            if (!config.enabled || !layout.isAttachedToWindow()) { restore(); return; }
-            if (!layout.isShown()) { restore(); return; }
+            if (!config.enabled) { restore(); return; }
+            if (!layout.isAttachedToWindow()) { restore(true); return; }
+            if (!layout.isShown()) { restore(false); return; }
             Activity activity = ChatToolbarLifecycle.findActivity(layout.getContext());
             // A ChattingUILayout in the tree already proves the chat context; the host
             // Activity class is not enumerated here because a notification launch may
@@ -416,15 +467,28 @@ public final class FloatingChatHeaderFeature {
                     diagnose("waiting-header"); return;
                 }
                 if (header != current) { restoreHeader(); header = current; originalHeaderMargin = Margin.of(current); originalHeaderParent = HeaderParent.capture(current); }
+                View headerParent = header.getParent() instanceof View ? (View) header.getParent() : null;
+                boolean insetSheet = FloatingHeaderStyle.isInsetSheet(headerParent, layout, header);
                 // Establish an exact chat title before touching any window/background ownership.
-                topEdge = FloatingHeaderStyle.applyTopEdgeToEdge(layout, activity, topEdge);
+                if (insetSheet) {
+                    if (topEdge != null) {
+                        FloatingHeaderStyle.restoreTopEdge(topEdge);
+                        topEdge = null;
+                    }
+                } else {
+                    topEdge = FloatingHeaderStyle.applyTopEdgeToEdge(layout, activity, topEdge);
+                }
                 suppressBottomStrip(layout);
                 windowHeader = FloatingHeaderStyle.applyWindowHeader(layout, header, activity, windowHeader);
-                if (header.getParent() == layout) scheduleReparent(layout, header);
-                // WeKit style routing: the integrated card fit owns the header visuals in
-                // INTEGRATED mode only. In SEPARATED mode the decoration owns drawing; a
-                // card fit here would re-fit a full-width white card every frame (white bar).
-                if (config.separated) {
+                if (header.getParent() == layout) {
+                    scheduleReparent(layout, header);
+                    FloatingHeaderStyle.restoreSeparated(separated, true); separated = null;
+                    headerStyle = FloatingHeaderStyle.applyCard(header, headerStyle,
+                            config.corner, config.elevation, config.glass, config.glassBlur);
+                } else if (config.separated) {
+                    // WeKit style routing: the integrated card fit owns the header visuals in
+                    // INTEGRATED mode only. In SEPARATED mode the decoration owns drawing; a
+                    // card fit here would re-fit a full-width white card every frame (white bar).
                     separated = FloatingHeaderStyle.applySeparated(header, separated,
                             config.corner, config.component, config.elevation, layout);
                     if (separated == null) headerStyle = FloatingHeaderStyle.applyCard(header, headerStyle,
@@ -444,7 +508,7 @@ public final class FloatingChatHeaderFeature {
                 diagnose("applied");
             } catch (Throwable error) {
                 if (!warned) { warned = true; unavailable("apply", error); }
-                restore();
+                restore(true);
             } finally { applying = false; }
         }
 
@@ -474,11 +538,22 @@ public final class FloatingChatHeaderFeature {
             MAIN.post(reparentTask);
         }
 
+        private static int headerTopInWindow(View layout, View header, float density) {
+            View headerParent = header != null && header.getParent() instanceof View ? (View) header.getParent() : null;
+            if (FloatingHeaderStyle.isInsetSheet(headerParent, layout, header)) {
+                return FloatingHeaderStyle.sheetTopInWindow(headerParent, layout, header)
+                        + Math.round(Math.max(config.top, 8) * density);
+            }
+            return SystemBarsCoordinator.bars(layout).top + Math.round(config.top * density);
+        }
+
         private void applyMargins(View layout, View header) {
             if (!(header.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
             float density = header.getResources().getDisplayMetrics().density;
-            Insets insets = SystemBarsCoordinator.bars(layout);
-            int top = insets.top + Math.round(config.top * density);
+            View headerParent = header.getParent() instanceof View ? (View) header.getParent() : null;
+            int top = FloatingHeaderStyle.isInsetSheet(headerParent, layout, header)
+                    ? Math.round(Math.max(config.top, 8) * density)
+                    : SystemBarsCoordinator.bars(layout).top + Math.round(config.top * density);
             int side = Math.round(config.side * density);
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) header.getLayoutParams();
             if (params.leftMargin != side || params.rightMargin != side || params.topMargin != top) {
@@ -491,9 +566,9 @@ public final class FloatingChatHeaderFeature {
             View host = contentHost(layout);
             if (host == null) return;
             ViewGroup group = (ViewGroup) layout;
-            int gap = Math.round(config.extra * layout.getResources().getDisplayMetrics().density);
-            int top = Math.max(0, SystemBarsCoordinator.bars(layout).top + header.getHeight()
-                    + Math.round(config.top * layout.getResources().getDisplayMetrics().density) + gap
+            float density = layout.getResources().getDisplayMetrics().density;
+            int gap = Math.round(config.extra * density);
+            int top = Math.max(0, headerTopInWindow(layout, header, density) + header.getHeight() + gap
                     - layoutTopOffset(layout));
             boolean first = true;
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -562,7 +637,7 @@ public final class FloatingChatHeaderFeature {
             View parent = tips.getParent() instanceof View ? (View) tips.getParent() : null;
             if (parent != null) parent.getLocationOnScreen(parentOrigin);
             int top = Math.max(0, windowTop - parentOrigin[1] - (parent == null ? 0 : parent.getPaddingTop())
-                    + SystemBarsCoordinator.bars(layout).top + Math.round(config.top * density)
+                    + headerTopInWindow(layout, header, density)
                     + header.getHeight() + Math.round(config.extra * density));
             if (tips.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tips.getLayoutParams();
@@ -729,9 +804,8 @@ public final class FloatingChatHeaderFeature {
             // While the tip card is up it sits one gap below the title card, so the list must clear
             // that gap too; with no tip card the title is the last row and the gap would be slack.
             boolean card = tips != null && tips.getVisibility() == View.VISIBLE && tips.isShown();
-            int inset = Math.max(0, SystemBarsCoordinator.bars(layout).top + header.getHeight()
-                    + Math.round(config.top * density) + (card ? Math.round(config.extra * density) : 0)
-                    - layoutTopOffset(layout));
+            int inset = Math.max(0, headerTopInWindow(layout, header, density) + header.getHeight()
+                    + (card ? Math.round(config.extra * density) : 0) - layoutTopOffset(layout));
             int host = current.getPaddingTop();
             if (host == listWrittenTop) host -= listExtra;
             int top = host + inset;
@@ -771,21 +845,24 @@ public final class FloatingChatHeaderFeature {
 
         void restore() { restore(false); }
         void restore(boolean detaching) {
+            cancelApply();
             if (reparentTask != null) MAIN.removeCallbacks(reparentTask);
             reparentTask = null; posted = false;
-            if (detaching) { restoreHeader(true); restoreTips(); restoreRecycler(); }
-            else { restoreHeader(); restoreTips(); restoreRecycler(); }
-            for (FloatingHeaderStyle.CardState state : extraStyles.values()) FloatingHeaderStyle.restore(state);
-            for (Map.Entry<View, Margin> entry : extraMargins.entrySet()) entry.getValue().restore(entry.getKey());
-            extraStyles.clear(); extraMargins.clear();
-            FloatingHeaderStyle.restoreTopEdge(topEdge); topEdge = null;
-            View layout = layoutRef.get(); if (layout != null && stripChanged && strip != null && strip.getAlpha() == 0) { strip.setAlpha(stripAlpha); layout.invalidate(); }
+            try {
+                if (detaching) { restoreHeader(true); restoreTips(); restoreRecycler(); }
+                else { restoreHeader(); restoreTips(); restoreRecycler(); }
+                for (FloatingHeaderStyle.CardState state : extraStyles.values()) FloatingHeaderStyle.restore(state);
+                for (Map.Entry<View, Margin> entry : extraMargins.entrySet()) entry.getValue().restore(entry.getKey());
+                extraStyles.clear(); extraMargins.clear();
+                FloatingHeaderStyle.restoreTopEdge(topEdge, detaching); topEdge = null;
+                View layout = layoutRef.get(); if (layout != null && stripChanged && strip != null && strip.getAlpha() == 0) { strip.setAlpha(stripAlpha); layout.invalidate(); }
+            } catch (Throwable error) { unavailable("restore", error); }
         }
         void restoreHeader() { restoreHeader(false); }
         void restoreHeader(boolean detaching) {
             FloatingHeaderParts.restore(headerParts); headerParts = null;
             FloatingHeaderStyle.restoreSeparated(separated, detaching); separated = null;
-            FloatingHeaderStyle.restoreWindowHeader(windowHeader); windowHeader = null;
+            FloatingHeaderStyle.restoreWindowHeader(windowHeader, detaching); windowHeader = null;
             FloatingHeaderStyle.restore(headerStyle); headerStyle = null;
             if (header != null && originalHeaderMargin != null) originalHeaderMargin.restore(header);
             if (header != null && originalHeaderParent != null) {
@@ -828,9 +905,12 @@ public final class FloatingChatHeaderFeature {
             tips = null; tipsMargin = null; tipsTick = 0;
         }
         void unwatch() { if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this); observer = null; }
-        @Override public void onViewAttachedToWindow(View view) { watch(); apply(); }
+        @Override public void onViewAttachedToWindow(View view) {
+            try { watch(); scheduleApply(); } catch (Throwable error) { unavailable("attach", error); }
+        }
         @Override public void onViewDetachedFromWindow(View view) {
             try {
+                cancelApply();
                 unwatch(); restore(true); contentHost = null;
                 if (discovery != null && discovery.activityRef.get() == ChatToolbarLifecycle.findActivity(view.getContext())) cancelDiscovery();
             } catch (Throwable error) {

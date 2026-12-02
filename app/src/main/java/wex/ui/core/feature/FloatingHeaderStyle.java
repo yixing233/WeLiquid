@@ -22,7 +22,16 @@ import java.util.List;
 /** Restorable integrated and separated header visuals, following WeKit's geometry. */
 final class FloatingHeaderStyle {
     private static final String TAG_SHADOW_LAYER = "wex.floating_header.shadow_layer";
+    private static final java.util.WeakHashMap<RelativeLayout, WeakReference<View>> DECORATIONS =
+            new java.util.WeakHashMap<>();
     private FloatingHeaderStyle() { }
+
+    static void invalidateSeparated(RelativeLayout root) {
+        if (root == null) return;
+        WeakReference<View> ref = DECORATIONS.get(root);
+        View deco = ref == null ? null : ref.get();
+        if (deco != null) deco.invalidate();
+    }
 
     static final class CardState {
         final View view; final Drawable background; final ViewOutlineProvider outline;
@@ -125,17 +134,17 @@ final class FloatingHeaderStyle {
         final List<ClipState> clips = new ArrayList<>();
         final TitleState title;
         final EdgePosition back, menu;
+        BackBadgeState backBadge;
+        final java.util.Map<View, MenuIconShift> menuIcons = new java.util.WeakHashMap<>();
+        final int[] iconRootOrigin = new int[2], iconAt = new int[2];
+        final android.graphics.RectF badgeIconRect = new android.graphics.RectF();
         int geometryLogs; String geometrySignature;
         SeparatedState(View h, RelativeLayout r, FrameLayout l, SeparatedDecoration d, List<Visual> v){
             header=h;root=r;layer=l;decoration=d;visuals=v;
+            DECORATIONS.put(r, new WeakReference<>(d));
             title = new TitleState(d.titleHost);
             back = new EdgePosition(d.backHost, false);
             menu = new EdgePosition(d.menuHost, true);
-            int depth=0;
-            for (View current = r; current != null && depth++ < 32;
-                    current = current.getParent() instanceof View ? (View) current.getParent() : null) {
-                if (current instanceof ViewGroup) clips.add(new ClipState((ViewGroup) current));
-            }
             // A host card wrapper above the pills paints its own rectangular elevation
             // shadow even after the header itself is neutralized. Strip only nearby
             // wrappers (never the message surface) and restore them on exit.
@@ -155,12 +164,70 @@ final class FloatingHeaderStyle {
             }
         }
 
+        /** Align and refine the back-button unread count badge so it sits inside the left capsule pill. */
+        void alignBackBadge() {
+            android.widget.TextView badge = backBadge(decoration.backHost);
+            if (badge == null) {
+                if (backBadge != null) {
+                    backBadge.restore();
+                    backBadge = null;
+                }
+                return;
+            }
+            if (backBadge == null || backBadge.badge != badge) {
+                if (backBadge != null) backBadge.restore();
+                backBadge = new BackBadgeState(badge, root);
+            }
+            decoration.backIcon(decoration.backHost, badgeIconRect);
+            float density = root.getResources().getDisplayMetrics().density;
+            if (density <= 0f) density = 1f;
+            boolean dark = SettingsTheme.isDark(root.getContext());
+            backBadge.align(root, badgeIconRect, density, dark);
+        }
+
+        /** Center each visible right-action icon inside its circular pill card. */
+        void alignMenuIcons() {
+            int count = Math.min(decoration.rightActions.size(), decoration.rightButtons.size());
+            java.util.Set<View> active = new java.util.HashSet<>();
+            for (int i = 0; i < count; i++) {
+                View action = decoration.rightActions.get(i);
+                View icon = menuActionIcon(action);
+                if (icon != null && icon != action) {
+                    MenuIconShift shift = menuIcons.get(icon);
+                    if (shift == null) {
+                        shift = new MenuIconShift(icon, root);
+                        menuIcons.put(icon, shift);
+                    }
+                    shift.align(root, decoration.rightButtons.get(i), iconRootOrigin, iconAt);
+                    active.add(icon);
+                }
+            }
+            for (java.util.Iterator<java.util.Map.Entry<View, MenuIconShift>> it = menuIcons.entrySet().iterator();
+                 it.hasNext(); ) {
+                java.util.Map.Entry<View, MenuIconShift> entry = it.next();
+                if (!active.contains(entry.getKey())) {
+                    entry.getValue().restore();
+                    it.remove();
+                }
+            }
+        }
+
         /** The host re-parents the header between frames (notification entry, panel
          *  switch, style switch), so the clipping ancestor chain must be re-walked
          *  instead of captured once. A newly inserted ancestor that keeps clipping
-         *  would cut the shadow into a straight-edged rectangle. */
-        void syncClips() {
-            for (View current = root; current != null && clips.size() < 64;
+         *  would cut the shadow into a straight-edged rectangle; stop at {@code stopAt}
+         *  when an inset half-screen sheet owns rounded outer clipping. */
+        void syncClips(View stopAt) {
+            if (stopAt != null) {
+                for (java.util.Iterator<ClipState> it = clips.iterator(); it.hasNext(); ) {
+                    ClipState clip = it.next();
+                    if (clip.view == stopAt || isAncestor(stopAt, clip.view)) {
+                        clip.restore();
+                        it.remove();
+                    }
+                }
+            }
+            for (View current = root; current != null && current != stopAt && clips.size() < 64;
                     current = current.getParent() instanceof View ? (View) current.getParent() : null) {
                 if (!(current instanceof ViewGroup)) continue;
                 ViewGroup group = (ViewGroup) current;
@@ -169,6 +236,107 @@ final class FloatingHeaderStyle {
                 if (!known) clips.add(new ClipState(group));
             }
         }
+    }
+
+    private static boolean isAncestor(View child, View maybeAncestor) {
+        if (child == null || maybeAncestor == null) return false;
+        View current = child.getParent() instanceof View ? (View) child.getParent() : null;
+        for (int depth = 0; current != null && depth < 64; depth++) {
+            if (current == maybeAncestor) return true;
+            current = current.getParent() instanceof View ? (View) current.getParent() : null;
+        }
+        return false;
+    }
+
+    private static final class MenuSlot {
+        final View action;
+        final float centerX;
+        MenuSlot(View action, float centerX) { this.action = action; this.centerX = centerX; }
+    }
+
+    private static final class MenuIconShift {
+        final View icon;
+        float originalTx, appliedTx, originalTy, appliedTy;
+        final List<ClipState> clips = new ArrayList<>();
+        MenuIconShift(View icon, View root) {
+            this.icon = icon;
+            originalTx = appliedTx = icon.getTranslationX();
+            originalTy = appliedTy = icon.getTranslationY();
+            for (View current = icon.getParent() instanceof View ? (View) icon.getParent() : null;
+                 current != null && current != root;
+                 current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+                if (current instanceof ViewGroup) {
+                    ClipState state = new ClipState((ViewGroup) current);
+                    state.apply(null);
+                    clips.add(state);
+                }
+            }
+        }
+        void align(View root, android.graphics.RectF card, int[] rootOrigin, int[] at) {
+            for (ClipState state : clips) state.apply(null);
+            root.getLocationInWindow(rootOrigin);
+            icon.getLocationInWindow(at);
+            FloatingButtonPress.unscale(root, icon, at);
+            int contentW = Math.max(0, icon.getWidth() - icon.getPaddingLeft() - icon.getPaddingRight());
+            int contentH = Math.max(0, icon.getHeight() - icon.getPaddingTop() - icon.getPaddingBottom());
+            float visX = at[0] - rootOrigin[0] + icon.getPaddingLeft() + contentW / 2f;
+            float visY = at[1] - rootOrigin[1] + icon.getPaddingTop() + contentH / 2f;
+            float curTx = icon.getTranslationX();
+            if (Math.abs(curTx - appliedTx) >= 0.1f) originalTx = curTx;
+            float dx = card.centerX() - visX;
+            if (Math.abs(dx) > 0.25f) {
+                float nextTx = curTx + dx;
+                icon.setTranslationX(nextTx);
+                appliedTx = nextTx;
+            } else {
+                appliedTx = curTx;
+            }
+            float curTy = icon.getTranslationY();
+            if (Math.abs(curTy - appliedTy) >= 0.1f) originalTy = curTy;
+            float dy = card.centerY() - visY;
+            if (Math.abs(dy) > 0.25f) {
+                float nextTy = curTy + dy;
+                icon.setTranslationY(nextTy);
+                appliedTy = nextTy;
+            } else {
+                appliedTy = curTy;
+            }
+        }
+        void restore() {
+            if (Math.abs(icon.getTranslationX() - appliedTx) < 0.1f) icon.setTranslationX(originalTx);
+            if (Math.abs(icon.getTranslationY() - appliedTy) < 0.1f) icon.setTranslationY(originalTy);
+            for (ClipState state : clips) state.restore();
+            clips.clear();
+        }
+    }
+
+    static View menuActionIcon(View action) {
+        if (action == null || !action.isShown() || action.getWidth() <= 0 || action.getHeight() <= 0) return null;
+        View best = null;
+        long bestScore = -1L;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(action);
+        for (int visited = 0; !queue.isEmpty() && visited < 64; visited++) {
+            View child = queue.removeFirst();
+            if (!child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
+            if (child instanceof android.widget.ImageView) {
+                android.widget.ImageView iv = (android.widget.ImageView) child;
+                int cw = Math.max(0, iv.getWidth() - iv.getPaddingLeft() - iv.getPaddingRight());
+                int ch = Math.max(0, iv.getHeight() - iv.getPaddingTop() - iv.getPaddingBottom());
+                if (cw > 0 && ch > 0) {
+                    long score = (long) cw * ch + (iv.getDrawable() != null ? 1_000_000L : 0L);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = iv;
+                    }
+                }
+            }
+            if (child instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) child;
+                for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+            }
+        }
+        return best;
     }
 
     private static boolean opaque(Drawable background) {
@@ -200,6 +368,7 @@ final class FloatingHeaderStyle {
     /** Keep the painted outer edges on the header margin, moving the native hit hosts with them. */
     private static final class EdgePosition {
         final View view; final boolean right; float original, applied;
+        final android.graphics.RectF iconRect = new android.graphics.RectF();
         EdgePosition(View view, boolean right) {
             this.view=view;this.right=right;original=applied=view.getTranslationX();
         }
@@ -213,15 +382,239 @@ final class FloatingHeaderStyle {
                 if(decoration.right.isEmpty()){restore();applied=view.getTranslationX();return;}
                 delta=decoration.root.getWidth()-decoration.right.right;
             }else{
-                decoration.backIcon(view,decoration.left);
-                float center=decoration.left.isEmpty()?decoration.bounds(view).centerX():decoration.left.centerX();
-                delta=decoration.root.getHeight()/2f-center;
+                decoration.backIcon(view, iconRect);
+                float center=iconRect.isEmpty()?decoration.bounds(view).centerX():iconRect.centerX();
+                float h=decoration.root.getHeight();
+                if (backBadge(view) != null) {
+                    float d = decoration.root.getResources().getDisplayMetrics().density;
+                    if (d <= 0f) d = 1f;
+                    float targetCenter = Math.min(h / 2f, Math.max(20f * d, h * 0.42f));
+                    if (!iconRect.isEmpty()) {
+                        targetCenter = Math.min(h / 2f, Math.max(targetCenter, iconRect.width() / 2f));
+                    }
+                    delta = targetCenter - center;
+                } else {
+                    delta = h / 2f - center;
+                }
             }
             float next=current+delta;
             if(current!=next)view.setTranslationX(next);
             applied=next;
         }
         void restore() { if(view.getTranslationX()==applied)view.setTranslationX(original); }
+    }
+
+    private static final class BackBadgeState {
+        final android.widget.TextView badge;
+        Drawable originalBackground;
+        int originalTextColor;
+        float originalTx, appliedTx, originalTy, appliedTy;
+        boolean styled;
+        GradientDrawable pillBg;
+        int bgColor;
+        float bgRadius = -1f;
+        int textColor;
+        final List<ClipState> clips = new ArrayList<>();
+        final int[] rootOrigin = new int[2], badgeAt = new int[2];
+
+        BackBadgeState(android.widget.TextView badge, View root) {
+            this.badge = badge;
+            this.originalBackground = badge.getBackground();
+            this.originalTextColor = badge.getCurrentTextColor();
+            this.originalTx = this.appliedTx = badge.getTranslationX();
+            this.originalTy = this.appliedTy = badge.getTranslationY();
+            for (View current = badge.getParent() instanceof View ? (View) badge.getParent() : null;
+                 current != null && current != root;
+                 current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+                if (current instanceof ViewGroup) {
+                    ClipState state = new ClipState((ViewGroup) current);
+                    state.apply(null);
+                    clips.add(state);
+                }
+            }
+        }
+
+        void align(RelativeLayout root, android.graphics.RectF iconRect, float density, boolean dark) {
+            for (ClipState state : clips) state.apply(null);
+            root.getLocationInWindow(rootOrigin);
+            badge.getLocationInWindow(badgeAt);
+            FloatingButtonPress.unscale(root, badge, badgeAt);
+            float curLeft = badgeAt[0] - rootOrigin[0];
+            float curCy = badgeAt[1] - rootOrigin[1] + badge.getHeight() / 2f;
+
+            float curTx = badge.getTranslationX();
+            if (Math.abs(curTx - appliedTx) >= 0.1f) originalTx = curTx;
+            float nextTx = originalTx;
+            if (!iconRect.isEmpty()) {
+                float desiredLeft = iconRect.centerX()
+                        + Math.max(9.5f * density, Math.min(iconRect.width() / 2f, 11f * density));
+                float nativeLeft = curLeft - curTx + originalTx;
+                if (nativeLeft > desiredLeft) {
+                    nextTx = originalTx + (desiredLeft - nativeLeft);
+                }
+            }
+            if (Math.abs(nextTx - curTx) > 0.25f) {
+                badge.setTranslationX(nextTx);
+                appliedTx = nextTx;
+            } else {
+                appliedTx = curTx;
+            }
+
+            float curTy = badge.getTranslationY();
+            if (Math.abs(curTy - appliedTy) >= 0.1f) originalTy = curTy;
+            float dy = root.getHeight() / 2f - curCy;
+            float nextTy = curTy + dy;
+            if (Math.abs(dy) > 0.25f) {
+                badge.setTranslationY(nextTy);
+                appliedTy = nextTy;
+            } else {
+                appliedTy = curTy;
+            }
+
+            if (isUnreadBadgeText(badge.getText())) {
+                int targetBg = dark ? 0x29FFFFFF : 0x18000000;
+                int targetText = dark ? 0xF2FFFFFF : 0xE6000000;
+                float targetRadius = Math.max(badge.getHeight(), Math.round(20f * density)) / 2f;
+                if (pillBg == null) pillBg = new GradientDrawable();
+                if (bgColor != targetBg || bgRadius < 0f) {
+                    pillBg.setColor(targetBg);
+                    bgColor = targetBg;
+                }
+                if (Math.abs(bgRadius - targetRadius) > 0.25f) {
+                    pillBg.setCornerRadius(targetRadius);
+                    bgRadius = targetRadius;
+                }
+                Drawable currentBg = badge.getBackground();
+                if (currentBg != pillBg) {
+                    if (styled) originalBackground = currentBg;
+                    badge.setBackground(pillBg);
+                }
+                if (!styled || textColor != targetText || badge.getCurrentTextColor() != targetText) {
+                    if (styled && badge.getCurrentTextColor() != textColor) {
+                        originalTextColor = badge.getCurrentTextColor();
+                    }
+                    badge.setTextColor(targetText);
+                    textColor = targetText;
+                }
+                styled = true;
+            } else if (styled) {
+                if (badge.getBackground() == pillBg) badge.setBackground(originalBackground);
+                if (badge.getCurrentTextColor() == textColor) badge.setTextColor(originalTextColor);
+                styled = false;
+            }
+        }
+
+        void restore() {
+            if (Math.abs(badge.getTranslationX() - appliedTx) < 0.1f) badge.setTranslationX(originalTx);
+            if (Math.abs(badge.getTranslationY() - appliedTy) < 0.1f) badge.setTranslationY(originalTy);
+            if (styled) {
+                if (badge.getBackground() == pillBg) badge.setBackground(originalBackground);
+                if (badge.getCurrentTextColor() == textColor) badge.setTextColor(originalTextColor);
+                styled = false;
+            }
+            for (ClipState state : clips) state.restore();
+            clips.clear();
+        }
+    }
+
+    static android.widget.TextView backBadge(View host) {
+        if (host == null) return null;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(host);
+        for (int visited = 0; !queue.isEmpty() && visited < 64; visited++) {
+            View child = queue.removeFirst();
+            if (!child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
+            if (child instanceof android.widget.TextView) {
+                android.widget.TextView tv = (android.widget.TextView) child;
+                CharSequence text = tv.getText();
+                if (text != null && text.toString().trim().length() > 0) return tv;
+            }
+            if (child instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) child;
+                for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+            }
+        }
+        return null;
+    }
+
+    static boolean isUnreadBadgeText(CharSequence text) {
+        if (text == null) return false;
+        String s = text.toString().trim();
+        int len = s.length();
+        if (len < 1 || len > 5) return false;
+        boolean hasDigit = false;
+        int dots = 0;
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                hasDigit = true;
+            } else if (c == '.' || c == '\u00B7') {
+                dots++;
+            } else if (c != '+') {
+                return false;
+            }
+        }
+        return hasDigit || dots == len;
+    }
+
+    /** Compute left back pill or capsule bounds in {@code root} coordinates; returns true when capsule. */
+    static boolean backPill(RelativeLayout root, View backHost, android.graphics.RectF out) {
+        out.setEmpty();
+        if (root == null || backHost == null) return false;
+        float h = root.getHeight();
+        if (h <= 0f) return false;
+        float d = root.getResources().getDisplayMetrics().density;
+        if (d <= 0f) d = 1f;
+        int[] rootOrigin = new int[2], at = new int[2];
+        root.getLocationInWindow(rootOrigin);
+
+        android.graphics.RectF iconRect = new android.graphics.RectF();
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(backHost);
+        for (int count = 0; !queue.isEmpty() && count < 64; count++) {
+            View child = queue.removeFirst();
+            if (!child.isShown()) continue;
+            if (child instanceof android.widget.ImageView) {
+                child.getLocationInWindow(at);
+                FloatingButtonPress.unscale(root, child, at);
+                float l = at[0] - rootOrigin[0] + child.getPaddingLeft();
+                float r = at[0] - rootOrigin[0] + child.getWidth() - child.getPaddingRight();
+                float t = at[1] - rootOrigin[1];
+                float b = t + child.getHeight();
+                if (r > l) {
+                    iconRect.set(l, t, r, b);
+                    break;
+                }
+            }
+            if (child instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) child;
+                for (int i = 0; i < group.getChildCount(); i++) queue.add(group.getChildAt(i));
+            }
+        }
+
+        float leftCenter;
+        if (!iconRect.isEmpty()) {
+            leftCenter = iconRect.centerX();
+        } else {
+            backHost.getLocationInWindow(at);
+            FloatingButtonPress.unscale(root, backHost, at);
+            leftCenter = at[0] - rootOrigin[0] + backHost.getWidth() / 2f;
+        }
+
+        android.widget.TextView badge = backBadge(backHost);
+        if (badge == null) {
+            out.set(leftCenter - h / 2f, 0f, leftCenter + h / 2f, h);
+            return false;
+        }
+        badge.getLocationInWindow(at);
+        FloatingButtonPress.unscale(root, badge, at);
+        float badgeRight = at[0] - rootOrigin[0] + badge.getWidth();
+        float rightPad = Math.round(11f * d);
+        float minRight = h;
+        float maxRight = root.getWidth() > 0 ? Math.max(h, root.getWidth() * 0.42f) : Math.max(h, badgeRight + rightPad);
+        float rightEdge = Math.min(maxRight, Math.max(minRight, badgeRight + rightPad));
+        out.set(0f, 0f, rightEdge, h);
+        return true;
     }
 
     /**
@@ -697,6 +1090,7 @@ final class FloatingHeaderStyle {
                 && state.decoration.titleHost.getParent() == state.root
                 && state.decoration.menuHost.getParent() == state.root) {
             removeShadowLayers(headerParent, header, state.layer);
+            if (backdrop != null) state.decoration.backdropRef = new WeakReference<>(backdrop);
             // WeKit re-neutralizes the host card visuals every frame (applyCard may have
             // re-fit a full-width white card onto the header between frames); without this
             // the stale card paints behind the three pills as a white bar.
@@ -705,7 +1099,7 @@ final class FloatingHeaderStyle {
             return state;
         }
         restoreSeparated(state);
-        if (headerParent == null) return null;
+        if (headerParent == null || headerParent instanceof android.widget.LinearLayout) return null;
         View toolbar = findUnique(header, "androidx.appcompat.widget.Toolbar", 128);
         if (!(toolbar instanceof ViewGroup)) return null;
         RelativeLayout root = null;
@@ -734,6 +1128,7 @@ final class FloatingHeaderStyle {
         layer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         SeparatedDecoration decoration = new SeparatedDecoration(header.getContext(), root, classified);
+        decoration.backdropRef = new WeakReference<>(backdrop);
         if (backdrop != null) {
             decoration.glass.backdrop(backdrop, backdrop);
             decoration.bandBackdrop.backdrop(backdrop, backdrop);
@@ -807,6 +1202,7 @@ final class FloatingHeaderStyle {
         state.decoration.update(corner, gap, elevation, shadowPadding);
         if (state.root.getWidth() <= 0 || state.root.getHeight() <= 0) return;
         state.back.apply(state.decoration);
+        state.alignBackBadge();
         state.menu.apply(state.decoration);
         state.decoration.geometry();
         // Long titles take the room the centred pill leaves unused on the narrower side; short
@@ -826,9 +1222,23 @@ final class FloatingHeaderStyle {
         if(!state.decoration.right.isEmpty())painted.union(state.decoration.right);
         int[] rootOrigin = new int[2];
         state.root.getLocationInWindow(rootOrigin);
-        int bandTop = -Math.max(0, Math.min(rootOrigin[1], Math.round(128f * density)));
+        ViewGroup parent = state.layer.getParent() instanceof ViewGroup ? (ViewGroup) state.layer.getParent() : null;
+        int[] parentOrigin = new int[2];
+        if (parent != null) parent.getLocationInWindow(parentOrigin);
+        View backdrop = state.decoration.backdropRef.get();
+        boolean insetSheet = isInsetSheet(parent, backdrop, state.root);
+        int topReach = insetSheet
+                ? Math.max(0, rootOrigin[1] - sheetTopInWindow(parent, backdrop, state.root))
+                : rootOrigin[1];
+        int bandTop = -Math.max(0, Math.min(topReach, Math.round(128f * density)));
         int bandBottom = bandTop + Math.round((state.root.getHeight() - bandTop) * ProgressiveTopBlur.HEIGHT_FACTOR);
-        painted.union(0, bandTop, state.root.getWidth(), bandBottom);
+        int bandLeft = 0, bandRight = state.root.getWidth();
+        if (parent != null && parent.getWidth() > 0) {
+            int parentLeft = parentOrigin[0] - rootOrigin[0];
+            bandLeft = Math.min(0, parentLeft);
+            bandRight = Math.max(state.root.getWidth(), parentLeft + parent.getWidth());
+        }
+        painted.union(bandLeft, bandTop, bandRight, bandBottom);
         int left=(int)Math.floor(painted.left)-shadowPadding, top=(int)Math.floor(painted.top)-shadowPadding;
         int right=(int)Math.ceil(painted.right)+shadowPadding, bottom=(int)Math.ceil(painted.bottom)+shadowPadding;
         state.decoration.offsetX=-left;state.decoration.offsetY=-top;
@@ -848,10 +1258,8 @@ final class FloatingHeaderStyle {
         if (params == null) return;
         int width = right-left;
         int height = bottom-top;
-        ViewGroup parent = state.layer.getParent() instanceof ViewGroup ? (ViewGroup) state.layer.getParent() : null;
+        if (width <= 0 || height <= 0) return;
         if (parent == null) return;
-        int[] parentOrigin=new int[2];
-        parent.getLocationInWindow(parentOrigin);
         int layerLeft=left+rootOrigin[0]-parentOrigin[0]-parent.getPaddingLeft();
         int layerTop=top+rootOrigin[1]-parentOrigin[1]-parent.getPaddingTop();
         boolean marginsDiffer = !(params instanceof ViewGroup.MarginLayoutParams)
@@ -874,9 +1282,11 @@ final class FloatingHeaderStyle {
         int x = layerLeft + parent.getPaddingLeft(), y = layerTop + parent.getPaddingTop();
         state.layer.layout(x, y, x + width, y + height);
         android.graphics.RectF shadow=new android.graphics.RectF(rootOrigin[0]+left,rootOrigin[1]+top,rootOrigin[0]+right,rootOrigin[1]+bottom);
-        state.syncClips();
+        View clipStop = insetSheet && parent != null && parent.getHeight() > Math.max(1, state.header.getHeight()) * 2 ? parent : null;
+        state.syncClips(clipStop);
         for(ClipState clip:state.clips)clip.apply(shadow);
         state.decoration.geometry();
+        state.alignMenuIcons();
         android.graphics.RectF pill = state.decoration.title;
         float shift = pill.isEmpty() ? 0f : pill.centerX() - state.root.getWidth() / 2f;
         state.title.apply(Math.max(0, Math.round(pill.width() - 2 * inset)), shift);
@@ -889,30 +1299,40 @@ final class FloatingHeaderStyle {
 
     static void restoreSeparated(SeparatedState state, boolean deferRemove) {
         if (state == null) return;
-        state.decoration.glass.stop();
-        state.decoration.bandBackdrop.stop();
-        state.decoration.band.release();
-        state.decoration.leftShadow.release();
-        state.decoration.titleShadow.release();
-        for (LiquidGlassDecoration shadow : state.decoration.rightShadows) shadow.release();
-        final FrameLayout layer = state.layer;
-        if (layer.getParent() instanceof ViewGroup) {
-            if (deferRemove) {
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
-                    try {
-                        if (layer.getParent() instanceof ViewGroup) ((ViewGroup) layer.getParent()).removeView(layer);
-                    } catch (Throwable ignored) { }
-                });
-            } else {
-                ((ViewGroup) layer.getParent()).removeView(layer);
+        DECORATIONS.remove(state.root);
+        try {
+            state.decoration.glass.stop();
+            state.decoration.bandBackdrop.stop();
+            state.decoration.band.release();
+            state.decoration.leftShadow.release();
+            state.decoration.titleShadow.release();
+            for (LiquidGlassDecoration shadow : state.decoration.rightShadows) shadow.release();
+            final FrameLayout layer = state.layer;
+            if (layer.getParent() instanceof ViewGroup) {
+                if (deferRemove) {
+                    layer.setVisibility(View.GONE);
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        try {
+                            if (layer.getParent() instanceof ViewGroup) ((ViewGroup) layer.getParent()).removeView(layer);
+                        } catch (Throwable ignored) { }
+                    });
+                } else {
+                    ((ViewGroup) layer.getParent()).removeView(layer);
+                }
             }
-        }
-        state.title.restore();
-        state.back.restore();
-        state.menu.restore();
-        for (Visual visual : state.visuals) visual.restore();
-        for (Visual visual : state.ancestors) visual.restore();
-        for (ClipState clip : state.clips) clip.restore();
+            for (MenuIconShift shift : state.menuIcons.values()) shift.restore();
+            state.menuIcons.clear();
+            if (state.backBadge != null) {
+                state.backBadge.restore();
+                state.backBadge = null;
+            }
+            state.title.restore();
+            state.back.restore();
+            state.menu.restore();
+            for (Visual visual : state.visuals) visual.restore();
+            for (Visual visual : state.ancestors) visual.restore();
+            for (ClipState clip : state.clips) clip.restore();
+        } catch (Throwable ignored) { }
     }
 
     /**
@@ -953,14 +1373,16 @@ final class FloatingHeaderStyle {
         final LiquidGlassDecoration leftShadow=new LiquidGlassDecoration(), titleShadow=new LiquidGlassDecoration();
         final List<LiquidGlassDecoration> rightShadows = new ArrayList<>();
         final List<android.graphics.RectF> rightButtons = new ArrayList<>();
-        final List<Float> rightCenters = new ArrayList<>();
+        final List<View> rightActions = new ArrayList<>();
+        final List<MenuSlot> rightSlots = new ArrayList<>();
         final android.graphics.RectF left=new android.graphics.RectF(),title=new android.graphics.RectF(),right=new android.graphics.RectF();
         /** The symmetric title pill; {@link #title} equals it unless {@link #wide}. */
         final android.graphics.RectF centred=new android.graphics.RectF();
         /** The title does not fit the centred pill: span everything between the circles. */
         boolean wide;
         final View backHost,titleHost,menuHost;
-        int corner,gap,elevation,shadowPadding,offsetX,offsetY,windowY; float strokeWidth; int strokeColor;
+        WeakReference<View> backdropRef = new WeakReference<>(null);
+        int corner,gap,elevation,shadowPadding,offsetX,offsetY,windowY,bandTopReach,bandLeft,bandWidth; float strokeWidth; int strokeColor;
         SeparatedDecoration(android.content.Context context,RelativeLayout root,View[] parts){super(context);this.root=root;setLayerType(LAYER_TYPE_HARDWARE,null);setClickable(false);backHost=parts[0];titleHost=parts[1];menuHost=parts[2];stroke.setStyle(android.graphics.Paint.Style.STROKE);}
         void update(int c,int g,int e,int padding){corner=c;gap=g;elevation=e;shadowPadding=padding;invalidate();}
         /** WeKit strokes pills 1dp 0x24FFFFFF in dark mode only; light mode keeps shadow-only definition. */
@@ -973,7 +1395,26 @@ final class FloatingHeaderStyle {
             root.getLocationInWindow(rootAt); getLocationInWindow(selfAt);
             int x=rootAt[0]-selfAt[0],y=rootAt[1]-selfAt[1];
             if(x+root.getWidth()<=0||y+root.getHeight()<=0||x>=getWidth()||y>=getHeight()) return false;
-            offsetX=x;offsetY=y;windowY=rootAt[1];return true;
+            offsetX=x;offsetY=y;windowY=rootAt[1];
+            View host = getParent() instanceof View && ((View) getParent()).getParent() instanceof View
+                    ? (View) ((View) getParent()).getParent() : null;
+            View backdrop = backdropRef.get();
+            if (host != null && host.getWidth() > 0) {
+                int[] hostAt = new int[2];
+                host.getLocationInWindow(hostAt);
+                int leftEdge = Math.min(x, hostAt[0] - selfAt[0]);
+                int rightEdge = Math.max(x + root.getWidth(), hostAt[0] - selfAt[0] + host.getWidth());
+                bandLeft = leftEdge;
+                bandWidth = rightEdge - leftEdge;
+                bandTopReach = isInsetSheet(host, backdrop, root)
+                        ? Math.max(0, rootAt[1] - sheetTopInWindow(host, backdrop, root))
+                        : rootAt[1];
+            } else {
+                bandLeft = x;
+                bandWidth = root.getWidth();
+                bandTopReach = rootAt[1];
+            }
+            return true;
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas){
@@ -989,25 +1430,45 @@ final class FloatingHeaderStyle {
                 for (android.graphics.RectF button : rightButtons) button.offset(offsetX,offsetY);
                 int color=sampleColor(root);boolean dark=SettingsTheme.isDark(root.getContext());
                 int material = ChatGlassSurface.mode(), blur = ChatGlassSurface.blurRadiusDp(material);
-                int top = -Math.max(0, Math.min(windowY, Math.round(128f * d)));
+                int top = -Math.max(0, Math.min(bandTopReach, Math.round(128f * d)));
                 int bottom = top + Math.round((root.getHeight() - top) * ProgressiveTopBlur.HEIGHT_FACTOR);
-                band.draw(canvas, bandBackdrop.sharedSampler(), offsetX, root.getWidth(), offsetY + top, offsetY + bottom, d, dark, 1f);
-                pill(canvas, leftShadow, left, left.height() / 2, d, dark, color, material, blur);
+                band.draw(canvas, bandBackdrop.sharedSampler(), bandLeft, bandWidth, offsetY + top, offsetY + bottom, d, dark, 1f);
+                if (strokeWidth > 0f) { stroke.setStrokeWidth(strokeWidth); stroke.setColor(strokeColor); }
+                float leftScale = FloatingButtonPress.scaleOf(backHost);
+                int leftSave = leftScale != 1f && !left.isEmpty() ? canvas.save() : Integer.MIN_VALUE;
+                if (leftSave != Integer.MIN_VALUE) canvas.scale(leftScale, leftScale, left.centerX(), left.centerY());
+                pill(canvas, leftShadow, left, left.height() / 2f, d, dark, color, material, blur);
+                if (strokeWidth > 0f && !left.isEmpty()) {
+                    canvas.drawRoundRect(left, left.height() / 2f, left.height() / 2f, stroke);
+                }
+                if (leftSave != Integer.MIN_VALUE) canvas.restoreToCount(leftSave);
+
                 pill(canvas, titleShadow, title, corner * d, d, dark, color, material, blur);
+                if (strokeWidth > 0f && !title.isEmpty()) {
+                    canvas.drawRoundRect(title, corner * d, corner * d, stroke);
+                }
+
                 for (int i = 0; i < rightButtons.size(); i++) {
                     if (rightShadows.size() == i) rightShadows.add(new LiquidGlassDecoration());
                     android.graphics.RectF button = rightButtons.get(i);
-                    pill(canvas, rightShadows.get(i), button, button.height() / 2, d, dark, color, material, blur);
+                    View action = i < rightActions.size() ? rightActions.get(i) : null;
+                    float s = FloatingButtonPress.scaleOf(action);
+                    int save = s != 1f && !button.isEmpty() ? canvas.save() : Integer.MIN_VALUE;
+                    if (save != Integer.MIN_VALUE) canvas.scale(s, s, button.centerX(), button.centerY());
+                    pill(canvas, rightShadows.get(i), button, button.height() / 2f, d, dark, color, material, blur);
+                    if (strokeWidth > 0f && !button.isEmpty()) {
+                        canvas.drawRoundRect(button, button.height() / 2f, button.height() / 2f, stroke);
+                    }
+                    if (save != Integer.MIN_VALUE) canvas.restoreToCount(save);
                 }
-                if(strokeWidth>0f){stroke.setStrokeWidth(strokeWidth);stroke.setColor(strokeColor);draw(canvas,stroke);}
             } catch (Throwable ignored) { }
         }
         void geometry(){
             float d=getResources().getDisplayMetrics().density,h=root.getHeight();if(h<=0)return;
             float diameter=h,space=gap*d;
-            // Left circle follows WeKit: anchored on the visible back icon, not the host view center.
-            backIcon(backHost,left);float leftCenter=left.isEmpty()?bounds(backHost).centerX():left.centerX();
-            left.set(leftCenter-diameter/2,0,leftCenter+diameter/2,h);
+            // Left pill/capsule follows WeKit: anchored on the visible back icon, expanding
+            // smoothly to enclose the unread count badge when present.
+            backPill(root, backHost, left);
             // Right circles follow WeKit: only visible menu actions reserve title width; empty
             // action slots (kept across style switches by the host) must not squeeze the title.
             right.setEmpty();menuActions(menuHost,diameter);
@@ -1022,7 +1483,7 @@ final class FloatingHeaderStyle {
             if(title.right<=title.left)title.setEmpty();
         }
         /** Bounds of a view in this decoration's coordinate space. */
-        android.graphics.RectF bounds(View v){int[] r=new int[2],x=new int[2];root.getLocationInWindow(r);v.getLocationInWindow(x);return new android.graphics.RectF(x[0]-r[0],x[1]-r[1],x[0]-r[0]+v.getWidth(),x[1]-r[1]+v.getHeight());}
+        android.graphics.RectF bounds(View v){int[] r=new int[2],x=new int[2];root.getLocationInWindow(r);v.getLocationInWindow(x);FloatingButtonPress.unscale(root,v,x);return new android.graphics.RectF(x[0]-r[0],x[1]-r[1],x[0]-r[0]+v.getWidth(),x[1]-r[1]+v.getHeight());}
         void backIcon(View host,android.graphics.RectF out){
             ArrayDeque<View> queue=new ArrayDeque<>();queue.add(host);
             for(int count=0;!queue.isEmpty()&&count<64;count++){
@@ -1042,7 +1503,8 @@ final class FloatingHeaderStyle {
         /** Paint visible actions separately and reserve the whole group when sizing the title. */
         void menuActions(View host,float diameter){
             rightButtons.clear();
-            rightCenters.clear();
+            rightActions.clear();
+            rightSlots.clear();
             right.setEmpty();
             if(!(host instanceof ViewGroup))return;
             ViewGroup group=(ViewGroup)host,menu=group;
@@ -1053,18 +1515,28 @@ final class FloatingHeaderStyle {
             for(int i=0;i<menu.getChildCount();i++){
                 View action=menu.getChildAt(i);
                 if(!visibleMenuAction(action))continue;
-                rightCenters.add(bounds(action).centerX());
+                android.graphics.RectF b = bounds(action);
+                float centerX = action instanceof android.widget.ImageView
+                        ? b.left + action.getPaddingLeft()
+                                + Math.max(0f, b.width() - action.getPaddingLeft() - action.getPaddingRight()) / 2f
+                        : b.centerX();
+                rightSlots.add(new MenuSlot(action, centerX));
             }
-            rightCenters.sort(Float::compare);
+            if (rightSlots.isEmpty()) return;
+            rightSlots.sort((a, b) -> Float.compare(a.centerX, b.centerX));
             float spacing = 4f * getResources().getDisplayMetrics().density;
-            for (int i = 0; i < rightCenters.size(); i++) {
-                float center = rightCenters.get(i), size = diameter;
-                if (i > 0) size = Math.min(size, center - rightCenters.get(i - 1) - spacing);
-                if (i + 1 < rightCenters.size()) size = Math.min(size, rightCenters.get(i + 1) - center - spacing);
-                if (size <= 0f) continue;
+            float size = diameter;
+            for (int i = 1; i < rightSlots.size(); i++) {
+                size = Math.min(size, rightSlots.get(i).centerX - rightSlots.get(i - 1).centerX - spacing);
+            }
+            if (size <= 0f) return;
+            for (int i = 0; i < rightSlots.size(); i++) {
+                MenuSlot slot = rightSlots.get(i);
+                float center = slot.centerX;
                 android.graphics.RectF card = new android.graphics.RectF(center - size / 2f, (diameter - size) / 2f,
                         center + size / 2f, (diameter + size) / 2f);
                 rightButtons.add(card);
+                rightActions.add(slot.action);
                 if(right.isEmpty())right.set(card);else right.union(card);
             }
         }
@@ -1098,31 +1570,73 @@ final class FloatingHeaderStyle {
     }
 
     static final class WindowHeaderState {
+        final WeakReference<Activity> activity;
         final WeakReference<View> overlay, body; final Boolean overlayMode; final int bodyTop;
-        WindowHeaderState(View overlay, Boolean mode, View body){this.overlay=new WeakReference<>(overlay);this.overlayMode=mode;this.body=new WeakReference<>(body);this.bodyTop=body==null?0:body.getPaddingTop();}
+        WindowHeaderState(Activity activity, View overlay, Boolean mode, View body){this.activity=new WeakReference<>(activity);this.overlay=new WeakReference<>(overlay);this.overlayMode=mode;this.body=new WeakReference<>(body);this.bodyTop=body==null?0:body.getPaddingTop();}
+    }
+
+    static int sheetTopInWindow(View host, View backdrop, View header) {
+        int hostY = 0;
+        if (host != null && host.isAttachedToWindow()) {
+            int[] pos = new int[2];
+            host.getLocationInWindow(pos);
+            hostY = pos[1];
+        }
+        int rootY = 0;
+        if (header != null && header.isAttachedToWindow()) {
+            int[] pos = new int[2];
+            header.getLocationInWindow(pos);
+            rootY = pos[1];
+        }
+        int sheetTop = hostY;
+        if (backdrop != null && backdrop.isAttachedToWindow()) {
+            int[] pos = new int[2];
+            backdrop.getLocationInWindow(pos);
+            if (pos[1] > sheetTop && (header == null || pos[1] <= rootY)) {
+                sheetTop = pos[1];
+            }
+        }
+        return Math.max(0, sheetTop);
+    }
+
+    static boolean isInsetSheet(View host, View backdrop, View header) {
+        int sheetTop = sheetTopInWindow(host, backdrop, header);
+        if (sheetTop <= 0) return false;
+        View ref = host != null ? host : (backdrop != null ? backdrop : header);
+        if (ref == null) return false;
+        float density = ref.getResources().getDisplayMetrics().density;
+        if (density <= 0f) density = 1f;
+        int statusBar = SystemBarsCoordinator.bars(ref).top;
+        int threshold = Math.max(statusBar + Math.round(24f * density), Math.round(72f * density));
+        return sheetTop > threshold;
     }
 
     static WindowHeaderState applyWindowHeader(View layout, View header, Activity activity, WindowHeaderState state) {
         if (header == null || header.getParent() == layout) return state;
         View overlay=findAncestor(header,"androidx.appcompat.widget.ActionBarOverlayLayout");
         View body=activity.findViewById(android.R.id.content);
-        if(state==null||state.overlay.get()!=overlay||state.body.get()!=body){restoreWindowHeader(state);Boolean mode=readOverlayMode(overlay);state=new WindowHeaderState(overlay,mode,body);}
+        if(state==null||state.overlay.get()!=overlay||state.body.get()!=body){restoreWindowHeader(state);Boolean mode=readOverlayMode(overlay);state=new WindowHeaderState(activity,overlay,mode,body);}
         if(overlay!=null)invokeOverlayMode(overlay,true);
-        if(body!=null&&body.getPaddingTop()!=0)body.setPadding(body.getPaddingLeft(),0,body.getPaddingRight(),body.getPaddingBottom());
+        View headerParent = header.getParent() instanceof View ? (View) header.getParent() : null;
+        if(!isInsetSheet(headerParent, layout, header) && body!=null && body.getPaddingTop()!=0) {
+            body.setPadding(body.getPaddingLeft(),0,body.getPaddingRight(),body.getPaddingBottom());
+        }
         return state;
     }
 
-    static void restoreWindowHeader(WindowHeaderState state){if(state==null)return;View overlay=state.overlay.get(),body=state.body.get();if(overlay!=null&&state.overlayMode!=null)invokeOverlayMode(overlay,state.overlayMode);if(body!=null&&body.getPaddingTop()==0)body.setPadding(body.getPaddingLeft(),state.bodyTop,body.getPaddingRight(),body.getPaddingBottom());}
+    static void restoreWindowHeader(WindowHeaderState state){restoreWindowHeader(state,false);}
+    static void restoreWindowHeader(WindowHeaderState state,boolean detaching){if(state==null)return;Activity owner=state.activity.get();if(detaching&&owner!=null&&(owner.isFinishing()||owner.isDestroyed()))return;View overlay=state.overlay.get(),body=state.body.get();if(overlay!=null&&state.overlayMode!=null)invokeOverlayMode(overlay,state.overlayMode);if(body!=null&&body.getPaddingTop()==0)body.setPadding(body.getPaddingLeft(),state.bodyTop,body.getPaddingRight(),body.getPaddingBottom());}
     static Boolean isOverlayMode(View overlay) { return readOverlayMode(overlay); }
     private static Boolean readOverlayMode(View overlay){if(overlay==null)return null;try{java.lang.reflect.Method m=overlay.getClass().getMethod("isInOverlayMode");Object value=m.invoke(overlay);return value instanceof Boolean?(Boolean)value:null;}catch(Throwable ignored){return null;}}
     private static void invokeOverlayMode(View overlay,boolean enabled){if(overlay==null)return;try{java.lang.reflect.Method m=overlay.getClass().getMethod("setOverlayMode",boolean.class);m.invoke(overlay,enabled);}catch(Throwable ignored){}}
 
     static final class TopEdgeState {
+        final WeakReference<Activity> activity;
         final WeakReference<View> layout, wrapper; final int layoutTop, wrapperTop; final Window window; final Object wrapperStrategy;
         final java.util.Map<View, Integer> ancestorPaddingTops = new java.util.WeakHashMap<>();
         ViewGroup.MarginLayoutParams layoutMarginParams; int layoutTopMargin; boolean layoutTopMarginOwned;
-        TopEdgeState(View layout, View wrapper, Window window) {
-            this.layout=new WeakReference<>(layout);this.wrapper=new WeakReference<>(wrapper);this.window=window;
+        TopEdgeState(Activity activity, View layout, View wrapper, Window window) {
+            this.activity=new WeakReference<>(activity);this.layout=new WeakReference<>(layout);this.wrapper=new WeakReference<>(wrapper);this.window=window;
             layoutTop=layout.getPaddingTop();wrapperTop=wrapper==null?0:wrapper.getPaddingTop();wrapperStrategy=wrapper==null?null:statusStrategy(wrapper);
         }
     }
@@ -1132,7 +1646,7 @@ final class FloatingHeaderStyle {
         View wrapper=findAncestor(layout,"com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout");
         if(state==null||state.layout.get()!=layout||state.window!=window){
             ChatWindowInsetsCoordinator.acquire(activity,ChatWindowInsetsCoordinator.TOP);
-            state=new TopEdgeState(layout,wrapper,window);
+            state=new TopEdgeState(activity,layout,wrapper,window);
         }
         window.setStatusBarColor(Color.TRANSPARENT);
         WindowInsetsController controller=window.getInsetsController();
@@ -1171,7 +1685,19 @@ final class FloatingHeaderStyle {
     }
 
     static void restoreTopEdge(TopEdgeState state) {
-        if(state==null)return;View layout=state.layout.get(),wrapper=state.wrapper.get();
+        restoreTopEdge(state, false);
+    }
+
+    static void restoreTopEdge(TopEdgeState state, boolean detaching) {
+        if(state==null)return;
+        Activity owner=state.activity.get();
+        boolean tearingDown=owner!=null&&(owner.isFinishing()||owner.isDestroyed());
+        if(detaching&&tearingDown){
+            state.ancestorPaddingTops.clear();
+            ChatWindowInsetsCoordinator.release(state.window,ChatWindowInsetsCoordinator.TOP,true);
+            return;
+        }
+        View layout=state.layout.get(),wrapper=state.wrapper.get();
         if(layout!=null&&state.layoutTopMarginOwned&&layout.getLayoutParams()==state.layoutMarginParams&&state.layoutMarginParams.topMargin==0){
             state.layoutMarginParams.topMargin=state.layoutTopMargin;
             layout.setLayoutParams(state.layoutMarginParams);
@@ -1185,7 +1711,7 @@ final class FloatingHeaderStyle {
         state.ancestorPaddingTops.clear();
         if(layout!=null&&layout.getPaddingTop()==0)layout.setPadding(layout.getPaddingLeft(),state.layoutTop,layout.getPaddingRight(),layout.getPaddingBottom());
         if(wrapper!=null){if(state.wrapperStrategy!=null)setStatusStrategy(wrapper,state.wrapperStrategy);if(wrapper.getPaddingTop()==0)wrapper.setPadding(wrapper.getPaddingLeft(),state.wrapperTop,wrapper.getPaddingRight(),wrapper.getPaddingBottom());}
-        ChatWindowInsetsCoordinator.release(state.window,ChatWindowInsetsCoordinator.TOP);
+        ChatWindowInsetsCoordinator.release(state.window,ChatWindowInsetsCoordinator.TOP,detaching);
     }
 
     private static Object statusStrategy(View wrapper){try{return wrapper.getClass().getMethod("getStatusBarStrategy").invoke(wrapper);}catch(Throwable ignored){return null;}}

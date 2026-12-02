@@ -29,7 +29,7 @@ def main():
             parser.error(f"JDK executable is missing: {executables[name]}")
     sources = sorted(SUITE.rglob("*.java"))
     sources += [ROOT / "scripts/tests/wex/ui/core/feature/BackdropCaptureStateChecks.java"]
-    sources += [ROOT / "java_src/wex/ui/core/feature" / (name + ".java") for name in
+    sources += [ROOT / "app/src/main/java/wex/ui/core/feature" / (name + ".java") for name in
                 ("BackdropCaptureState", "ViewBackdropSampler", "LiquidGlassLayer", "LiquidGlassShaders",
                  "ChatGlassSurface", "ConversationPullWallpaperGuard")]
     with tempfile.TemporaryDirectory(prefix="mindlink-backdrop-recovery-") as temporary:
@@ -96,7 +96,7 @@ public final class BackdropNegativeReplayChecks {
     static void check(boolean value,String message) { if(!value)throw new AssertionError(message); }
 }
 ''', encoding="utf-8")
-            budget = ROOT / "java_src/wex/ui/core/feature/BackdropCaptureState.java"
+            budget = ROOT / "app/src/main/java/wex/ui/core/feature/BackdropCaptureState.java"
             replay_budget = replay_source.parent / "BackdropCaptureState.java"
             current = budget.read_text(encoding="utf-8")
             start = current.index("    private void updateBudget(Key key) {")

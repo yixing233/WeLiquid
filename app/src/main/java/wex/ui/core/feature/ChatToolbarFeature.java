@@ -128,7 +128,6 @@ public final class ChatToolbarFeature {
     /** Each ChatFooter owns one AppPanel; actions must never leak between conversations. */
     private static final WeakHashMap<ViewGroup, PanelActions> PANEL_ACTIONS =
             new WeakHashMap<ViewGroup, PanelActions>();
-    private static android.content.res.AssetManager moduleAssets;
     private static volatile Method initAppGridMethod;
 
     public static final ChatToolbarFeature INSTANCE = new ChatToolbarFeature();
@@ -742,7 +741,6 @@ public final class ChatToolbarFeature {
             // 两项同时启用时，悬浮输入栏拥有 footer 圆角表面，工具栏不能把它重新置透明。
             if (!FloatingChatFooterFeature.enabled()) {
                 try {
-                    keepFooterMainAreaTransparent(footer);
                     Drawable fb = footer.getBackground();
                     log("footer 背景=" + (fb == null ? "null" : fb.getClass().getSimpleName()));
                     keepViewTransparent(footer);
@@ -1318,57 +1316,6 @@ public final class ChatToolbarFeature {
         return false;
     }
 
-    /** 把 ChatFooter 的 idMainArea / idVoiceBar 等「整块底栏背景」持续保持透明。 */
-    private static void keepFooterMainAreaTransparent(View footer) {
-        try {
-            Class<?> ft = Class.forName(
-                    "wex.ui.core.feature.ChatFooterTransparent", false,
-                    ChatToolbarFeature.class.getClassLoader());
-            String[] fields = {"idMainArea", "idVoiceBar", "idSpeechArea"};
-            Res res = new Res(footer);
-            for (String fn : fields) {
-                int id = res.get(fn);
-                if (id == 0) {
-                    continue;
-                }
-                View v = footer.findViewById(id);
-                if (v == null) {
-                    continue;
-                }
-                log("持续透明: " + fn + " " + v.getClass().getSimpleName());
-                keepViewTransparent(v);
-            }
-        } catch (Throwable t) {
-            log("keepFooterMainArea 失败 " + t.getMessage());
-        }
-    }
-
-    /** 读取 ChatFooterTransparent 里的静态 id 缓存。 */
-    private static final class Res {
-        private final View root;
-
-        Res(View root) {
-            this.root = root;
-        }
-
-        int get(String field) {
-            try {
-                Class<?> ft = Class.forName(
-                        "wex.ui.core.feature.ChatFooterTransparent", false,
-                        ChatToolbarFeature.class.getClassLoader());
-                java.lang.reflect.Field f = ft.getDeclaredField(field);
-                f.setAccessible(true);
-                // 静态字段直接取
-                Object v = f.get(null);
-                if (v instanceof Integer) {
-                    return (Integer) v;
-                }
-            } catch (Throwable ignore) {
-            }
-            return 0;
-        }
-    }
-
     /**
      * hook View 的所有背景设置方法：只要是「已登记必须透明」的 View，
      * 微信无论怎么设背景都直接丢弃。这样键盘弹出/footer 重建都不会变灰。
@@ -1381,7 +1328,8 @@ public final class ChatToolbarFeature {
             XC_MethodHook guard = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if (SELF_BG.get() != null || !(param.thisObject instanceof View)) {
+                    if (KEEP_TRANSPARENT.isEmpty() || SELF_BG.get() != null
+                            || !(param.thisObject instanceof View)) {
                         return;
                     }
                     View view = (View) param.thisObject;
@@ -1653,29 +1601,6 @@ public final class ChatToolbarFeature {
             int color = tint != 0 ? tint : LucideIcons.themeColor();
             return LucideIcons.drawableDp(name, ICON_DP, color, ICON_PADDING);
         } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    private static InputStream openModuleAsset(String name) {
-        try {
-            if (moduleAssets == null) {
-                Field f = XposedHelpers.findField(
-                        XposedHelpers.findClass("wex.ui.core.xposed.HookEntry",
-                                ChatToolbarFeature.class.getClassLoader()), "e");
-                String apk = (String) f.get(null);
-                if (apk == null) {
-                    return null;
-                }
-                android.content.res.AssetManager am =
-                        (android.content.res.AssetManager) android.content.res.AssetManager.class
-                                .newInstance();
-                am.getClass().getMethod("addAssetPath", String.class).invoke(am, apk);
-                moduleAssets = am;
-            }
-            return moduleAssets.open(name);
-        } catch (Throwable t) {
-            log("读图标失败 " + name + " " + t.getMessage());
             return null;
         }
     }

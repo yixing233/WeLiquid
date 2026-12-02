@@ -6,8 +6,6 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.lang.reflect.Method;
-
 /**
  * 设置面板的宿主侧外壳。
  *
@@ -23,7 +21,6 @@ import java.lang.reflect.Method;
 public final class SettingsShell {
 
     private static final String TAG = "WEX: SettingsShell: ";
-    private static final String HELPER = "wex.ui.core.xposed.SettingsPanelHelper";
 
     private SettingsShell() {
     }
@@ -87,9 +84,7 @@ public final class SettingsShell {
 
     private static void refreshTopBar(Activity activity) {
         try {
-            Class<?> feature = loadModuleClass(activity, "wex.ui.core.feature.TopBarFeature");
-            feature.getMethod("access$applyTopBar", feature, Activity.class)
-                    .invoke(null, feature.getField("INSTANCE").get(null), activity);
+            TopBarFeature.INSTANCE.applyTopBar(activity);
         } catch (Throwable t) {
             log("顶栏刷新失败 " + t.getClass().getSimpleName());
         }
@@ -170,10 +165,7 @@ public final class SettingsShell {
         } catch (Throwable t) {
             log("重启桥接失败，回退强行停止 " + t);
             try {
-                Class<?> picker = loadModuleClass(activity, "wex.ui.core.feature.ImagePicker");
-                Method m = picker.getDeclaredMethod("forceStopSelf", android.content.Context.class);
-                m.setAccessible(true);
-                m.invoke(null, activity);
+                ImagePicker.forceStopSelf(activity);
             } catch (Throwable inner) {
                 log("结束进程失败，回退 killProcess " + inner);
                 try {
@@ -182,63 +174,6 @@ public final class SettingsShell {
                 }
             }
         }
-    }
-
-    /**
-     * 找到能加载模块自身类的 ClassLoader。
-     *
-     * 踩坑记录：不能用 activity.getClassLoader()。宿主 Activity 的 ClassLoader
-     * 是微信的 PathClassLoader，而本模块的类由 LSPosed 用独立的 ClassLoader 装载，
-     * 两者不是同一个 —— 用宿主的会抛 ClassNotFoundException。
-     */
-    private static ClassLoader moduleLoader(Activity activity) {
-        ClassLoader[] candidates = new ClassLoader[]{
-                SettingsShell.class.getClassLoader(),
-                SettingsShell.class.getClassLoader() == null ? null
-                        : SettingsShell.class.getClassLoader().getParent(),
-                activity == null ? null : activity.getClassLoader(),
-                Thread.currentThread().getContextClassLoader(),
-                ClassLoader.getSystemClassLoader()
-        };
-        for (ClassLoader cl : candidates) {
-            if (cl == null) {
-                continue;
-            }
-            try {
-                cl.loadClass(HELPER);
-                return cl;
-            } catch (Throwable ignore) {
-            }
-        }
-        return SettingsShell.class.getClassLoader();
-    }
-
-    /** 按名字加载模块类，逐个 ClassLoader 试。 */
-    static Class<?> loadModuleClassOrNull(Activity activity, String name) {
-        try {
-            return loadModuleClass(activity, name);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
-    private static Class<?> loadModuleClass(Activity activity, String name) throws ClassNotFoundException {
-        ClassLoader[] candidates = new ClassLoader[]{
-                moduleLoader(activity),
-                SettingsShell.class.getClassLoader(),
-                activity == null ? null : activity.getClassLoader(),
-                Thread.currentThread().getContextClassLoader()
-        };
-        for (ClassLoader cl : candidates) {
-            if (cl == null) {
-                continue;
-            }
-            try {
-                return Class.forName(name, true, cl);
-            } catch (Throwable ignore) {
-            }
-        }
-        throw new ClassNotFoundException(name);
     }
 
     /** 面板窗口背景色（供 SettingsPanelHelper 创建 Dialog 时使用）。 */

@@ -1,7 +1,6 @@
 package wex.ui.core.feature;
 
 import android.graphics.RectF;
-import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -10,22 +9,19 @@ import android.widget.TextView;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 
 /**
  * Per-frame extras on the floating chat header's native parts (back / title / menu), for both
  * the integrated and the separated style:
  * <ul>
- *   <li>press ripple on the back button and on every visible menu action
- *       ({@link HeaderButtonRipple}), centred where the separated style draws its circles;</li>
+ *   <li>unified tactile scale + specular glass press feedback ({@link FloatingButtonPress}) on
+ *       the back button and every visible menu action;</li>
  *   <li>in the integrated style, the title's {@code NoMeasuredTextView} limit is lifted to the
  *       width it really has ({@link FloatingHeaderStyle.TitleState#lift}); the separated style
  *       does this in its own title fit.</li>
  * </ul>
- * Everything is restorable: foregrounds and title limits return on {@link #restore}.
+ * Everything is restorable: foregrounds, backgrounds, scales and title limits return on {@link #restore}.
  */
 final class FloatingHeaderParts {
     private FloatingHeaderParts() { }
@@ -33,9 +29,7 @@ final class FloatingHeaderParts {
     static final class State {
         final View header; final RelativeLayout root; final View back, title, menu;
         FloatingHeaderStyle.TitleState titleFit;
-        final Map<View, Attached> ripples = new WeakHashMap<>();
-        /** Ancestors whose clipping we released so a ripple circle can spill past a narrow button, with their original flags. */
-        final Map<ViewGroup, boolean[]> clips = new WeakHashMap<>();
+        final FloatingButtonPress.Group press = new FloatingButtonPress.Group();
         State(View header, RelativeLayout root, View[] parts) {
             this.header = header; this.root = root; back = parts[0]; title = parts[1]; menu = parts[2];
         }
@@ -43,11 +37,6 @@ final class FloatingHeaderParts {
             return header == current && root.isAttachedToWindow()
                     && back.getParent() == root && title.getParent() == root && menu.getParent() == root;
         }
-    }
-
-    private static final class Attached {
-        final Drawable original; final HeaderButtonRipple ripple;
-        Attached(Drawable original, HeaderButtonRipple ripple) { this.original = original; this.ripple = ripple; }
     }
 
     static State apply(View header, State state, boolean separated) {
@@ -73,14 +62,7 @@ final class FloatingHeaderParts {
     static void restore(State state) {
         if (state == null) return;
         if (state.titleFit != null) { state.titleFit.restore(); state.titleFit = null; }
-        for (Map.Entry<View, Attached> entry : state.ripples.entrySet()) detach(entry.getKey(), entry.getValue());
-        state.ripples.clear();
-        for (Map.Entry<ViewGroup, boolean[]> entry : state.clips.entrySet()) {
-            ViewGroup group = entry.getKey(); boolean[] was = entry.getValue();
-            if (was[0] && !group.getClipChildren()) group.setClipChildren(true);
-            if (was[1] && !group.getClipToPadding()) group.setClipToPadding(true);
-        }
-        state.clips.clear();
+        state.press.clear();
     }
 
     private static void ripples(State state, boolean separated) {
@@ -88,72 +70,64 @@ final class FloatingHeaderParts {
         int height = root.getHeight();
         if (height <= 0 || !root.isShown()) return;
         float density = root.getResources().getDisplayMetrics().density;
+        if (density <= 0f) density = 1f;
         // Separated: the drawn pill (diameter = header height). Integrated: an M3 icon-button state layer.
         float radius = separated ? height / 2f : Math.min(height / 2f, 20f * density);
         float centerY = height / 2f;
         boolean dark = SettingsTheme.isDark(root.getContext());
+        Runnable redraw = separated ? () -> FloatingHeaderStyle.invalidateSeparated(root) : null;
         Set<View> live = new HashSet<>();
         View back = clickable(state.back);
         if (back != null) {
-            RectF icon = backIcon(root, state.back);
-            float centerX = icon != null ? icon.centerX() : bounds(root, back).centerX();
-            attach(state, back, centerX, centerY, radius, dark);
-            live.add(back);
+            RectF pill = new RectF();
+            boolean capsule = separated && FloatingHeaderStyle.backPill(root, state.back, pill);
+            if (capsule && !pill.isEmpty()) {
+                View bound = state.press.bind(root, back, pill, pill.height() / 2f, dark, redraw);
+                if (bound != null) live.add(bound);
+            } else {
+                RectF icon = backIcon(root, state.back);
+                float centerX = icon != null ? icon.centerX() : bounds(root, back).centerX();
+                pill.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+                View bound = state.press.bind(root, back, pill, radius, dark, redraw);
+                if (bound != null) live.add(bound);
+            }
         }
         ViewGroup menu = menuContainer(state.menu);
         if (menu != null) {
+            java.util.List<View> visibleActions = new java.util.ArrayList<>();
+            java.util.List<Float> centers = new java.util.ArrayList<>();
             for (int i = 0; i < menu.getChildCount(); i++) {
                 View action = menu.getChildAt(i);
                 if (!visibleAction(action)) continue;
+                RectF b = bounds(root, action);
+                float cx = action instanceof ImageView
+                        ? b.left + action.getPaddingLeft() + Math.max(0f, b.width() - action.getPaddingLeft() - action.getPaddingRight()) / 2f
+                        : b.centerX();
+                visibleActions.add(action);
+                centers.add(cx);
+            }
+            float actionRadius = radius;
+            if (separated && centers.size() >= 2) {
+                java.util.List<Float> sorted = new java.util.ArrayList<>(centers);
+                sorted.sort(Float::compare);
+                float spacing = 4f * density;
+                float size = height;
+                for (int i = 1; i < sorted.size(); i++) {
+                    size = Math.min(size, sorted.get(i) - sorted.get(i - 1) - spacing);
+                }
+                if (size > 0f) actionRadius = size / 2f;
+            }
+            for (int i = 0; i < visibleActions.size(); i++) {
+                View action = visibleActions.get(i);
                 View target = clickable(action);
                 if (target == null) continue;
-                attach(state, target, bounds(root, action).centerX(), centerY, radius, dark);
-                live.add(target);
+                float cx = centers.get(i);
+                RectF card = new RectF(cx - actionRadius, centerY - actionRadius, cx + actionRadius, centerY + actionRadius);
+                View bound = state.press.bind(root, target, card, actionRadius, dark, redraw);
+                if (bound != null) live.add(bound);
             }
         }
-        for (Iterator<Map.Entry<View, Attached>> it = state.ripples.entrySet().iterator(); it.hasNext(); ) {
-            Map.Entry<View, Attached> entry = it.next();
-            if (!live.contains(entry.getKey())) { detach(entry.getKey(), entry.getValue()); it.remove(); }
-        }
-    }
-
-    private static void attach(State state, View target, float rootX, float rootY, float radius, boolean dark) {
-        Attached attached = state.ripples.get(target);
-        if (attached == null || target.getForeground() != attached.ripple) {
-            Drawable current = target.getForeground();
-            // A ripple left by an earlier state (header re-applied) is not the host's original.
-            Drawable original = current instanceof HeaderButtonRipple ? null : current;
-            attached = new Attached(original, new HeaderButtonRipple());
-            target.setForeground(attached.ripple);
-            state.ripples.put(target, attached);
-        }
-        unclip(state, target);
-        RectF own = bounds(state.root, target);
-        attached.ripple.circle(rootX - own.left, rootY - own.top, radius, dark);
-    }
-
-    /**
-     * The ripple is the clickable view's foreground, so every clipping parent cuts it to that
-     * view's rectangle. The back button's clickable view is narrower than the circle (the menu
-     * actions are not, which is why only the left side was cut). Release the clip on the chain
-     * from the target's parent up to the header root; the root's own parent still bounds it to
-     * the header, which the circle (diameter ≤ header height) fits in.
-     */
-    private static void unclip(State state, View target) {
-        int depth = 0;
-        for (android.view.ViewParent parent = target.getParent(); parent instanceof ViewGroup && depth++ < 8; parent = parent.getParent()) {
-            ViewGroup group = (ViewGroup) parent;
-            if (!state.clips.containsKey(group))
-                state.clips.put(group, new boolean[]{group.getClipChildren(), group.getClipToPadding()});
-            if (group.getClipChildren()) group.setClipChildren(false);
-            if (group.getClipToPadding()) group.setClipToPadding(false);
-            if (group == state.root) break;
-        }
-    }
-
-    private static void detach(View target, Attached attached) {
-        attached.ripple.stop();
-        if (target.getForeground() == attached.ripple) target.setForeground(attached.original);
+        state.press.prune(live);
     }
 
     /** The view that actually receives the press: the host itself or its first clickable descendant. */
@@ -225,6 +199,7 @@ final class FloatingHeaderParts {
     private static RectF bounds(View root, View view) {
         int[] r = new int[2], v = new int[2];
         root.getLocationInWindow(r); view.getLocationInWindow(v);
+        FloatingButtonPress.unscale(root, view, v);
         return new RectF(v[0] - r[0], v[1] - r[1], v[0] - r[0] + view.getWidth(), v[1] - r[1] + view.getHeight());
     }
 }

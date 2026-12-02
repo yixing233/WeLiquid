@@ -60,7 +60,7 @@ public final class FloatingChatFooterFeature {
     private static Class<?> footerClass;
     private static boolean resizingAppPanel;
     private static Config config = new Config();
-    private static boolean initialized;
+    private static boolean initialized, attachingHook;
     private static boolean keyboardHook, scrollHook;
     private static WeakReference<Activity> resumedActivity = new WeakReference<>(null);
     private static Discovery discovery;
@@ -87,10 +87,15 @@ public final class FloatingChatFooterFeature {
         } catch (Throwable error) { unavailable("constructor", error); }
         optionalHook(footer, "onAttachedToWindow", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof View) {
-                    observe((View) param.thisObject);
-                    FloatingChatMultiSelectBar.onAttached((View) param.thisObject);
-                }
+                try {
+                    if (param.thisObject instanceof View) {
+                        attachingHook = true;
+                        try { observe((View) param.thisObject); }
+                        finally { attachingHook = false; }
+                        FloatingChatMultiSelectBar.onAttached((View) param.thisObject);
+                        FloatingChatCustomFooter.onAttached((View) param.thisObject);
+                    }
+                } catch (Throwable error) { unavailable("attach-hook", error); }
             }
         });
         hookActivity(Activity.class);
@@ -100,6 +105,7 @@ public final class FloatingChatFooterFeature {
         }
         log("stage=baseline registered enabled=" + config.enabled);
         FloatingChatMultiSelectBar.init(loader);
+        FloatingChatCustomFooter.init(loader);
         optionalHook(footer, "getYFromBottom", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable()) return;
@@ -134,6 +140,7 @@ public final class FloatingChatFooterFeature {
                             state.stripState.beforeFit(state.layout, ((Rect) param.args[0]).bottom);
                         }
                     }
+                    FloatingChatCustomFooter.beforeFitSystemWindows((View) param.thisObject, ((Rect) param.args[0]).bottom);
                 }
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!config.enabled) return;
@@ -143,6 +150,7 @@ public final class FloatingChatFooterFeature {
                             state.stripState.afterFit(state.layout, !param.hasThrowable());
                         }
                     }
+                    FloatingChatCustomFooter.afterFitSystemWindows((View) param.thisObject, !param.hasThrowable());
                 }
             }, Rect.class);
         } catch (Throwable error) { unavailable("chat-layout", error); }
@@ -167,13 +175,15 @@ public final class FloatingChatFooterFeature {
     private static void hookActivity(Class<?> type) {
         XC_MethodHook entered = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (!(param.thisObject instanceof Activity) || param.hasThrowable()) return;
-                Activity activity = (Activity) param.thisObject;
-                if (!chatActivity(activity)) return;
-                resumedActivity = new WeakReference<>(activity);
-                logEntry(param);
-                // Even an inherited base onResume may run before host inflation finishes.
-                refresh();
+                try {
+                    if (!(param.thisObject instanceof Activity) || param.hasThrowable()) return;
+                    Activity activity = (Activity) param.thisObject;
+                    if (!chatActivity(activity)) return;
+                    resumedActivity = new WeakReference<>(activity);
+                    logEntry(param);
+                    // Even an inherited base onResume may run before host inflation finishes.
+                    refresh();
+                } catch (Throwable error) { unavailable("entry", error); }
             }
         };
         optionalHook(type, "onResume", entered);
@@ -183,9 +193,11 @@ public final class FloatingChatFooterFeature {
         optionalHook(type, "onStart", entered);
         XC_MethodHook stop = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (resumedActivity.get() != param.thisObject) return;
-                resumedActivity.clear();
-                cancelDiscovery();
+                try {
+                    if (resumedActivity.get() != param.thisObject) return;
+                    resumedActivity.clear();
+                    cancelDiscovery();
+                } catch (Throwable error) { unavailable("stop", error); }
             }
         };
         optionalHook(type, "onPause", stop);
@@ -232,18 +244,21 @@ public final class FloatingChatFooterFeature {
 
     public static void refresh() {
         MAIN.post(() -> {
-            config = new Config();
-            for (WeakReference<State> reference : new ArrayList<>(STATES.values())) {
-                State state = reference.get();
-                if (state != null) { state.watch(); state.apply(); }
-            }
-            FloatingChatMultiSelectBar.refresh();
-            Activity activity = resumedActivity.get();
-            if (!config.enabled || !chatActivity(activity)) { cancelDiscovery(); return; }
-            if (discovery == null) {
-                discovery = new Discovery(activity);
-                discovery.schedule();
-            }
+            try {
+                config = new Config();
+                for (WeakReference<State> reference : new ArrayList<>(STATES.values())) {
+                    State state = reference.get();
+                    if (state != null) { state.watch(); state.apply(); }
+                }
+                FloatingChatMultiSelectBar.refresh();
+                FloatingChatCustomFooter.refresh();
+                Activity activity = resumedActivity.get();
+                if (!config.enabled || !chatActivity(activity)) { cancelDiscovery(); return; }
+                if (discovery == null) {
+                    discovery = new Discovery(activity);
+                    discovery.schedule();
+                }
+            } catch (Throwable error) { unavailable("refresh", error); }
         });
     }
 
@@ -295,20 +310,29 @@ public final class FloatingChatFooterFeature {
             if (discovery == this) discovery = null;
         }
         @Override public void run() {
-            Activity activity = activityRef.get(); View root = rootRef.get();
-            if (cancelled || !config.enabled || activity != resumedActivity.get() || !chatActivity(activity)
-                    || root == null || activity.getWindow() == null || activity.getWindow().getDecorView() != root) { cancel(); return; }
-            View found = root.isAttachedToWindow() ? findActiveFooter(root, activity) : null;
-            if (found != null) {
-                observe(found);
-                log("stage=discover found attempts=" + (attempts + 1));
-                cancel();
-            } else if (++attempts < DISCOVERY_ATTEMPTS) {
-                MAIN.postDelayed(this, 120L);
-            } else {
-                log("stage=discover exhausted budget=" + DISCOVERY_LIMIT);
-                cancel();
-            }
+            try {
+                Activity activity = activityRef.get(); View root = rootRef.get();
+                if (cancelled || !config.enabled || activity != resumedActivity.get() || !chatActivity(activity)
+                        || root == null || activity.getWindow() == null || activity.getWindow().getDecorView() != root) { cancel(); return; }
+                View found = root.isAttachedToWindow() ? findActiveFooter(root, activity) : null;
+                if (found != null) {
+                    observe(found);
+                    log("stage=discover found attempts=" + (attempts + 1));
+                    cancel();
+                } else {
+                    View custom = root.isAttachedToWindow() ? FloatingChatCustomFooter.findActive(root, activity) : null;
+                    if (custom != null) {
+                        FloatingChatCustomFooter.observe(custom);
+                        log("stage=discover found-custom attempts=" + (attempts + 1));
+                        cancel();
+                    } else if (++attempts < DISCOVERY_ATTEMPTS) {
+                        MAIN.postDelayed(this, 120L);
+                    } else {
+                        log("stage=discover exhausted budget=" + DISCOVERY_LIMIT);
+                        cancel();
+                    }
+                }
+            } catch (Throwable error) { unavailable("discover", error); cancel(); }
         }
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) { cancel(); }
@@ -522,6 +546,7 @@ public final class FloatingChatFooterFeature {
             log("stage=observe registered attached=" + footer.isAttachedToWindow());
         }
         state.watch(); state.traceLoader(footer); state.apply();
+        if (attachingHook && !state.panelReady) state.schedulePostAttachApply();
         ChatEntrySupport.fromFooter(footer);
     }
 
@@ -606,7 +631,18 @@ public final class FloatingChatFooterFeature {
         int baseLeft, baseRight, baseTop, baseBottom, appliedLeft, appliedRight, appliedTop, appliedBottom;
         int bottomInputApplied = Integer.MIN_VALUE, bottomInputLast = Integer.MIN_VALUE;
         int panelFitFailures, preDrawSkips;
-        boolean preDrawPass;
+        boolean preDrawPass, inAttach, postAttachPending;
+        final Runnable postAttachApply = new Runnable() {
+            @Override public void run() {
+                postAttachPending = false;
+                try { apply(); } catch (Throwable error) { unavailable("post-attach", error); }
+            }
+        };
+        void schedulePostAttachApply() {
+            if (postAttachPending) return;
+            postAttachPending = true;
+            MAIN.post(postAttachApply);
+        }
         FitState fitState = FitState.NOT_READY;
         Padding recyclerPadding;
         int naturalPanelHeight, panelMode = -1, panelSwitchDepth;
@@ -636,6 +672,7 @@ public final class FloatingChatFooterFeature {
             if (overlay != null) overlay.changed = false;
             preDrawPass = true;
             try { apply(); }
+            catch (Throwable error) { unavailable("preDraw", error); }
             finally { preDrawPass = false; }
             tracePreDraw();
             boolean wantSkip = overlay != null && overlay.changed;
@@ -647,16 +684,27 @@ public final class FloatingChatFooterFeature {
         void apply() {
             View footer = footerRef.get();
             if (footer == null || applying) return;
-            if (!config.enabled || !footer.isAttachedToWindow()) { restore(); return; }
+            if (!config.enabled) { restore(); return; }
+            if (!footer.isAttachedToWindow()) { restore(true); return; }
             if (!footer.isShown()) {
-                FloatingChatMultiSelectBar.discoverFromHiddenFooter(footer,
-                        scroll != null ? scroll : ancestor(footer, SCROLL),
-                        layout != null ? layout : ancestor(footer, LAYOUT));
+                View curScroll = scroll != null ? scroll : ancestor(footer, SCROLL);
+                View curLayout = layout != null ? layout : ancestor(footer, LAYOUT);
+                try {
+                    FloatingChatMultiSelectBar.discoverFromHiddenFooter(footer, curScroll, curLayout);
+                } catch (Throwable error) { unavailable("multi-select-discover", error); }
+                try {
+                    FloatingChatCustomFooter.discoverFromHiddenFooter(footer, curScroll, curLayout);
+                } catch (Throwable error) { unavailable("custom-footer-discover", error); }
                 return;
             }
-            FloatingChatMultiSelectBar.onFooterShown(footer,
-                    scroll != null ? scroll : ancestor(footer, SCROLL),
-                    layout != null ? layout : ancestor(footer, LAYOUT));
+            View shownScroll = scroll != null ? scroll : ancestor(footer, SCROLL);
+            View shownLayout = layout != null ? layout : ancestor(footer, LAYOUT);
+            try {
+                FloatingChatMultiSelectBar.onFooterShown(footer, shownScroll, shownLayout);
+            } catch (Throwable error) { unavailable("multi-select-shown", error); }
+            try {
+                FloatingChatCustomFooter.onFooterShown(footer, shownScroll, shownLayout);
+            } catch (Throwable error) { unavailable("custom-footer-shown", error); }
             applying = true;
             try {
                 capture(footer);
@@ -708,7 +756,7 @@ public final class FloatingChatFooterFeature {
                 // extra navigation. Only a measured TOO_SMALL viewport blocks it.
                 boolean canAdopt = !retained && panelTransitionCompleted && panelSwitchDepth == 0
                         && fitState != FitState.TOO_SMALL;
-                boolean canMove = overlay == null && config.panelAbove && panelHooksReady() && !panelFailed
+                boolean canMove = !inAttach && !attachingHook && overlay == null && config.panelAbove && panelHooksReady() && !panelFailed
                         && supported && (retained || canAdopt);
                 if (!canMove && panelState != null) { panelState.restore(panel); panelState = null; }
                 panelReady = false;
@@ -744,7 +792,7 @@ public final class FloatingChatFooterFeature {
             } catch (Throwable error) {
                 traceError("apply", error);
                 if (!warned) { warned = true; unavailable("apply", error); }
-                restore();
+                restore(true);
             } finally { applying = false; }
         }
 
@@ -1095,7 +1143,7 @@ public final class FloatingChatFooterFeature {
             Rect hostBounds = new Rect();
             int visibleLeft = 0, visibleRight = host.getWidth();
             boolean hostVisible = FloatingFooterLayout.contentBounds(host, hostBounds);
-            if (hostVisible) {
+            if (hostVisible && !FloatingFooterLayout.isHorizontallySliding(host)) {
                 int[] hostLocation = new int[2];
                 host.getLocationOnScreen(hostLocation);
                 visibleLeft = Math.max(0, hostBounds.left - hostLocation[0]);
@@ -1353,42 +1401,46 @@ public final class FloatingChatFooterFeature {
 
         void restore() { restore(false); }
         void restore(boolean detaching) {
+            postAttachPending = false;
+            MAIN.removeCallbacks(postAttachApply);
             preDrawSkips = 0;
             View footer = footerRef.get();
-            if (overlay != null) releaseOverlay();
-            restoreRecycler();
-            if (panelState != null && panel != null) {
-                if (detaching && panelState.moved) {
-                    final PanelState deferredState = panelState;
-                    final View deferredPanel = panel;
-                    MAIN.post(() -> {
-                        try {
-                            if (State.this.panelState != deferredState) deferredState.restore(deferredPanel);
-                        } catch (Throwable ignored) { }
-                    });
-                } else {
-                    panelState.restore(panel);
+            try {
+                if (overlay != null) releaseOverlay();
+                restoreRecycler();
+                if (panelState != null && panel != null) {
+                    if (detaching && panelState.moved) {
+                        final PanelState deferredState = panelState;
+                        final View deferredPanel = panel;
+                        MAIN.post(() -> {
+                            try {
+                                if (State.this.panelState != deferredState) deferredState.restore(deferredPanel);
+                            } catch (Throwable ignored) { }
+                        });
+                    } else {
+                        panelState.restore(panel);
+                    }
                 }
-            }
-            panelState = null; panelReady = false;
-            if (captured && footer != null) {
-                if (surface instanceof ChatGlassSurface) ((ChatGlassSurface) surface).stop();
-                if (footer.getBackground() == surface) footer.setBackground(background);
-                if (footer.getOutlineProvider() == outline) {
-                    footer.setOutlineProvider(outlineProvider); footer.setClipToOutline(clip); footer.setElevation(elevation);
+                panelState = null; panelReady = false;
+                if (captured && footer != null) {
+                    if (surface instanceof ChatGlassSurface) ((ChatGlassSurface) surface).stop();
+                    if (footer.getBackground() == surface) footer.setBackground(background);
+                    if (footer.getOutlineProvider() == outline) {
+                        footer.setOutlineProvider(outlineProvider); footer.setClipToOutline(clip); footer.setElevation(elevation);
+                    }
+                    if (marginsApplied && footer.getLayoutParams() == footerParams && footerParams != null) {
+                        if (footerParams.leftMargin == appliedLeft) footerParams.leftMargin = baseLeft;
+                        if (footerParams.rightMargin == appliedRight) footerParams.rightMargin = baseRight;
+                        if (footerParams.topMargin == appliedTop) footerParams.topMargin = baseTop;
+                        if (footerParams.bottomMargin == appliedBottom) footerParams.bottomMargin = baseBottom;
+                        footer.setLayoutParams(footerParams);
+                    }
                 }
-                if (marginsApplied && footer.getLayoutParams() == footerParams && footerParams != null) {
-                    if (footerParams.leftMargin == appliedLeft) footerParams.leftMargin = baseLeft;
-                    if (footerParams.rightMargin == appliedRight) footerParams.rightMargin = baseRight;
-                    if (footerParams.topMargin == appliedTop) footerParams.topMargin = baseTop;
-                    if (footerParams.bottomMargin == appliedBottom) footerParams.bottomMargin = baseBottom;
-                    footer.setLayoutParams(footerParams);
-                }
-            }
-            if (scroll != null) SCROLL_STATES.remove(scroll);
-            if (stripState != null) stripState.restore(layout);
-            stripState = null; layout = null; scroll = null;
-            ChatWindowInsetsCoordinator.release(edgeWindow, ChatWindowInsetsCoordinator.BOTTOM); edgeWindow = null; observedWindow = null;
+                if (scroll != null) SCROLL_STATES.remove(scroll);
+                if (stripState != null) stripState.restore(layout);
+                stripState = null; layout = null; scroll = null;
+                ChatWindowInsetsCoordinator.release(edgeWindow, ChatWindowInsetsCoordinator.BOTTOM, detaching); edgeWindow = null; observedWindow = null;
+            } catch (Throwable error) { unavailable("restore", error); }
             surface = null; background = null; outlineProvider = null; captured = false; styled = false;
             owned = null; surfaceColor = 0; surfaceCorner = -1;
             footerParams = null; marginsApplied = false;
@@ -1418,7 +1470,15 @@ public final class FloatingChatFooterFeature {
         boolean watching(View footer) {
             return observer != null && observer.isAlive() && observer == footer.getViewTreeObserver();
         }
-        @Override public void onViewAttachedToWindow(View view){watch();traceLoader(view);apply();}
+        @Override public void onViewAttachedToWindow(View view){
+            boolean previous = inAttach;
+            inAttach = true;
+            try {
+                watch(); traceLoader(view); apply();
+                if (!panelReady) schedulePostAttachApply();
+            } catch (Throwable error) { unavailable("attach", error); }
+            finally { inAttach = previous; }
+        }
         @Override public void onViewDetachedFromWindow(View view){
             try {
                 unwatch(); restore(true);
@@ -1515,7 +1575,16 @@ public final class FloatingChatFooterFeature {
             }
         }
     }
-    private static final class StripState {
+    static boolean hasStripState(View layout) {
+        if (layout == null) return false;
+        for (WeakReference<State> ref : new ArrayList<>(STATES.values())) {
+            State state = ref.get();
+            if (state != null && state.layout == layout && state.stripState != null) return true;
+        }
+        return false;
+    }
+
+    static final class StripState {
         int paddingBottom, appliedBottom, removedBottom, alpha, fitNavigation = -1;
         boolean paddingOwned;
         final WeakReference<Paint> paint;

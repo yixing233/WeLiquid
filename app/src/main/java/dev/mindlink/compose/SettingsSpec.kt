@@ -161,9 +161,9 @@ private val materialLink = Setting.Link(MATERIAL_PAGE, "卡片材质")
 internal const val MATERIAL_PAGE = "material"
 
 internal fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
-    PageGroup("首页", listOf(topBarPage(), bottomBarPage(), groupingPage(), sidePanelPage(), markReadPage())),
+    PageGroup("首页", listOf(topBarPage(), bottomBarPage(), discoverCardsPage(), groupingPage(), sidePanelPage(), markReadPage())),
     PageGroup("聊天", listOf(chatHeaderPage(state), chatToolbarPage(), chatFooterPage(), bubblePage(state))),
-    PageGroup("外观", listOf(materialPage(state), backgroundPage())),
+    PageGroup("外观", listOf(materialPage(state), backgroundPage(), avatarCornerPage())),
     PageGroup("隐私与诊断", listOf(networkPage(), diagnosticsPage())),
 )
 
@@ -273,6 +273,24 @@ private fun groupingPage() = SettingsPage(
     title = "会话分组",
     summary = "在会话列表上方显示可编辑的分组",
     master = Setting.Flag("conversation_filter_enabled", "会话分组"),
+)
+
+private fun discoverCardsPage() = SettingsPage(
+    id = "discover_cards",
+    title = "页面分组卡片",
+    summary = "将通讯录、发现、「我」与设置页分组优化为圆角卡片样式",
+    sections = listOf(
+        Section(
+            "页面范围",
+            "通讯录按字母分组展示，「我」页保持顶部资料与状态区原样，设置页自动适配分组卡片",
+            listOf(
+                Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
+                Setting.Flag("discover_cards_enabled", "发现页卡片"),
+                Setting.Flag("me_cards_enabled", "「我」页卡片"),
+                Setting.Flag("settings_cards_enabled", "设置页卡片"),
+            ),
+        ),
+    ),
 )
 
 private fun sidePanelPage() = SettingsPage(
@@ -488,6 +506,34 @@ private fun backgroundPage() = SettingsPage(
                 Setting.Note("调到 0% 即不显示。"),
             ),
             master = Setting.Flag("tab_bg_enabled", "启用首页壁纸"),
+        ),
+    ),
+)
+
+private fun avatarCornerPage() = SettingsPage(
+    id = "avatar_corner",
+    title = "头像圆角",
+    summary = "自定义聊天、会话列表、通讯录与朋友圈的头像圆角",
+    master = Setting.Flag("avatar_corner_enabled", "启用自定义头像圆角"),
+    status = {
+        if (!it.flag("avatar_corner_enabled")) {
+            "已关闭"
+        } else {
+            when (val pct = it.number("avatar_corner_percent", 50)) {
+                0 -> "已开启 · 直角 (0%)"
+                50 -> "已开启 · 圆形 (50%)"
+                else -> "已开启 · 圆角 $pct%"
+            }
+        }
+    },
+    sections = listOf(
+        Section(
+            "圆角大小",
+            "0% 为直角方形，10% 接近微信默认，50% 为正圆形；按头像尺寸等比例缩放",
+            listOf(
+                Setting.Range("avatar_corner_percent", "圆角比例", 0, 50, percent()),
+                Setting.Note("开关与比例修改后立即生效，无需重启微信；旧列表头像在刷新或滚动后更新。"),
+            ),
         ),
     ),
 )

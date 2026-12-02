@@ -71,12 +71,32 @@ final class SystemBarsCoordinator {
                     RESUMED.remove(activity);
                     cancel(activity);
                     removeChatObservers(activity);
-                    restoreStatus(activity.getWindow());
-                    restore(activity.getWindow());
+                    if (activity.isFinishing() || activity.isDestroyed()) {
+                        detachStatus(activity.getWindow());
+                        detach(activity.getWindow());
+                    } else {
+                        restoreStatus(activity.getWindow());
+                        restore(activity.getWindow());
+                    }
                 }
             }
         });
         initialized = true;
+    }
+
+    private static boolean isExcluded(Activity activity) {
+        if (activity == null) return true;
+        if (GlobalBackgroundFeature.BLACKLISTED_ACTIVITIES.contains(activity.getClass().getName())) return true;
+        for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
+            String name = type.getName();
+            if ("com.tencent.mm.framework.app.UIPageFragmentActivity".equals(name)
+                    || name.contains(".kinda.")
+                    || name.contains(".plugin.offline.")
+                    || name.contains(".plugin.collect.")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void schedule(Activity activity) {
@@ -84,8 +104,7 @@ final class SystemBarsCoordinator {
         cancel(activity);
         Window window = activity.getWindow();
         if (window == null) return;
-        if (!WexStore.INSTANCE.getBool(KEY_ENABLED, true)
-                || GlobalBackgroundFeature.BLACKLISTED_ACTIVITIES.contains(activity.getClass().getName())) {
+        if (!WexStore.INSTANCE.getBool(KEY_ENABLED, true) || isExcluded(activity)) {
             removeChatObservers(activity);
             restoreStatus(window);
             restore(window);
@@ -131,6 +150,7 @@ final class SystemBarsCoordinator {
                 return;
             }
             matchNavigationBar(target, pageColor(current));
+            if (LAUNCHER.equals(current.getClass().getName())) HomeWallpaperFeature.sync(current);
             if (target.getDecorView().hasWindowFocus()) matchHomeStatus(current, target);
         }
     }
@@ -189,8 +209,10 @@ final class SystemBarsCoordinator {
 
     /** TOP release runs on the UI thread; its stale snapshot must not be the final home request. */
     static void refreshHome(Activity activity) {
-        if (activity != null && android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
-                && Boolean.TRUE.equals(RESUMED.get(activity))) schedule(activity);
+        if (activity != null && android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            HomeWallpaperFeature.sync(activity);
+            if (Boolean.TRUE.equals(RESUMED.get(activity))) schedule(activity);
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -531,6 +553,18 @@ final class SystemBarsCoordinator {
 
     private static boolean light(int color) {
         return Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114 >= 128000;
+    }
+
+    private static void detachStatus(Window window) {
+        if (window != null) STATUS.remove(window);
+    }
+
+    static void detach(Window window) {
+        if (window == null) return;
+        WindowState state = WINDOWS.remove(window);
+        if (state != null && state.tree != null && state.tree.isAlive() && state.observer != null) {
+            state.tree.removeOnPreDrawListener(state.observer);
+        }
     }
 
     @SuppressWarnings("deprecation")

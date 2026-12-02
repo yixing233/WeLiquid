@@ -15,7 +15,7 @@ def checks(jdk, output):
     classes = output / "classes"
     classes.mkdir(parents=True, exist_ok=True)
     sources = sorted((ROOT / "scripts/tests/xposed-service").rglob("*.java"))
-    sources += [ROOT / "xposed_compat/dev/mindlink/xposed" / name for name in ("XposedServiceHelper.java", "XposedProvider.java")]
+    sources += [ROOT / "app/src/main/java/dev/mindlink/xposed" / name for name in ("XposedServiceHelper.java", "XposedProvider.java")]
     compiled = subprocess.run([str(jdk / "bin/javac.exe"), "-J-Duser.language=en", "-J-Duser.country=US", "-encoding", "UTF-8",
                                "--release", "11", "-d", str(classes), *map(str, sources)],
                               capture_output=True, text=True, encoding="utf-8", errors="replace")

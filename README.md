@@ -35,8 +35,7 @@ Copyright (c) 2026 Lucide Icons and Contributors — https://github.com/lucide-i
 
 ## 🙏 致谢
 
-- [Ql1121 / Wex](https://github.com/Ql1121/Wex) —— 原项目。本项目是它的反编译修改工程，
-  首页卡片（日历/图片/音乐）、音乐播放器、顶栏、底栏等基础功能来自 Wex。
+- [Ql1121 / Wex](https://github.com/Ql1121/Wex) —— 原项目。本项目早期基于其结构起步，现已完成去反编译化并重构为标准纯源码 Android Gradle 多模块工程（`:libxposed-api` + `:app`）。
 - [Ujhhgtg / WeKit](https://github.com/Ujhhgtg/WeKit) —— 微信增强模块。以下功能移植/改编自它：
 
   - 聊天工具栏（`ChatToolbarFeature`，含系统拍摄与逐项启用）
@@ -44,18 +43,26 @@ Copyright (c) 2026 Lucide Icons and Contributors — https://github.com/lucide-i
   - 一键已读（`MarkAllReadFeature`，数据库直查解耦版）
   - 全局背景（`GlobalBackgroundFeature`）
   - 首页底栏（`NavigationBarFeature`）
-  - 首页侧滑面板（`HomeSidePanelFeature`）
+  - 首页侧滑面板与浮窗（`HomeSidePanelFeature`、`HomeSidePanelMultiTask`）
   - 悬浮聊天顶栏/输入栏（`FloatingChatHeaderFeature`、`FloatingChatFooterFeature`）
   - 自定义消息气泡（`BubbleApply`）
-  - 全局壁纸蒙层（`TabBgDrawHook`）
-  - 首页日历/音乐侧栏（`HomeSidebar`）
-  - 聊天顶栏/底栏透明（`ChatTopBarTransparent`、`ChatFooterTransparent`）
+  - 首页壁纸与全局背景（`HomeWallpaperFeature`、`GlobalBackgroundFeature`）
+  - 页面分组卡片（`DiscoverPageCards`）
 
-  这些实现已改写为 Java 并适配本项目的 smali 注入结构，不是逐字复制；
-  但功能设计、关键算法与部分配置键名沿用 WeKit。完整的逐文件对照见
-  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
-- 其他第三方组件（Lucide、Backdrop、DexKit、AndroidX/Kotlin）及其许可，
+  这些实现均已以纯 Java / Kotlin 源码重构并适配本工程架构，完整署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+- 其他第三方组件（Lucide、DexKit、AndroidX/Kotlin/Compose）及其许可，
   同样列于 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+## 🛠️ 纯源码构建
+
+本仓库采用标准 Gradle 工程（Gradle `9.6.1`、AGP `9.3.2`、Kotlin/Compose `2.3.21`）：
+
+- Windows 主构建脚本（离线默认，联网请加 `-Online`）：
+  `powershell -ExecutionPolicy Bypass -File scripts/build.ps1`
+- Linux/macOS 构建脚本：
+  `bash scripts/build.sh`
+- 或直接使用 Gradle Wrapper：
+  `./gradlew :app:verifyVendoredSources :app:assembleRelease`
 
 ## 📄 许可证
 
