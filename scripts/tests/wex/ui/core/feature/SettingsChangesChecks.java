@@ -86,6 +86,7 @@ public final class SettingsChangesChecks {
 
         for (String key : new String[]{"bubble_mode", "bubble_enabled", "bubble_glass_blur_dp", "top_nickname",
                 "top_profile_enabled", "top_moments_cards", "top_moments_progressive_blur",
+                "contacts_cards_enabled", "discover_cards_enabled", "me_cards_enabled", "settings_cards_enabled",
                 "chat_toolbar_enabled", "chat_toolbar_reply", "log_enabled",
                 "location_network_enabled", "tab_bg_alpha_0", "tab_bg_alpha_3", "nav_bar_glass_mode",
                 "nav_bar_blur_radius", "nav_bar_scale", "nav_bar_use_floating", "floating_chat_header_top_gap",

@@ -277,16 +277,17 @@ private fun groupingPage() = SettingsPage(
 
 private fun discoverCardsPage() = SettingsPage(
     id = "discover_cards",
-    title = "标签页分组卡片",
-    summary = "将通讯录、发现与「我」页功能分组优化为圆角卡片样式",
+    title = "页面分组卡片",
+    summary = "将通讯录、发现、「我」与设置页分组优化为圆角卡片样式",
     sections = listOf(
         Section(
             "页面范围",
-            "通讯录按字母分组展示，「我」页保持顶部资料与状态区原样",
+            "通讯录按字母分组展示，「我」页保持顶部资料与状态区原样，设置页自动适配分组卡片",
             listOf(
                 Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
                 Setting.Flag("discover_cards_enabled", "发现页卡片"),
                 Setting.Flag("me_cards_enabled", "「我」页卡片"),
+                Setting.Flag("settings_cards_enabled", "设置页卡片"),
             ),
         ),
     ),

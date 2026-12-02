@@ -73,6 +73,7 @@ final class SettingsPanelModel {
         flag(DiscoverPageCards.KEY_CONTACTS_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_ME_ENABLED, true, DiscoverPageCards::refresh);
+        flag(DiscoverPageCards.KEY_SETTINGS_ENABLED, true, DiscoverPageCards::refresh);
         text("top_title", "");
         text("top_search_hint", "");
         // top_nickname / top_status / top_dot_color 已无功能读取，面板不再提供；已保存的值保持原样。

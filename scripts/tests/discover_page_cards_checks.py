@@ -94,6 +94,7 @@ public class Activity extends ContextWrapper {
     public Window getWindow() { return window; }
     public boolean isFinishing() { return false; }
     public boolean isDestroyed() { return false; }
+    public String getPackageName() { return "com.tencent.mm"; }
 }''',
 "android/R.java": r'''package android;
 public final class R {
@@ -260,6 +261,7 @@ public class View {
     private Drawable bg;
     private ViewOutlineProvider outlineProvider;
     private boolean clipToOutline;
+    private boolean clickable;
     public boolean attachedToWindow = true;
     public boolean verticalScrollBarEnabled = true;
     private final ViewTreeObserver observer = new ViewTreeObserver();
@@ -308,6 +310,8 @@ public class View {
     public ViewOutlineProvider getOutlineProvider() { return outlineProvider; }
     public void setClipToOutline(boolean c) { clipToOutline = c; }
     public boolean getClipToOutline() { return clipToOutline; }
+    public void setClickable(boolean c) { clickable = c; }
+    public boolean isClickable() { return clickable; }
     public boolean isAttachedToWindow() { return attachedToWindow; }
     public void setVerticalScrollBarEnabled(boolean enabled) { verticalScrollBarEnabled = enabled; }
     public boolean isVerticalScrollBarEnabled() { return verticalScrollBarEnabled; }
@@ -377,6 +381,28 @@ import android.content.Context;
 import android.view.ViewGroup;
 public class WxRecyclerView extends ViewGroup {
     public WxRecyclerView(Context c) { super(c); }
+}''',
+"androidx/recyclerview/widget/RecyclerView.java": r'''package androidx.recyclerview.widget;
+import android.content.Context;
+import android.view.ViewGroup;
+public class RecyclerView extends ViewGroup {
+    public RecyclerView(Context c) { super(c); }
+}''',
+"com/tencent/mm/ui/widget/pulldown/MMWeUIBounceView.java": r'''package com.tencent.mm.ui.widget.pulldown;
+import android.content.Context;
+import android.view.ViewGroup;
+public class MMWeUIBounceView extends ViewGroup {
+    public MMWeUIBounceView(Context c) { super(c); }
+}''',
+"android/widget/EditText.java": r'''package android.widget;
+import android.content.Context;
+public class EditText extends TextView {
+    public EditText(Context c) { super(c); }
+}''',
+"android/widget/CompoundButton.java": r'''package android.widget;
+import android.content.Context;
+public class CompoundButton extends TextView {
+    public CompoundButton(Context c) { super(c); }
 }''',
 "android/widget/ListAdapter.java": r'''package android.widget;
 public interface ListAdapter {

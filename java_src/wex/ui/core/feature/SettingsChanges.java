@@ -73,7 +73,8 @@ public final class SettingsChanges {
 
     static boolean needsRestart(String key) {
         return !key.startsWith("bubble_") && !key.startsWith("top_")
-                && !key.startsWith("contacts_cards_") && !key.startsWith("discover_cards_") && !key.startsWith("me_cards_")
+                && !key.startsWith("contacts_cards_") && !key.startsWith("discover_cards_")
+                && !key.startsWith("me_cards_") && !key.startsWith("settings_cards_")
                 && !key.startsWith("floating_chat_footer_") && !key.startsWith("floating_chat_header_")
                 && !key.startsWith("nav_bar_") && !key.startsWith("avatar_corner_")
                 && !"chat_toolbar_enabled".equals(key) && !"chat_toolbar_reply".equals(key)

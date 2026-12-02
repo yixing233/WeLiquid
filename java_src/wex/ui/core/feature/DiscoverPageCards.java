@@ -27,6 +27,8 @@ import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.widget.AbsListView;
+import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListAdapter;
@@ -45,19 +47,21 @@ import dev.mindlink.xposed.XposedBridge;
 import wex.ui.core.WexStore;
 
 /**
- * Restyles WeChat's Contacts ("通讯录"), Discover ("发现"), and Me ("我") tab lists into inset
- * grouped rounded cards adapting to Light/Dark mode and MindLink's home wallpaper setting.
+ * Restyles WeChat's Contacts ("通讯录"), Discover ("发现"), Me ("我"), and Settings ("设置")
+ * lists into inset grouped rounded cards adapting to Light/Dark mode and home wallpaper.
  */
 public final class DiscoverPageCards {
     static final String KEY_CONTACTS_ENABLED = "contacts_cards_enabled";
     static final String KEY_ENABLED = "discover_cards_enabled";
     static final String KEY_ME_ENABLED = "me_cards_enabled";
+    static final String KEY_SETTINGS_ENABLED = "settings_cards_enabled";
     static final int CARD_MARGIN_H_DP = 12;
     static final float CARD_RADIUS_DP = 18f;
     static final int CARD_GROUP_GAP_DP = 10;
     static final int ROW_MIN_HEIGHT_DP = 54;
     static final int DIVIDER_START_DP = 54;
     static final int CONTACTS_DIVIDER_START_DP = 64;
+    static final int SETTINGS_DIVIDER_START_DP = 16;
     static final int DIVIDER_END_DP = 16;
 
     static final int POS_SOLO = 0;
@@ -78,6 +82,7 @@ public final class DiscoverPageCards {
     private static final int CONTACTS_SLOT = 1;
     private static final int DISCOVER_SLOT = 2;
     private static final int ME_SLOT = 3;
+    private static final int SETTINGS_SLOT = 4;
     private static final int CONTACTS_LIST_ID = 0x7f090267;
     private static final long SCAN_MS = 350L;
     private static final String LAUNCHER = "com.tencent.mm.ui.LauncherUI";
@@ -87,7 +92,17 @@ public final class DiscoverPageCards {
     private static final String CUSTOM_PAGER = "com.tencent.mm.ui.base.CustomViewPager";
     private static final String ANDROIDX_RECYCLER = "androidx.recyclerview.widget.RecyclerView";
     private static final String WX_RECYCLER = "com.tencent.mm.view.recyclerview.WxRecyclerView";
+    private static final String BOUNCE_VIEW = "com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView";
     private static final String MYPAGE_BG_TAG = "wex_mypage_bg_tag";
+    private static final String[] SETTINGS_EXCLUDED_TOKENS = {
+            "QRCode", "Preview", "HeadImg", "Avatar", "Camera", "Scan",
+            "Font", "TextSize", "SelectBg", "ChattingBackground",
+            "Modify", "Edit", "Alias", "SwitchAccount", "Search",
+            "WebView", "Dialog", "Transparent", "Ringtone", "Video",
+            "Photo", "Crop", "Gallery", "Picker", "Splash", "Login",
+            "Bind", "Verify", "Unfamiliar", "Signature", "Intro",
+            "Emoji", "Translate"
+    };
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Session> SESSIONS = new WeakHashMap<>();
@@ -117,7 +132,7 @@ public final class DiscoverPageCards {
                         return;
                     }
                     Activity activity = (Activity) param.thisObject;
-                    if (isLauncher(activity)) {
+                    if (isLauncher(activity) || isSettingsActivity(activity)) {
                         syncActivity(activity, true);
                     }
                 }
@@ -130,7 +145,7 @@ public final class DiscoverPageCards {
                     }
                     if (param.args != null && param.args.length == 1 && Boolean.TRUE.equals(param.args[0])) {
                         Activity activity = (Activity) param.thisObject;
-                        if (isLauncher(activity)) {
+                        if (isLauncher(activity) || isSettingsActivity(activity)) {
                             syncActivity(activity, false);
                         }
                     }
@@ -143,7 +158,7 @@ public final class DiscoverPageCards {
                         return;
                     }
                     Activity activity = (Activity) param.thisObject;
-                    if (!isLauncher(activity)) {
+                    if (!isLauncher(activity) && !isSettingsActivity(activity)) {
                         return;
                     }
                     Session session = SESSIONS.remove(activity);
@@ -162,8 +177,15 @@ public final class DiscoverPageCards {
             boolean contactsEnabled = isContactsEnabled();
             boolean discoverEnabled = isEnabled();
             boolean meEnabled = isMeEnabled();
+            boolean settingsEnabled = isSettingsEnabled();
             for (Session session : new ArrayList<>(SESSIONS.values())) {
-                if (contactsEnabled || discoverEnabled || meEnabled) {
+                if (session.settingsActivity) {
+                    if (settingsEnabled) {
+                        session.forceScan();
+                    } else {
+                        session.restore();
+                    }
+                } else if (contactsEnabled || discoverEnabled || meEnabled) {
                     session.forceScan();
                 } else {
                     session.restore();
@@ -175,9 +197,7 @@ public final class DiscoverPageCards {
                 }
                 Integer slotVal = LIST_SLOTS.get(list);
                 int slot = slotVal == null ? DISCOVER_SLOT : slotVal;
-                boolean slotEnabled = slot == CONTACTS_SLOT ? contactsEnabled
-                        : (slot == ME_SLOT ? meEnabled : discoverEnabled);
-                if (slotEnabled) {
+                if (isSlotEnabled(slot)) {
                     WeakReference<View> pageRef = LIST_PAGES.get(list);
                     applyToList(list, pageRef == null ? null : pageRef.get(), slot);
                 } else {
@@ -216,27 +236,86 @@ public final class DiscoverPageCards {
         }
     }
 
+    static boolean isSettingsEnabled() {
+        try {
+            return WexStore.INSTANCE.getBool(KEY_SETTINGS_ENABLED, true);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static boolean isSlotEnabled(int slot) {
+        if (slot == CONTACTS_SLOT) {
+            return isContactsEnabled();
+        }
+        if (slot == ME_SLOT) {
+            return isMeEnabled();
+        }
+        if (slot == SETTINGS_SLOT) {
+            return isSettingsEnabled();
+        }
+        return isEnabled();
+    }
+
     private static boolean isAnyEnabled() {
-        return isContactsEnabled() || isEnabled() || isMeEnabled();
+        return isContactsEnabled() || isEnabled() || isMeEnabled() || isSettingsEnabled();
     }
 
     private static boolean isLauncher(Activity activity) {
         return activity != null && LAUNCHER.equals(activity.getClass().getName());
     }
 
+    static boolean isSettingsActivity(Activity activity) {
+        if (activity == null || !"com.tencent.mm".equals(activity.getPackageName())) {
+            return false;
+        }
+        boolean isMMPreference = false;
+        for (Class<?> cur = activity.getClass(); cur != null && cur != Activity.class; cur = cur.getSuperclass()) {
+            String superName = cur.getName();
+            if (superName.endsWith(".MMPreference") || superName.contains("MMPreference")) {
+                isMMPreference = true;
+                break;
+            }
+        }
+        return isSettingsActivityName(activity.getClass().getName(), isMMPreference);
+    }
+
+    static boolean isSettingsActivityName(String className, boolean isMMPreference) {
+        if (className == null || className.isEmpty()) {
+            return false;
+        }
+        boolean newSettingPkg = className.startsWith("com.tencent.mm.plugin.setting.ui.setting_new.");
+        boolean legacySettingPkg = className.startsWith("com.tencent.mm.plugin.setting.ui.setting.");
+        if (!newSettingPkg && !legacySettingPkg
+                && !(isMMPreference && className.startsWith("com.tencent.mm.plugin.setting."))) {
+            return false;
+        }
+        int dot = className.lastIndexOf('.');
+        String simple = dot >= 0 ? className.substring(dot + 1) : className;
+        for (String token : SETTINGS_EXCLUDED_TOKENS) {
+            if (simple.contains(token)) {
+                return false;
+            }
+        }
+        return newSettingPkg || isMMPreference || (legacySettingPkg && simple.startsWith("Settings"));
+    }
+
     private static void syncActivity(Activity activity, boolean force) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
+        boolean settings = isSettingsActivity(activity);
+        boolean active = settings ? isSettingsEnabled()
+                : (isContactsEnabled() || isEnabled() || isMeEnabled());
         Session session = SESSIONS.get(activity);
-        if (!isAnyEnabled()) {
+        if (!active) {
             if (session != null) {
                 session.restore();
             }
             return;
         }
         if (session == null) {
-            session = new Session(activity);
+            session = new Session(activity, settings);
             SESSIONS.put(activity, session);
         }
         session.watch();
@@ -389,6 +468,74 @@ public final class DiscoverPageCards {
         return best;
     }
 
+    static ViewGroup findSettingsList(View content) {
+        if (content == null || content.getWidth() <= 0) {
+            return null;
+        }
+        int minWidth = Math.max(1, Math.round(content.getWidth() * 0.5f));
+        ViewGroup best = null;
+        int bestWidth = 0;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(content);
+        for (int visited = 0; !queue.isEmpty() && visited < 320; visited++) {
+            View view = queue.removeFirst();
+            if (view == null || view.getVisibility() == View.GONE) {
+                continue;
+            }
+            String name = view.getClass().getName();
+            if (CHATTING.equals(name) || CONVERSATION_LIST.equals(name)
+                    || "androidx.appcompat.widget.Toolbar".equals(name)
+                    || "androidx.appcompat.widget.ActionBarContainer".equals(name)) {
+                continue;
+            }
+            boolean isLv = view instanceof ListView;
+            boolean isRv = !isLv && isRecyclerView(view.getClass());
+            if (isLv || isRv) {
+                ViewGroup candidate = (ViewGroup) view;
+                if (isLv && candidate.getId() == android.R.id.list) {
+                    return containsEditText(candidate) ? null : candidate;
+                }
+                int w = candidate.getWidth() > 0 ? candidate.getWidth() : minWidth;
+                if (w >= minWidth && w >= bestWidth) {
+                    best = candidate;
+                    bestWidth = w;
+                }
+                continue;
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                int count = group.getChildCount();
+                for (int i = 0; i < count; i++) {
+                    View child = group.getChildAt(i);
+                    if (child != null) {
+                        queue.addLast(child);
+                    }
+                }
+            }
+        }
+        if (best != null && containsEditText(best)) {
+            return null;
+        }
+        return best;
+    }
+
+    static View findSettingsPageRoot(ViewGroup list, View content) {
+        if (list == null) {
+            return null;
+        }
+        View directParent = list.getParent() instanceof View && list.getParent() != content
+                ? (View) list.getParent() : null;
+        ViewParent cur = list.getParent();
+        for (int depth = 0; cur instanceof View && cur != content && depth < 4; depth++) {
+            View v = (View) cur;
+            if (BOUNCE_VIEW.equals(v.getClass().getName())) {
+                return v;
+            }
+            cur = v.getParent();
+        }
+        return directParent;
+    }
+
     static void applyToList(ViewGroup list, View pageRoot) {
         applyToList(list, pageRoot, DISCOVER_SLOT);
     }
@@ -400,8 +547,8 @@ public final class DiscoverPageCards {
         LIST_SLOTS.put(list, slot);
         boolean isContacts = slot == CONTACTS_SLOT;
         boolean isMe = slot == ME_SLOT;
-        boolean enabled = isContacts ? isContactsEnabled() : (isMe ? isMeEnabled() : isEnabled());
-        if (!enabled) {
+        boolean isSettings = slot == SETTINGS_SLOT;
+        if (!isSlotEnabled(slot)) {
             restoreList(list);
             return;
         }
@@ -424,7 +571,7 @@ public final class DiscoverPageCards {
             density = 1f;
         }
         boolean dark = SettingsTheme.isDark(list.getContext());
-        boolean wallpaper = HomeWallpaperFeature.isEnabled();
+        boolean wallpaper = !isSettings && HomeWallpaperFeature.isEnabled();
         int canvasColor = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
 
         applyCanvasBackground(list, canvasColor);
@@ -432,7 +579,7 @@ public final class DiscoverPageCards {
             applyCanvasBackground(ownedPageRoot, canvasColor);
         }
 
-        if (!isMe && !isContacts) {
+        if (!isMe && !isContacts && !isSettings) {
             int insetH = Math.round(CARD_MARGIN_H_DP * density);
             if (list.getPaddingLeft() != insetH || list.getPaddingRight() != insetH) {
                 // Preserve paddingTop (HomeTopBarCards) and paddingBottom (bottom navigation bar).
@@ -474,8 +621,7 @@ public final class DiscoverPageCards {
     private static boolean isListEnabled(ViewGroup list) {
         Integer slotVal = LIST_SLOTS.get(list);
         int slot = slotVal == null ? DISCOVER_SLOT : slotVal;
-        return slot == CONTACTS_SLOT ? isContactsEnabled()
-                : (slot == ME_SLOT ? isMeEnabled() : isEnabled());
+        return isSlotEnabled(slot);
     }
 
     private static void watchList(final ViewGroup list) {
@@ -528,7 +674,8 @@ public final class DiscoverPageCards {
         int slot = slotVal == null ? DISCOVER_SLOT : slotVal;
         boolean isContacts = slot == CONTACTS_SLOT;
         boolean isMe = slot == ME_SLOT;
-        if (isContacts ? !isContactsEnabled() : (isMe ? !isMeEnabled() : !isEnabled())) {
+        boolean isSettings = slot == SETTINGS_SLOT;
+        if (!isSlotEnabled(slot)) {
             return;
         }
         int childCount = list.getChildCount();
@@ -541,7 +688,17 @@ public final class DiscoverPageCards {
             density = 1f;
         }
         boolean dark = SettingsTheme.isDark(list.getContext());
-        boolean wallpaper = HomeWallpaperFeature.isEnabled();
+        boolean wallpaper = !isSettings && HomeWallpaperFeature.isEnabled();
+
+        if (isSettings) {
+            int rowInsetH = Math.round(CARD_MARGIN_H_DP * density);
+            if (list instanceof ListView) {
+                styleSettingsListView((ListView) list, density, dark, rowInsetH);
+            } else {
+                styleSettingsRecyclerChildren(list, density, dark, rowInsetH);
+            }
+            return;
+        }
 
         if (isContacts || !(list instanceof ListView)) {
             int rowInsetH = Math.round(CARD_MARGIN_H_DP * density);
@@ -606,6 +763,667 @@ public final class DiscoverPageCards {
             }
             styleItemRow(child, posType, density, dark, wallpaper, rowInsetH, DIVIDER_START_DP);
         }
+    }
+
+    private static void styleSettingsListView(ListView lv, float density, boolean dark, int rowInsetH) {
+        int childCount = lv.getChildCount();
+        ListAdapter adapter = lv.getAdapter();
+        int firstPos = Math.max(0, lv.getFirstVisiblePosition());
+
+        ListMeta meta = LIST_META.get(lv);
+        int adapterCount = adapter == null ? 0 : Math.max(0, adapter.getCount());
+        if (meta == null) {
+            meta = new ListMeta(adapterCount);
+            LIST_META.put(lv, meta);
+        } else if (meta.kind.length != adapterCount) {
+            meta.reset(adapterCount);
+        }
+
+        int[] visibleKinds = new int[childCount];
+        for (int i = 0; i < childCount; i++) {
+            View child = lv.getChildAt(i);
+            int pos = firstPos + i;
+            int kind = classifySettingsListChild(child, adapter, pos, density, dark);
+            visibleKinds[i] = kind;
+            if (pos >= 0 && pos < meta.kind.length) {
+                meta.kind[pos] = (byte) kind;
+            }
+        }
+
+        for (int i = 0; i < childCount; i++) {
+            View child = lv.getChildAt(i);
+            if (child == null) {
+                continue;
+            }
+            int kind = visibleKinds[i];
+            if (kind == KIND_EMPTY) {
+                continue;
+            }
+            if (kind == KIND_HEADER) {
+                restoreChildBindings(child);
+                continue;
+            }
+            if (kind == KIND_SPACER) {
+                styleSpacer(child, density);
+                continue;
+            }
+            if (kind == KIND_SECTION_HEADER) {
+                styleSectionHeader(child, density, rowInsetH);
+                continue;
+            }
+            if (kind == KIND_FOOTER) {
+                styleFooterContainer(child);
+                continue;
+            }
+            int pos = firstPos + i;
+            boolean hasPrev = hasSettingsNeighborItem(meta, adapter, visibleKinds, firstPos, pos, -1);
+            boolean hasNext = hasSettingsNeighborItem(meta, adapter, visibleKinds, firstPos, pos, 1);
+            int posType = resolvePosType(hasPrev, hasNext);
+            int divStartDp = settingsRowDividerStartDp(child, density);
+            styleItemRow(child, posType, density, dark, false, rowInsetH, divStartDp);
+        }
+    }
+
+    private static int resolvePosType(boolean hasPrev, boolean hasNext) {
+        if (!hasPrev && !hasNext) {
+            return POS_SOLO;
+        }
+        if (!hasPrev) {
+            return POS_TOP;
+        }
+        return hasNext ? POS_MIDDLE : POS_BOTTOM;
+    }
+
+    private static boolean hasSettingsNeighborItem(ListMeta meta, ListAdapter adapter,
+                                                   int[] visibleKinds, int firstPos,
+                                                   int startPos, int dir) {
+        for (int step = 1; step <= 8; step++) {
+            int probe = startPos + dir * step;
+            int kind = classifySettingsPosition(meta, adapter, visibleKinds, firstPos, probe);
+            if (kind == KIND_EMPTY) {
+                continue;
+            }
+            return kind == KIND_ITEM;
+        }
+        return false;
+    }
+
+    private static int classifySettingsPosition(ListMeta meta, ListAdapter adapter,
+                                                int[] visibleKinds, int firstPos, int pos) {
+        int visIdx = pos - firstPos;
+        if (visIdx >= 0 && visIdx < visibleKinds.length) {
+            return visibleKinds[visIdx];
+        }
+        if (adapter == null || pos < 0 || pos >= adapter.getCount()) {
+            return KIND_SPACER;
+        }
+        if (meta != null && pos < meta.kind.length && meta.kind[pos] != KIND_UNKNOWN) {
+            return meta.kind[pos];
+        }
+        if (isCategoryAdapterItem(adapter, pos)) {
+            return KIND_SPACER;
+        }
+        try {
+            Object item = adapter.getItem(pos);
+            if (item != null) {
+                String cls = item.getClass().getName();
+                if (cls.contains("CheckBox") || cls.contains("Switch")) {
+                    return KIND_ITEM;
+                }
+            }
+            if (!adapter.isEnabled(pos)) {
+                return KIND_SPACER;
+            }
+        } catch (Throwable ignored) {
+        }
+        return KIND_ITEM;
+    }
+
+    private static int classifySettingsListChild(View child, ListAdapter adapter, int pos,
+                                                 float density, boolean dark) {
+        if (child == null || child.getVisibility() == View.GONE) {
+            return KIND_EMPTY;
+        }
+        if (containsEditText(child)) {
+            return KIND_HEADER;
+        }
+        boolean[] flags = inspectRowContent(child);
+        boolean hasText = flags[0];
+        boolean hasIcon = flags[1];
+        boolean hasControl = hasInteractiveControl(child);
+        int h = viewHeight(child);
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        int lpH = lp == null ? ViewGroup.LayoutParams.WRAP_CONTENT : lp.height;
+        int twoDp = Math.max(2, Math.round(2f * density));
+        if (!hasText && !hasIcon && !hasControl) {
+            return (h <= twoDp || (lpH >= 0 && lpH <= twoDp)) ? KIND_EMPTY : KIND_SPACER;
+        }
+        boolean clickable = hasClickableTarget(child);
+        if (pos == 0 && h >= Math.round(120f * density) && !hasControl) {
+            String firstText = firstVisibleText(child);
+            boolean enabled = true;
+            if (adapter != null) {
+                try {
+                    enabled = adapter.isEnabled(pos);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (firstText.contains("Version") || firstText.contains("版本") || (!enabled && !clickable)) {
+                return KIND_HEADER;
+            }
+        }
+        if (!hasControl && isSettingsFooterText(child)) {
+            return KIND_FOOTER;
+        }
+        if (adapter != null && isCategoryAdapterItem(adapter, pos)) {
+            return hasText ? KIND_SECTION_HEADER : KIND_SPACER;
+        }
+        if (adapter != null) {
+            boolean enabled = true;
+            try {
+                enabled = adapter.isEnabled(pos);
+            } catch (Throwable ignored) {
+            }
+            if (!enabled && !hasControl && !hasIcon && !clickable) {
+                if (!hasText) {
+                    return KIND_SPACER;
+                }
+                if (visibleTextCount(child) <= 1
+                        && (h <= Math.round(44f * density) || !hasCardSurfaceBackground(child, dark))) {
+                    return KIND_SECTION_HEADER;
+                }
+            }
+        }
+        return KIND_ITEM;
+    }
+
+    private static void styleSettingsRecyclerChildren(ViewGroup list, float density, boolean dark, int rowInsetH) {
+        int rawCount = list.getChildCount();
+        List<View> sorted = new ArrayList<>(rawCount);
+        for (int i = 0; i < rawCount; i++) {
+            View child = list.getChildAt(i);
+            if (child != null && child.getVisibility() != View.GONE) {
+                sorted.add(child);
+            }
+        }
+        int n = sorted.size();
+        if (n == 0) {
+            return;
+        }
+        View[] children = sorted.toArray(new View[0]);
+        Arrays.sort(children, (a, b) -> Integer.compare(a.getTop(), b.getTop()));
+
+        int[] kinds = new int[n];
+        boolean[] startsGroup = new boolean[n];
+        View[] inlineHeaders = new View[n];
+        View[] inlineRows = new View[n];
+
+        for (int i = 0; i < n; i++) {
+            View child = children[i];
+            if (containsEditText(child)) {
+                kinds[i] = KIND_HEADER;
+                continue;
+            }
+            View[] inlinePair = splitInlineSettingsHeaderItem(child, density);
+            if (inlinePair != null) {
+                kinds[i] = KIND_INLINE_HEADER_ITEM;
+                startsGroup[i] = true;
+                inlineHeaders[i] = inlinePair[0];
+                inlineRows[i] = inlinePair[1];
+                continue;
+            }
+            if (isMultiRowSettingsGroup(child, density)) {
+                kinds[i] = KIND_MULTI_ROW_GROUP;
+                startsGroup[i] = true;
+                continue;
+            }
+            kinds[i] = classifySettingsRecyclerChild(child, density, dark);
+        }
+
+        int scrollSlop = Math.round(4f * density);
+        int gapThreshold = Math.round(4f * density);
+        for (int i = 0; i < n; i++) {
+            View child = children[i];
+            int kind = kinds[i];
+            if (kind == KIND_EMPTY) {
+                continue;
+            }
+            if (kind == KIND_HEADER) {
+                restoreChildBindings(child);
+                continue;
+            }
+            if (kind == KIND_SPACER) {
+                styleSpacer(child, density);
+                continue;
+            }
+            if (kind == KIND_SECTION_HEADER) {
+                styleSectionHeader(child, density, rowInsetH);
+                continue;
+            }
+            if (kind == KIND_FOOTER) {
+                styleFooterContainer(child);
+                continue;
+            }
+            if (kind == KIND_MULTI_ROW_GROUP) {
+                styleMultiRowGroup(child, density, dark, false, rowInsetH, true);
+                continue;
+            }
+
+            boolean hasPrev = hasVisibleSettingsPrev(children, kinds, startsGroup, i, list, scrollSlop, gapThreshold);
+            boolean hasNext = hasVisibleSettingsNext(children, kinds, startsGroup, i, list, scrollSlop, gapThreshold);
+            int posType = resolvePosType(hasPrev, hasNext);
+
+            if (kind == KIND_INLINE_HEADER_ITEM) {
+                int divStartDp = settingsRowDividerStartDp(inlineRows[i], density);
+                styleInlineHeaderItem(child, inlineHeaders[i], inlineRows[i],
+                        posType, density, dark, false, rowInsetH, divStartDp);
+            } else {
+                int divStartDp = settingsRowDividerStartDp(child, density);
+                styleItemRow(child, posType, density, dark, false, rowInsetH, divStartDp);
+            }
+        }
+    }
+
+    private static boolean hasVisibleSettingsPrev(View[] children, int[] kinds, boolean[] startsGroup,
+                                                  int index, ViewGroup list, int slop, int gapThreshold) {
+        if (startsGroup[index]) {
+            return false;
+        }
+        View cur = children[index];
+        for (int p = index - 1; p >= 0; p--) {
+            if (kinds[p] == KIND_EMPTY) {
+                continue;
+            }
+            if (kinds[p] != KIND_ITEM && kinds[p] != KIND_INLINE_HEADER_ITEM) {
+                return false;
+            }
+            View prev = children[p];
+            if (prev.getBottom() > 0 && cur.getTop() - prev.getBottom() >= gapThreshold) {
+                return false;
+            }
+            return true;
+        }
+        return cur.getTop() < list.getPaddingTop() - slop;
+    }
+
+    private static boolean hasVisibleSettingsNext(View[] children, int[] kinds, boolean[] startsGroup,
+                                                  int index, ViewGroup list, int slop, int gapThreshold) {
+        View cur = children[index];
+        for (int q = index + 1; q < children.length; q++) {
+            if (kinds[q] == KIND_EMPTY) {
+                continue;
+            }
+            if (startsGroup[q] || (kinds[q] != KIND_ITEM && kinds[q] != KIND_INLINE_HEADER_ITEM)) {
+                return false;
+            }
+            View next = children[q];
+            if (cur.getBottom() > 0 && next.getTop() - cur.getBottom() >= gapThreshold) {
+                return false;
+            }
+            return true;
+        }
+        return cur.getBottom() > list.getHeight() - list.getPaddingBottom() + slop;
+    }
+
+    private static View[] splitInlineSettingsHeaderItem(View child, float density) {
+        if (!(child instanceof ViewGroup)) {
+            return null;
+        }
+        if (child instanceof LinearLayout && ((LinearLayout) child).getOrientation() == LinearLayout.HORIZONTAL) {
+            return null;
+        }
+        ViewGroup group = (ViewGroup) child;
+        int count = group.getChildCount();
+        List<View> visible = new ArrayList<>(4);
+        for (int i = 0; i < count; i++) {
+            View c = group.getChildAt(i);
+            if (c != null && c.getVisibility() != View.GONE) {
+                visible.add(c);
+            }
+        }
+        if (visible.size() < 2) {
+            return null;
+        }
+        View first = visible.get(0);
+        if (first instanceof ImageView || hasClickableTarget(first) || hasInteractiveControl(first)) {
+            return null;
+        }
+        int maxHeaderH = Math.round(42f * density);
+        int headerH = viewHeight(first);
+        if (headerH <= 0 || headerH > maxHeaderH) {
+            return null;
+        }
+        boolean[] headerFlags = inspectNodeTextAndIcon(first, true);
+        if (!headerFlags[0] || headerFlags[1]) {
+            return null;
+        }
+
+        int minContentH = Math.round(38f * density);
+        for (int i = 1; i < visible.size(); i++) {
+            View candidate = visible.get(i);
+            if (!(candidate instanceof ViewGroup)) {
+                continue;
+            }
+            int contentH = viewHeight(candidate);
+            if (contentH > 0 && contentH < minContentH) {
+                continue;
+            }
+            boolean[] contentFlags = inspectRowContent(candidate);
+            if (contentFlags[0] || hasInteractiveControl(candidate)) {
+                return new View[]{first, candidate};
+            }
+        }
+        return null;
+    }
+
+    private static boolean isMultiRowSettingsGroup(View child, float density) {
+        if (!(child instanceof LinearLayout)) {
+            return false;
+        }
+        LinearLayout ll = (LinearLayout) child;
+        if (ll.getOrientation() != LinearLayout.VERTICAL) {
+            return false;
+        }
+        int minRowH = Math.round(36f * density);
+        int entryRows = 0;
+        int count = ll.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View sub = ll.getChildAt(i);
+            if (sub == null || sub.getVisibility() == View.GONE || !(sub instanceof ViewGroup)) {
+                continue;
+            }
+            int h = viewHeight(sub);
+            if (h > 0 && h < minRowH) {
+                continue;
+            }
+            boolean[] flags = inspectRowContent(sub);
+            if (flags[0] || hasInteractiveControl(sub)) {
+                entryRows++;
+            }
+        }
+        return entryRows >= 2;
+    }
+
+    private static int classifySettingsRecyclerChild(View child, float density, boolean dark) {
+        boolean[] flags = inspectNodeTextAndIcon(child, false);
+        boolean hasText = flags[0];
+        boolean hasIcon = flags[1];
+        boolean hasControl = hasInteractiveControl(child);
+        int h = viewHeight(child);
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        int lpH = lp == null ? ViewGroup.LayoutParams.WRAP_CONTENT : lp.height;
+        int twoDp = Math.max(2, Math.round(2f * density));
+        if (!hasText && !hasIcon && !hasControl) {
+            return (h <= twoDp || (lpH >= 0 && lpH <= twoDp)) ? KIND_EMPTY : KIND_SPACER;
+        }
+        boolean clickable = hasClickableTarget(child);
+        if (!hasControl && !clickable && isSettingsFooterText(child)) {
+            return KIND_FOOTER;
+        }
+        if (!hasControl && !hasIcon && !clickable && hasText && visibleTextCount(child) <= 1) {
+            if ((h > 0 && h <= Math.round(44f * density)) || !hasCardSurfaceBackground(child, dark)) {
+                return KIND_SECTION_HEADER;
+            }
+        }
+        return KIND_ITEM;
+    }
+
+    private static int settingsRowDividerStartDp(View row, float density) {
+        return hasLeadingIcon(row, density) ? DIVIDER_START_DP : SETTINGS_DIVIDER_START_DP;
+    }
+
+    private static boolean containsEditText(View root) {
+        if (root == null) {
+            return false;
+        }
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int visited = 0; !queue.isEmpty() && visited < 64; visited++) {
+            View node = queue.removeFirst();
+            if (node == null || node.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (node instanceof EditText || node.getClass().getName().contains("EditText")) {
+                return true;
+            }
+            if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInteractiveControlNode(View node) {
+        if (node == null) {
+            return false;
+        }
+        if (node instanceof CompoundButton) {
+            return true;
+        }
+        String name = node.getClass().getSimpleName();
+        return name.contains("Switch")
+                || name.contains("CheckBox")
+                || name.contains("Radio")
+                || name.contains("MMSwitchBtn");
+    }
+
+    private static boolean hasInteractiveControl(View root) {
+        if (root == null) {
+            return false;
+        }
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int visited = 0; !queue.isEmpty() && visited < 48; visited++) {
+            View node = queue.removeFirst();
+            if (node == null || node.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (isInteractiveControlNode(node)) {
+                return true;
+            }
+            if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasClickableTarget(View root) {
+        if (root == null) {
+            return false;
+        }
+        if (root.isClickable()) {
+            return true;
+        }
+        int rootW = root.getWidth();
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int visited = 0; !queue.isEmpty() && visited < 32; visited++) {
+            View node = queue.removeFirst();
+            if (node == null || node.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (node != root && node.isClickable()) {
+                int w = node.getWidth();
+                if (rootW <= 0 || w <= 0 || w >= rootW * 0.5f) {
+                    return true;
+                }
+            }
+            if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int visibleTextCount(View root) {
+        if (root == null) {
+            return 0;
+        }
+        int count = 0;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int visited = 0; !queue.isEmpty() && visited < 48; visited++) {
+            View node = queue.removeFirst();
+            if (node == null || node.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (node instanceof TextView && node.getVisibility() == View.VISIBLE) {
+                CharSequence cs = ((TextView) node).getText();
+                if (cs != null && cs.toString().trim().length() > 0) {
+                    count++;
+                }
+            } else if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return count;
+    }
+
+    private static boolean hasLeadingIcon(View row, float density) {
+        if (row == null) {
+            return false;
+        }
+        int rowW = row.getWidth();
+        int minIcon = Math.round(14f * density);
+        int maxIcon = Math.round(64f * density);
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(row);
+        for (int visited = 0; !queue.isEmpty() && visited < 48; visited++) {
+            View node = queue.removeFirst();
+            if (node == null || node.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (node != row && node instanceof ImageView && node.getVisibility() == View.VISIBLE) {
+                ImageView iv = (ImageView) node;
+                int w = iv.getWidth();
+                int h = iv.getHeight();
+                if (w <= 0 && iv.getLayoutParams() != null && iv.getLayoutParams().width > 0) {
+                    w = iv.getLayoutParams().width;
+                }
+                if (h <= 0 && iv.getLayoutParams() != null && iv.getLayoutParams().height > 0) {
+                    h = iv.getLayoutParams().height;
+                }
+                boolean hasContent = iv.getDrawable() != null || (w > 0 && h > 0);
+                boolean sized = w > 0 && h > 0 ? (w >= minIcon && w <= maxIcon && h >= minIcon && h <= maxIcon) : false;
+                if (hasContent && sized) {
+                    int relLeft = relativeLeftToAncestor(iv, row);
+                    if (rowW <= 0 || relLeft < rowW * 0.35f) {
+                        return true;
+                    }
+                }
+            } else if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int relativeLeftToAncestor(View node, View ancestor) {
+        int left = 0;
+        View cur = node;
+        for (int depth = 0; cur != null && cur != ancestor && depth < 12; depth++) {
+            left += cur.getLeft();
+            ViewParent p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        return left;
+    }
+
+    private static boolean hasCardSurfaceBackground(View view, boolean dark) {
+        if (view == null) {
+            return false;
+        }
+        Drawable bg = view.getBackground();
+        if (isCardSurfaceDrawable(bg, dark)) {
+            return true;
+        }
+        if ((bg == null || isTransparentColorDrawable(bg)) && view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            int rowW = view.getWidth();
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child instanceof ViewGroup && child.getVisibility() != View.GONE) {
+                    int w = child.getWidth();
+                    if (rowW <= 0 || w <= 0 || w >= rowW * 0.65f) {
+                        if (isCardSurfaceDrawable(child.getBackground(), dark)) {
+                            return true;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTransparentColorDrawable(Drawable bg) {
+        return bg instanceof ColorDrawable && ((((ColorDrawable) bg).getColor() >>> 24) & 0xFF) < 16;
+    }
+
+    private static boolean isCardSurfaceDrawable(Drawable bg, boolean dark) {
+        if (bg == null) {
+            return false;
+        }
+        if (bg instanceof ColorDrawable) {
+            int c = ((ColorDrawable) bg).getColor();
+            int a = (c >>> 24) & 0xFF;
+            if (a < 128) {
+                return false;
+            }
+            int r = (c >>> 16) & 0xFF;
+            int g = (c >>> 8) & 0xFF;
+            int b = c & 0xFF;
+            return dark
+                    ? (r >= 24 && r <= 52 && g >= 24 && g <= 52 && b >= 24 && b <= 56)
+                    : (r >= 248 && g >= 248 && b >= 248);
+        }
+        return true;
+    }
+
+    private static boolean isSettingsFooterText(View root) {
+        if (root == null) {
+            return false;
+        }
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int visited = 0; !queue.isEmpty() && visited < 32; visited++) {
+            View node = queue.removeFirst();
+            if (node == null || node.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (node instanceof TextView && node.getVisibility() == View.VISIBLE) {
+                CharSequence cs = ((TextView) node).getText();
+                if (cs != null) {
+                    String s = cs.toString();
+                    if (s.contains("版权所有") || s.contains("Copyright")
+                            || s.contains("许可及服务协议") || s.contains("隐私保护指引")) {
+                        return true;
+                    }
+                }
+            } else if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.addLast(group.getChildAt(i));
+                }
+            }
+        }
+        return false;
     }
 
     private static void restoreChildBindings(View child) {
@@ -689,26 +1507,17 @@ public final class DiscoverPageCards {
                 continue;
             }
             if (kind == KIND_MULTI_ROW_GROUP) {
-                styleMultiRowGroup(child, density, dark, wallpaper, rowInsetH);
+                styleMultiRowGroup(child, density, dark, wallpaper, rowInsetH, false);
                 continue;
             }
 
             boolean hasPrev = hasVisibleContactPrev(children, kinds, startsGroup, i, list, scrollSlop);
             boolean hasNext = hasVisibleContactNext(children, kinds, startsGroup, i, list, scrollSlop);
-            int posType;
-            if (!hasPrev && !hasNext) {
-                posType = POS_SOLO;
-            } else if (!hasPrev) {
-                posType = POS_TOP;
-            } else if (hasNext) {
-                posType = POS_MIDDLE;
-            } else {
-                posType = POS_BOTTOM;
-            }
+            int posType = resolvePosType(hasPrev, hasNext);
 
             if (kind == KIND_INLINE_HEADER_ITEM) {
                 styleInlineHeaderItem(child, inlineHeaders[i], inlineRows[i],
-                        posType, density, dark, wallpaper, rowInsetH);
+                        posType, density, dark, wallpaper, rowInsetH, CONTACTS_DIVIDER_START_DP);
             } else {
                 styleItemRow(child, posType, density, dark, wallpaper, rowInsetH, CONTACTS_DIVIDER_START_DP);
             }
@@ -931,18 +1740,18 @@ public final class DiscoverPageCards {
 
     private static void styleInlineHeaderItem(View outer, View headerChild, View rowChild,
                                               int posType, float density, boolean dark,
-                                              boolean wallpaper, int rowInsetH) {
+                                              boolean wallpaper, int rowInsetH, int divStartDp) {
         SavedContainerState outerSaved = ensureSavedContainer(outer);
         clearBackgroundToTransparent(outer);
         outerSaved.addSubView(headerChild);
         outerSaved.addSubView(rowChild);
 
         styleSectionHeader(headerChild, density, rowInsetH);
-        styleItemRow(rowChild, posType, density, dark, wallpaper, rowInsetH, CONTACTS_DIVIDER_START_DP);
+        styleItemRow(rowChild, posType, density, dark, wallpaper, rowInsetH, divStartDp);
     }
 
     private static void styleMultiRowGroup(View container, float density, boolean dark,
-                                           boolean wallpaper, int rowInsetH) {
+                                           boolean wallpaper, int rowInsetH, boolean settingsMode) {
         if (!(container instanceof ViewGroup)) {
             return;
         }
@@ -960,7 +1769,10 @@ public final class DiscoverPageCards {
             outerSaved.addSubView(sub);
             int h = viewHeight(sub);
             boolean[] flags = inspectRowContent(sub);
-            if ((h <= 0 || h >= minRowH) && flags[0] && flags[1] && sub instanceof ViewGroup) {
+            boolean isItem = settingsMode
+                    ? ((flags[0] || hasInteractiveControl(sub)) && sub instanceof ViewGroup)
+                    : (flags[0] && flags[1] && sub instanceof ViewGroup);
+            if ((h <= 0 || h >= minRowH) && isItem) {
                 itemChildren.add(sub);
             } else {
                 styleSpacer(sub, density);
@@ -978,7 +1790,9 @@ public final class DiscoverPageCards {
             } else {
                 posType = POS_MIDDLE;
             }
-            styleItemRow(itemChildren.get(i), posType, density, dark, wallpaper, rowInsetH, CONTACTS_DIVIDER_START_DP);
+            View item = itemChildren.get(i);
+            int divStartDp = settingsMode ? settingsRowDividerStartDp(item, density) : CONTACTS_DIVIDER_START_DP;
+            styleItemRow(item, posType, density, dark, wallpaper, rowInsetH, divStartDp);
         }
     }
 
@@ -1363,22 +2177,28 @@ public final class DiscoverPageCards {
             if (node == null || node.getVisibility() == View.GONE) {
                 continue;
             }
+            if (isInteractiveControlNode(node)) {
+                continue;
+            }
+            String simpleName = node.getClass().getSimpleName();
             if (node instanceof ViewGroup) {
-                int w = node.getWidth();
-                if (w <= 0 || rowW <= 0 || w >= rowW * 0.65f) {
-                    Drawable bg = node.getBackground();
-                    if (bg != null && (!(bg instanceof ColorDrawable) || ((ColorDrawable) bg).getColor() != Color.TRANSPARENT)) {
-                        if (!saved.hasClearedBg(node)) {
-                            saved.clearedBackgrounds.add(new SavedViewBg(node, bg));
+                if (!simpleName.contains("Badge") && !simpleName.contains("Button")) {
+                    int w = node.getWidth();
+                    if (w <= 0 || rowW <= 0 || w >= rowW * 0.65f) {
+                        Drawable bg = node.getBackground();
+                        if (bg != null && (!(bg instanceof ColorDrawable) || ((ColorDrawable) bg).getColor() != Color.TRANSPARENT)) {
+                            if (!saved.hasClearedBg(node)) {
+                                saved.clearedBackgrounds.add(new SavedViewBg(node, bg));
+                            }
+                            node.setBackground(new ColorDrawable(Color.TRANSPARENT));
                         }
-                        node.setBackground(new ColorDrawable(Color.TRANSPARENT));
                     }
                 }
                 ViewGroup group = (ViewGroup) node;
                 for (int i = 0; i < group.getChildCount(); i++) {
                     queue.addLast(group.getChildAt(i));
                 }
-            } else if (isThinHairline(node, density)) {
+            } else if (isThinHairline(node, density, rowW)) {
                 int w = node.getWidth();
                 if (w <= 0 || rowW <= 0 || w >= rowW * 0.5f) {
                     if (!saved.hasHiddenDivider(node)) {
@@ -1390,15 +2210,23 @@ public final class DiscoverPageCards {
         }
     }
 
-    private static boolean isThinHairline(View view, float density) {
-        if (view instanceof ViewGroup || view instanceof TextView || view instanceof ImageView) {
+    private static boolean isThinHairline(View view, float density, int rowW) {
+        if (view instanceof ViewGroup || view instanceof TextView) {
             return false;
         }
         int h = view.getHeight();
         if (h <= 0 && view.getLayoutParams() != null) {
             h = view.getLayoutParams().height;
         }
-        return h > 0 && h <= Math.max(2, Math.round(2f * density));
+        int maxThick = Math.max(2, Math.round(2f * density));
+        if (h <= 0 || h > maxThick) {
+            return false;
+        }
+        if (view instanceof ImageView) {
+            int w = view.getWidth();
+            return w > 0 && rowW > 0 && w >= rowW * 0.5f;
+        }
+        return true;
     }
 
     static float[] radiiFor(int posType, float r) {
@@ -1440,11 +2268,13 @@ public final class DiscoverPageCards {
 
     private static final class Session implements ViewTreeObserver.OnPreDrawListener {
         private final WeakReference<Activity> activityRef;
+        private final boolean settingsActivity;
         private ViewTreeObserver observer;
         private long nextScan;
 
-        Session(Activity activity) {
+        Session(Activity activity, boolean settingsActivity) {
             this.activityRef = new WeakReference<>(activity);
+            this.settingsActivity = settingsActivity;
         }
 
         void watch() {
@@ -1478,6 +2308,13 @@ public final class DiscoverPageCards {
         void restore() {
             Activity activity = activityRef.get();
             View content = activity == null ? null : activity.findViewById(android.R.id.content);
+            if (settingsActivity) {
+                ViewGroup settingsLv = content == null ? null : findSettingsList(content);
+                if (settingsLv != null) {
+                    restoreList(settingsLv);
+                }
+                return;
+            }
             View pager = content == null ? null : NavigationBarFeature.pager();
             if (pager == null && content != null) {
                 pager = findHomePager(content);
@@ -1507,18 +2344,29 @@ public final class DiscoverPageCards {
         }
 
         private void scanNow() {
-            boolean contactsEnabled = isContactsEnabled();
-            boolean discoverEnabled = isEnabled();
-            boolean meEnabled = isMeEnabled();
-            if (!contactsEnabled && !discoverEnabled && !meEnabled) {
-                return;
-            }
             Activity activity = activityRef.get();
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 return;
             }
             View content = activity.findViewById(android.R.id.content);
             if (content == null || content.getWidth() <= 0) {
+                return;
+            }
+            if (settingsActivity) {
+                ViewGroup settingsList = findSettingsList(content);
+                if (settingsList != null) {
+                    if (isSettingsEnabled()) {
+                        applyToList(settingsList, findSettingsPageRoot(settingsList, content), SETTINGS_SLOT);
+                    } else {
+                        restoreList(settingsList);
+                    }
+                }
+                return;
+            }
+            boolean contactsEnabled = isContactsEnabled();
+            boolean discoverEnabled = isEnabled();
+            boolean meEnabled = isMeEnabled();
+            if (!contactsEnabled && !discoverEnabled && !meEnabled) {
                 return;
             }
             View pager = NavigationBarFeature.pager();
@@ -1556,7 +2404,10 @@ public final class DiscoverPageCards {
 
         @Override
         public boolean onPreDraw() {
-            if (!isAnyEnabled()) {
+            boolean enabled = settingsActivity
+                    ? isSettingsEnabled()
+                    : (isContactsEnabled() || isEnabled() || isMeEnabled());
+            if (!enabled) {
                 return true;
             }
             long now = SystemClock.uptimeMillis();

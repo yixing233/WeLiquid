@@ -10,12 +10,17 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView;
 import com.tencent.mm.view.recyclerview.WxRecyclerView;
 
 import wex.ui.core.WexStore;
@@ -31,6 +36,10 @@ public final class DiscoverPageCardsChecks {
     }
 
     private static final class PreferenceSmallCategory {}
+
+    private static final class PreferenceTitleCategory {}
+
+    private static final class CheckBoxPreference {}
 
     private static final class AccountInfoPreference {}
 
@@ -496,6 +505,214 @@ public final class DiscoverPageCardsChecks {
                         && discoverList.getPaddingLeft() == 24,
                 "toggling contacts_cards_enabled OFF restores Contacts WxRecyclerView and inline rows independently");
 
+        // 9. Settings pages: eligibility filter, WeChat 8.0.76 MainSettingsUI RecyclerView & legacy MMPreference ListView
+        check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting_new.MainSettingsUI", false)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting_new.CommonSettingsUI", false)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsUI", true)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsNotificationUI", false)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsPersonalInfoUI", true),
+                "settings eligibility accepts MainSettingsUI, CommonSettingsUI, and standard Settings/MMPreference screens");
+        check(!DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SelfQRCodeUI", false)
+                        && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsModifyNameUI", false)
+                        && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsFontUI", false)
+                        && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsSwitchAccountUI", false)
+                        && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.ui.LauncherUI", false),
+                "settings eligibility excludes QRCode/Edit/Font/SwitchAccount/LauncherUI pages");
+
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED, true);
+        MMWeUIBounceView settingsBounce = new MMWeUIBounceView(lightAct);
+        settingsBounce.setBackground(new ColorDrawable(0xFFEDEDED));
+        settingsBounce.layout(0, 0, 1080, 2400);
+        ViewGroup settingsFrame = new ViewGroup(lightAct);
+        settingsFrame.layout(0, 0, 1080, 2400);
+        settingsBounce.addView(settingsFrame);
+        RecyclerView settingsRv = new RecyclerView(lightAct);
+        settingsRv.setBackground(new ColorDrawable(0xFFEDEDED));
+        settingsRv.setPadding(0, 278, 0, 64);
+        settingsRv.layout(0, 0, 1080, 2400);
+        settingsFrame.addView(settingsRv);
+
+        // Text-only group 1 ("账号与安全"), separated by ItemDecoration gap (>= 4dp = 8px) from group 2
+        ViewGroup sAccount = makeTextSettingRow(lightAct, "账号与安全", 14, true, false, false);
+        sAccount.layout(0, 278, 1080, 390);
+        ViewGroup sSecurity = makeTextSettingRow(lightAct, "未成年人模式", 14, false, false, false);
+        sSecurity.layout(0, 390, 1080, 502);
+
+        // Group 2 starts after 20px decoration gap: Leading-icon row + Toggle switch row
+        ViewGroup sMsg = makeEntryRow(lightAct, "新消息通知", false, new ColorDrawable(0xFFFFFFFF));
+        sMsg.layout(0, 522, 1080, 634);
+        ViewGroup sSwitchRow = makeTextSettingRow(lightAct, "横屏模式", 0, false, false, true);
+        sSwitchRow.layout(0, 634, 1080, 746);
+
+        // Transparent section header "隐私"
+        ViewGroup sSectionHdr = new ViewGroup(lightAct);
+        sSectionHdr.setBackground(new ColorDrawable(0xFFEDEDED));
+        sSectionHdr.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 68));
+        sSectionHdr.layout(0, 746, 1080, 814);
+        TextView sHdrTv = new TextView(lightAct);
+        sHdrTv.setText("隐私");
+        sSectionHdr.addView(sHdrTv);
+
+        // Center-aligned text-only action buttons (clickable, separated by spacer)
+        ViewGroup sSwitchAcct = makeTextSettingRow(lightAct, "切换账号", 0, false, true, false);
+        sSwitchAcct.layout(0, 814, 1080, 926);
+        ViewGroup sGap = makeSpacerRow(lightAct, 16);
+        sGap.layout(0, 926, 1080, 942);
+        ViewGroup sLogout = makeTextSettingRow(lightAct, "退出", 0, false, true, false);
+        sLogout.layout(0, 942, 1080, 1054);
+
+        ViewGroup sCopyright = new ViewGroup(lightAct);
+        sCopyright.setBackground(new ColorDrawable(0xFFEDEDED));
+        sCopyright.layout(0, 1054, 1080, 1140);
+        TextView sCpTv = new TextView(lightAct);
+        sCpTv.setText("版权所有 © 腾讯公司");
+        sCopyright.addView(sCpTv);
+
+        settingsRv.addView(sAccount);
+        settingsRv.addView(sSecurity);
+        settingsRv.addView(sMsg);
+        settingsRv.addView(sSwitchRow);
+        settingsRv.addView(sSectionHdr);
+        settingsRv.addView(sSwitchAcct);
+        settingsRv.addView(sGap);
+        settingsRv.addView(sLogout);
+        settingsRv.addView(sCopyright);
+
+        ViewGroup settingsRoot = new ViewGroup(lightAct);
+        settingsRoot.layout(0, 0, 1080, 2400);
+        settingsRoot.addView(settingsBounce);
+        check(DiscoverPageCards.findSettingsList(settingsRoot) == settingsRv
+                        && DiscoverPageCards.findSettingsPageRoot(settingsRv, settingsRoot) == settingsBounce,
+                "findSettingsList locates RecyclerView and findSettingsPageRoot resolves MMWeUIBounceView");
+
+        // Keep home wallpaper enabled to verify secondary Settings pages NEVER turn canvas transparent
+        HomeWallpaperFeature.enabled = true;
+        DiscoverPageCards.applyToList(settingsRv, settingsBounce, 4);
+        check(settingsRv.getPaddingTop() == 278 && settingsRv.getPaddingBottom() == 64
+                        && settingsRv.getPaddingLeft() == 0 && settingsRv.getPaddingRight() == 0
+                        && ((ColorDrawable) settingsRv.getBackground()).getColor() == 0xFFF2F3F5
+                        && ((ColorDrawable) settingsBounce.getBackground()).getColor() == 0xFFF2F3F5,
+                "Settings RecyclerView preserves NativeTopBarCards top padding and keeps opaque #F2F3F5 canvas");
+
+        DiscoverPageCards.CardRippleDrawable acctRipple = (DiscoverPageCards.CardRippleDrawable) sAccount.getBackground();
+        DiscoverPageCards.CardRippleDrawable msgRipple = (DiscoverPageCards.CardRippleDrawable) sMsg.getBackground();
+        check(acctRipple.card.insetH == 24 && acctRipple.card.divStartDp == 16
+                        && msgRipple.card.divStartDp == 54
+                        && cardFillColor(sAccount) == 0xFFFFFFFF,
+                "Settings text-only/trailing-chevron row uses 16dp divider inset while leading-icon row uses 54dp");
+
+        assertRadii(sAccount, 36f, 36f, 0f, 0f, "Settings group 1 TOP (账号与安全)");
+        assertRadii(sSecurity, 0f, 0f, 36f, 36f, "Settings group 1 BOTTOM breaks cleanly across ItemDecoration gap");
+        assertRadii(sMsg, 36f, 36f, 0f, 0f, "Settings group 2 TOP (新消息通知) starts after ItemDecoration gap");
+        assertRadii(sSwitchRow, 0f, 0f, 36f, 36f, "Settings toggle row stays card item with intact CompoundButton");
+        check(((ColorDrawable) sSectionHdr.getBackground()).getColor() == Color.TRANSPARENT
+                        && sSectionHdr.getPaddingLeft() == 40
+                        && ((ColorDrawable) sCopyright.getBackground()).getColor() == Color.TRANSPARENT,
+                "Settings section header and copyright footer stay transparent without card chrome");
+        assertRadii(sSwitchAcct, 36f, 36f, 36f, 36f, "Clickable short row (切换账号) gets SOLO card instead of header treatment");
+        check(((ColorDrawable) sGap.getBackground()).getColor() == Color.TRANSPARENT
+                        && sGap.getLayoutParams().height == 20,
+                "Settings spacer normalized to 10dp transparent gap");
+        assertRadii(sLogout, 36f, 36f, 36f, 36f, "Clickable short row (退出) gets SOLO card");
+        HomeWallpaperFeature.enabled = false;
+
+        // Legacy MMPreference ListView Settings screen + EditText exclusion guard
+        ListView settingsLv = new ListView(lightAct);
+        settingsLv.setId(android.R.id.list);
+        ColorDrawable origSetLvBg = new ColorDrawable(0xFFEDEDED);
+        settingsLv.setBackground(origSetLvBg);
+        settingsLv.setPadding(0, 200, 0, 48);
+        settingsLv.layout(0, 0, 1080, 2400);
+        final Object[] prefItems = new Object[]{
+                new PreferenceTitleCategory(),
+                new PreferenceEntry("通用"),
+                new CheckBoxPreference(),
+                new PreferenceSmallCategory(),
+                new PreferenceEntry("退出登录")
+        };
+        settingsLv.setAdapter(new ListAdapter() {
+            @Override public int getCount() { return prefItems.length; }
+            @Override public Object getItem(int position) { return prefItems[position]; }
+            @Override public boolean isEnabled(int position) {
+                return !(prefItems[position] instanceof PreferenceSmallCategory)
+                        && !(prefItems[position] instanceof PreferenceTitleCategory)
+                        && !(prefItems[position] instanceof CheckBoxPreference);
+            }
+        });
+        ViewGroup pHdr = new ViewGroup(lightAct);
+        pHdr.setBackground(new ColorDrawable(0xFFEDEDED));
+        pHdr.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 64));
+        TextView pHdrTv = new TextView(lightAct);
+        pHdrTv.setText("高级");
+        pHdr.addView(pHdrTv);
+        ViewGroup pGeneral = makeTextSettingRow(lightAct, "通用", 10, false, false, false);
+        ViewGroup pCheck = makeTextSettingRow(lightAct, "自动下载", 10, false, false, true);
+        ViewGroup pSpacer = makeSpacerRow(lightAct, 16);
+        ViewGroup pQuit = makeTextSettingRow(lightAct, "退出登录", 10, false, true, false);
+        settingsLv.addView(pHdr);
+        settingsLv.addView(pGeneral);
+        settingsLv.addView(pCheck);
+        settingsLv.addView(pSpacer);
+        settingsLv.addView(pQuit);
+
+        DiscoverPageCards.applyToList(settingsLv, null, 4);
+        check(((ColorDrawable) pHdr.getBackground()).getColor() == Color.TRANSPARENT && pHdr.getPaddingLeft() == 40,
+                "MMPreference PreferenceTitleCategory becomes transparent section header");
+        assertRadii(pGeneral, 36f, 36f, 0f, 0f, "MMPreference row TOP (通用)");
+        assertRadii(pCheck, 0f, 0f, 36f, 36f, "MMPreference disabled-adapter CheckBoxPreference stays BOTTOM card");
+        assertRadii(pQuit, 36f, 36f, 36f, 36f, "MMPreference trailing action (退出登录) gets SOLO card");
+
+        ViewGroup editForm = new ViewGroup(lightAct);
+        editForm.layout(0, 0, 1080, 2400);
+        ListView editList = new ListView(lightAct);
+        editList.setId(android.R.id.list);
+        editList.layout(0, 0, 1080, 2400);
+        EditText ed = new EditText(lightAct);
+        ed.setText("昵称");
+        editList.addView(ed);
+        editForm.addView(editList);
+        check(DiscoverPageCards.findSettingsList(editForm) == null,
+                "findSettingsList refuses lists containing EditText inputs");
+
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED, false);
+        DiscoverPageCards.refresh();
+        check(((ColorDrawable) settingsRv.getBackground()).getColor() == 0xFFEDEDED
+                        && ((ColorDrawable) settingsBounce.getBackground()).getColor() == 0xFFEDEDED
+                        && ((ColorDrawable) sAccount.getBackground()).getColor() == 0xFFFFFFFF
+                        && settingsLv.getBackground() == origSetLvBg
+                        && ((ColorDrawable) pGeneral.getBackground()).getColor() == 0xFFFFFFFF
+                        && discoverList.getPaddingLeft() == 24,
+                "toggling settings_cards_enabled OFF restores Settings RecyclerView/ListView/BounceView independently");
+
         System.out.println("GREEN DiscoverPageCardsChecks: " + checks + " assertions passed");
+    }
+
+    private static ViewGroup makeTextSettingRow(Context ctx, String title, int padLeft,
+                                                boolean withTrailingChevron, boolean clickable, boolean withSwitch) {
+        ViewGroup row = new ViewGroup(ctx);
+        row.setBackground(new ColorDrawable(0xFFFFFFFF));
+        row.setPadding(padLeft, 0, 14, 0);
+        row.setClickable(clickable);
+        row.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 112));
+        row.layout(0, 0, 1080, 112);
+
+        TextView tv = new TextView(ctx);
+        tv.setText(title);
+        tv.layout(32, 30, 420, 82);
+        row.addView(tv);
+
+        if (withTrailingChevron) {
+            ImageView arrow = new ImageView(ctx);
+            arrow.setImageDrawable(new ColorDrawable(0xFF999999));
+            arrow.layout(1010, 36, 1050, 76);
+            row.addView(arrow);
+        }
+        if (withSwitch) {
+            CompoundButton sw = new CompoundButton(ctx);
+            sw.setText("");
+            sw.layout(920, 28, 1030, 84);
+            row.addView(sw);
+        }
+        return row;
     }
 }
