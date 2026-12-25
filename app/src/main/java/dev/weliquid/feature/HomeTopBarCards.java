@@ -993,7 +993,7 @@ final class HomeTopBarCards {
                     // Host-managed offset (see above). Drop padding an older build may have left.
                     int[] state = pads.remove(view);
                     if (state != null) unpad(view, state);
-                    hideDivider(view);
+                    dividerGuard.hide(view);
                     hideReplica((ViewGroup) view);
                     if (padded != null) padded.append(" native:").append(view.getClass().getSimpleName()).append('@').append(top);
                     continue;
@@ -1103,10 +1103,7 @@ final class HomeTopBarCards {
 
         /** Frosted page containers whose top padding we removed: {host padding}. */
         final WeakHashMap<View, int[]> frosted = new WeakHashMap<>();
-        /** The conversation list's hairline under the native bar, and its alpha before we hid it. */
-        WeakReference<android.graphics.Paint> dividerPaint;
-        WeakReference<View> dividerList;
-        int dividerAlpha;
+        final ConversationDividerGuard dividerGuard = new ConversationDividerGuard();
 
         private boolean liftFrosted(View view) {
             int top = view.getPaddingTop();
@@ -1140,69 +1137,6 @@ final class HomeTopBarCards {
                 }
             }
             return false;
-        }
-
-        /**
-         * ConversationListView.dispatchDraw draws a hairline at its scroll offset (status bar +
-         * action bar), i.e. under the native bar; with floating cards it is a stray line across
-         * the page. Its paint is the list's only final Paint with a stroke width.
-         */
-        private void hideDivider(View list) {
-            android.graphics.Paint paint = dividerPaint == null ? null : dividerPaint.get();
-            if (paint == null || (dividerList == null ? null : dividerList.get()) != list) {
-                showDivider();
-                paint = findDividerPaint(list);
-                if (paint == null) return;
-                dividerPaint = new WeakReference<>(paint); dividerList = new WeakReference<>(list);
-                dividerAlpha = paint.getAlpha();
-            }
-            if (paint.getAlpha() != 0) {
-                dividerAlpha = paint.getAlpha();
-                paint.setAlpha(0);
-                list.invalidate();
-            }
-        }
-
-        private void showDivider() {
-            android.graphics.Paint paint = dividerPaint == null ? null : dividerPaint.get();
-            View list = dividerList == null ? null : dividerList.get();
-            if (paint != null && paint.getAlpha() == 0) {
-                paint.setAlpha(dividerAlpha);
-                if (list != null) list.invalidate();
-            }
-            dividerPaint = null; dividerList = null;
-        }
-
-        private static final java.util.Map<Class<?>, java.lang.reflect.Field> DIVIDER_FIELDS = new java.util.HashMap<>();
-
-        private static android.graphics.Paint findDividerPaint(View list) {
-            try {
-                java.lang.reflect.Field field;
-                synchronized (DIVIDER_FIELDS) {
-                    field = DIVIDER_FIELDS.get(list.getClass());
-                    if (field == null && !DIVIDER_FIELDS.containsKey(list.getClass())) {
-                        for (Class<?> type = list.getClass(); type != null && type != android.widget.ListView.class && field == null;
-                             type = type.getSuperclass()) {
-                            for (java.lang.reflect.Field candidate : type.getDeclaredFields()) {
-                                if (candidate.getType() != android.graphics.Paint.class
-                                        || !java.lang.reflect.Modifier.isFinal(candidate.getModifiers())
-                                        || java.lang.reflect.Modifier.isStatic(candidate.getModifiers())) continue;
-                                candidate.setAccessible(true);
-                                Object value = candidate.get(list);
-                                if (value instanceof android.graphics.Paint && ((android.graphics.Paint) value).getStrokeWidth() > 0f) {
-                                    field = candidate; break;
-                                }
-                            }
-                        }
-                        DIVIDER_FIELDS.put(list.getClass(), field);
-                        log(field == null ? "首页分割线画笔未找到，保持原样" : "首页分割线已隐藏 " + field.getName());
-                    }
-                }
-                Object value = field == null ? null : field.get(list);
-                return value instanceof android.graphics.Paint ? (android.graphics.Paint) value : null;
-            } catch (ReflectiveOperationException | RuntimeException error) {
-                return null;
-            }
         }
 
         /**
@@ -1316,7 +1250,7 @@ final class HomeTopBarCards {
                     setPaddingTop(view, entry.getValue()[0]);
             }
             frosted.clear();
-            showDivider();
+            dividerGuard.restore();
             restoreReplica();
             for (java.util.Map.Entry<View, Drawable> entry : masks.entrySet()) {
                 View mask = entry.getKey();

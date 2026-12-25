@@ -335,6 +335,7 @@ def grouping_checks(jdk, cases=None, repeat=1, output=None):
         sources += [ROOT / ("app/src/main/java/dev/weliquid/feature/" + name + ".java") for name in
                     ["ConversationGroupingFeature", "ConversationListBridge",
                      "ConversationGroupTabsHost", "ConversationGroupBar", "ConversationPullWallpaperGuard",
+                     "ConversationDividerGuard",
                      "ConversationAdapterSnapshotReader", "ConversationPositions"]]
         sources += [ROOT / "scripts/tests/dev/weliquid/feature/ConversationPositionsChecks.java"]
         subprocess.run([str(jdk / "bin/javac.exe"), "-encoding", "UTF-8", "-d", str(out),
@@ -343,7 +344,7 @@ def grouping_checks(jdk, cases=None, repeat=1, output=None):
                         "dev.weliquid.feature.ConversationPositionsChecks"], check=True, timeout=30)
         selected = cases or ["epoch", "mutations", "click", "guards", "notify-failure",
                              "snapshot-failure", "fields", "transition", "selection", "reentry",
-                             "host-lifecycle", "pull-wallpaper", "tab-updates", "origin-fallback"]
+                             "host-lifecycle", "divider-lifecycle", "pull-wallpaper", "tab-updates", "origin-fallback"]
         for iteration in range(repeat):
             for case in selected:
                 print(f"GROUPING {iteration + 1}/{repeat}: {case}", flush=True)
@@ -466,7 +467,7 @@ def main():
     parser.add_argument("--grouping-only", action="store_true")
     parser.add_argument("--grouping-case", action="append", choices=["epoch", "mutations", "click", "pull-wallpaper",
                         "guards", "notify-failure", "snapshot-failure", "fields", "transition", "selection", "reentry",
-                        "host-lifecycle", "tab-updates"])
+                        "host-lifecycle", "divider-lifecycle", "tab-updates"])
     parser.add_argument("--grouping-repeat", type=int, default=1)
     parser.add_argument("--grouping-out", type=Path)
     args = parser.parse_args()

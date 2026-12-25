@@ -2,7 +2,13 @@ package com.tencent.mm.ui.conversation;
 
 /** Exact production findList name gate. Native scrolling/header counters live in ListView. */
 public final class ConversationListView extends android.widget.ListView {
-    public ConversationListView(android.content.Context context) { super(context); }
+    public final android.graphics.Paint rowFill = new android.graphics.Paint();
+    public android.graphics.Paint divider = new android.graphics.Paint();
+    public ConversationListView(android.content.Context context) {
+        super(context);
+        divider.setStrokeWidth(1f);
+        divider.setAlpha(128);
+    }
     public boolean firstLayout, headerOpen;
     public int footerChecks;
     public android.view.View actionBar;

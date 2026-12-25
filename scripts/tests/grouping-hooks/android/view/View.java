@@ -22,7 +22,7 @@ public class View {
     private OnLongClickListener longClick;
     private final List<OnAttachStateChangeListener> listeners = new ArrayList<>();
     private final ViewTreeObserver observer = new ViewTreeObserver();
-    public int layouts;
+    public int layouts, invalidations;
     public View(Context context) { this.context = context; }
     public Context getContext() { return context; }
     public Resources getResources() { return new Resources(); }
@@ -52,6 +52,7 @@ public class View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) { }
     public ViewTreeObserver getViewTreeObserver() { return observer; }
     public void requestLayout() { layouts++; }
+    public void invalidate() { invalidations++; }
     public int getWidth() { return width; }
     public int getHeight() { return height; }
     public void sizeForTest(int w, int h) { int oldw = width, oldh = height; width = w; height = h; onSizeChanged(w, h, oldw, oldh); }

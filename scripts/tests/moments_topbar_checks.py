@@ -171,6 +171,7 @@ public class ImproveSnsTimelineUI extends android.app.Activity {
             file.write_text(content, encoding="utf-8")
             files.append(file)
         files += [ROOT / "app/src/main/java/dev/weliquid/feature/HomeTopBarCards.java",
+                  ROOT / "app/src/main/java/dev/weliquid/feature/ConversationDividerGuard.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/MomentsTopBarCards.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/NativeTopBarCards.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/HeaderButtonRipple.java",

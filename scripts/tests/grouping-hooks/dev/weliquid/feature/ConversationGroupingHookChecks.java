@@ -1,6 +1,7 @@
 package dev.weliquid.feature;
 
 import android.content.Context;
+import android.graphics.Paint;
 import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
@@ -888,12 +889,93 @@ public final class ConversationGroupingHookChecks {
             case "selection": selection(); break;
             case "reentry": reentry(); break;
             case "host-lifecycle": hostLifecycle(); break;
+            case "divider-lifecycle": dividerLifecycle(); break;
             case "pull-wallpaper": pullWallpaper(); break;
             case "tab-updates": tabUpdates(); break;
             case "origin-fallback": originFallback(); break;
             default: throw new IllegalArgumentException(args[0]);
         }
     }
+    static void dividerLifecycle() throws Exception {
+        setup();
+        android.widget.FrameLayout parent = new android.widget.FrameLayout(CONTEXT);
+        com.tencent.mm.ui.conversation.ConversationListView list =
+                new com.tencent.mm.ui.conversation.ConversationListView(CONTEXT);
+        parent.addView(list, new ViewGroup.LayoutParams(400, 600));
+        ConversationGroupTabsHost host = new ConversationGroupTabsHost(list);
+        host.install();
+        hosts().put(list, new WeakReference<>(host));
+
+        list.setVisibility(View.INVISIBLE);
+        host.onPreDraw();
+        check(list.divider.getAlpha() == 0, "suppress the native hairline before the list visibility check");
+        check(list.rowFill.getAlpha() == 255, "do not change an unrelated native paint");
+        int invalidations = list.invalidations;
+        host.onPreDraw();
+        check(list.invalidations == invalidations, "unchanged frames do not invalidate the list");
+
+        list.divider.setAlpha(170);
+        host.onPreDraw();
+        check(list.divider.getAlpha() == 0, "suppress a host alpha rewrite before drawing");
+        Paint previous = list.divider;
+        list.divider = new Paint();
+        list.divider.setStrokeWidth(1f);
+        list.divider.setAlpha(190);
+        host.onPreDraw();
+        check(previous.getAlpha() == 170 && list.divider.getAlpha() == 0, "follow a replaced native paint");
+
+        list.attachedForTest(false);
+        host.onPreDraw();
+        check(list.divider.getAlpha() == 190, "detached list regains its native alpha even while the overlay is attached");
+        list.attachedForTest(true);
+        host.onPreDraw();
+        check(list.divider.getAlpha() == 0, "reattached list suppresses its divider again");
+
+        dev.weliquid.WexStore.INSTANCE.values.put(ConversationGroupingFeature.KEY_ENABLED, "false");
+        ConversationGroupingFeature.reload();
+        Handler.drainForTest();
+        host.onPreDraw();
+        check(list.divider.getAlpha() == 190, "disabling grouping restores the latest native alpha and stale callbacks leave it alone");
+
+        ConversationDividerGuard home = new ConversationDividerGuard();
+        ConversationDividerGuard groups = new ConversationDividerGuard();
+        home.hide(list);
+        groups.hide(list);
+        groups.restore();
+        check(list.divider.getAlpha() == 0, "disabling groups keeps suppression owned by the home top bar");
+        home.restore();
+        check(list.divider.getAlpha() == 190, "the remaining owner restores the original alpha");
+        groups.hide(list);
+        home.hide(list);
+        home.restore();
+        check(list.divider.getAlpha() == 0, "disabling the home underlay keeps suppression owned by groups");
+        groups.restore();
+        check(list.divider.getAlpha() == 190, "either release order preserves the original alpha");
+
+        final class LegacyList extends ListView {
+            final Paint divider = new Paint();
+            LegacyList() { super(CONTEXT); divider.setStrokeWidth(1f); }
+        }
+        LegacyList legacy = new LegacyList();
+        home.hide(legacy);
+        check(legacy.divider.getAlpha() == 0, "legacy final divider fields remain supported");
+        home.hide(list);
+        check(legacy.divider.getAlpha() == 255 && list.divider.getAlpha() == 0,
+                "switching lists restores the old list before hiding the new divider");
+        home.restore();
+
+        final class AmbiguousList extends ListView {
+            Paint first = new Paint(), second = new Paint();
+            AmbiguousList() { super(CONTEXT); first.setStrokeWidth(1f); second.setStrokeWidth(2f); }
+        }
+        AmbiguousList ambiguous = new AmbiguousList();
+        groups.hide(ambiguous);
+        check(ambiguous.first.getAlpha() == 255 && ambiguous.second.getAlpha() == 255,
+                "ambiguous stroke fields leave the host untouched");
+        groups.restore();
+        System.out.println("PASS divider-lifecycle: suppression, paint replacement, shared ownership and alpha restoration");
+    }
+
     static void pullWallpaper() throws Exception {
         setup(); initializeGeometry();
         java.lang.reflect.Field actionBarField = ConversationListBridge.class.getDeclaredField("actionBarField");

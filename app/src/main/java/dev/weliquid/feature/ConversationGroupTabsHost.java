@@ -23,6 +23,7 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     private final ConversationGroupBar bar;
     private final View card;
     private final ConversationPullWallpaperGuard wallpaperGuard = new ConversationPullWallpaperGuard();
+    private final ConversationDividerGuard dividerGuard = new ConversationDividerGuard();
     private final int[] parentPosition = new int[2], listPosition = new int[2], headerPosition = new int[2];
     private final Rect visible = new Rect();
     private ViewTreeObserver observer;
@@ -33,6 +34,7 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     private final OnAttachStateChangeListener listListener = new OnAttachStateChangeListener() {
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) {
+            dividerGuard.restore();
             // Home can stay detached while a conversation is open. Removing its header here
             // changes the native row offsets and forces a second mount on return.
             WeakReference<ListView> ref = new WeakReference<>(list);
@@ -95,6 +97,7 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     @Override protected void onDetachedFromWindow() {
         if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
         observer = null;
+        dividerGuard.restore();
         wallpaperGuard.restore();
         if (down != null) down.recycle(); down = null;
         super.onDetachedFromWindow();
@@ -108,12 +111,13 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     }
 
     @Override public boolean onPreDraw() {
-        if (disposed) {
-            if (wallpaperGuard.restore()) ConversationGroupCard.refreshGlass(card);
-            hideTabs();
-            return true;
-        }
-        if (!list.isShown() || getHeight() == 0 || !(getParent() instanceof ViewGroup)) {
+        boolean mounted = !disposed && isAttachedToWindow() && list.isAttachedToWindow() && getHeight() > 0
+                && getParent() instanceof ViewGroup && getParent() == list.getParent();
+        // The list can report hidden during a pull while its hairline still shows through the glass.
+        if (mounted) {
+            if (dividerGuard.hide(list)) ConversationGroupCard.refreshGlass(card);
+        } else dividerGuard.restore();
+        if (!mounted || !list.isShown()) {
             if (wallpaperGuard.restore()) ConversationGroupCard.refreshGlass(card);
             hideTabs();
             return true;
@@ -213,6 +217,7 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     void dispose() {
         if (disposed) return;
         disposed = true;
+        dividerGuard.restore();
         wallpaperGuard.restore();
         ConversationGroupCard.release(card);
         list.removeOnAttachStateChangeListener(listListener);
