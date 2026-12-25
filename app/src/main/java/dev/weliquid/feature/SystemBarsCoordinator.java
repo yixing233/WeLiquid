@@ -6,6 +6,7 @@ import android.graphics.Insets;
 import android.graphics.drawable.ColorDrawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -59,7 +60,8 @@ final class SystemBarsCoordinator {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 if (param.thisObject instanceof Activity) {
                     Activity activity = (Activity) param.thisObject;
-                    RESUMED.remove(activity);
+                    // A late focus callback can arrive before the next resume in multi-window mode.
+                    RESUMED.put(activity, Boolean.FALSE);
                     cancel(activity);
                 }
             }
@@ -100,7 +102,7 @@ final class SystemBarsCoordinator {
     }
 
     private static void schedule(Activity activity) {
-        if (!"com.tencent.mm".equals(activity.getPackageName())) return;
+        if (!"com.tencent.mm".equals(activity.getPackageName()) || Boolean.FALSE.equals(RESUMED.get(activity))) return;
         cancel(activity);
         Window window = activity.getWindow();
         if (window == null) return;
@@ -117,39 +119,68 @@ final class SystemBarsCoordinator {
         }
         ResumeApply apply = new ResumeApply(activity, window);
         PENDING.put(activity, apply);
-        window.getDecorView().post(apply);
+        View decor = window.getDecorView();
+        decor.getViewTreeObserver().addOnPreDrawListener(apply);
+        decor.post(apply);
     }
 
     private static void cancel(Activity activity) {
         ResumeApply pending = PENDING.remove(activity);
         if (pending != null) {
             Window window = pending.window.get();
-            if (window != null) window.getDecorView().removeCallbacks(pending);
+            if (window != null) {
+                View decor = window.getDecorView();
+                decor.removeCallbacks(pending);
+                decor.getViewTreeObserver().removeOnPreDrawListener(pending);
+            }
         }
     }
 
-    /** One coalesced queue turn, after the host's after-super window setup. No polling. */
-    private static final class ResumeApply implements Runnable {
+    /** A new decor can draw before its posted work. An attached decor can receive insets after it. */
+    private static final class ResumeApply implements Runnable, ViewTreeObserver.OnPreDrawListener {
         final WeakReference<Activity> activity;
         final WeakReference<Window> window;
+        boolean posted, drawn;
+
         ResumeApply(Activity activity, Window window) {
             this.activity = new WeakReference<>(activity);
             this.window = new WeakReference<>(window);
         }
+
         @Override public void run() {
+            posted = true;
+            apply(false);
+        }
+
+        @Override public boolean onPreDraw() {
+            Window target = window.get();
+            if (target != null) target.getDecorView().getViewTreeObserver().removeOnPreDrawListener(this);
+            drawn = true;
+            apply(true);
+            return true;
+        }
+
+        private void apply(boolean beforeDraw) {
             Activity current = activity.get();
             Window target = window.get();
             if (current == null || PENDING.get(current) != this) return;
-            PENDING.remove(current);
-            if (target == null || current.getWindow() != target || current.isDestroyed()
-                    || current.isFinishing() || !target.getDecorView().isAttachedToWindow()) return;
+            if (target == null || current.getWindow() != target || current.isDestroyed() || current.isFinishing()) {
+                cancel(current);
+                return;
+            }
             if (!WexStore.INSTANCE.getBool(KEY_ENABLED, true)) {
+                cancel(current);
                 removeChatObservers(current);
                 restoreStatus(target);
                 restore(target);
                 return;
             }
+            if (posted && drawn) PENDING.remove(current);
+            if (!target.getDecorView().isAttachedToWindow()) return;
+            // The host may repaint the strip between callbacks, in either order.
             matchNavigationBar(target, pageColor(current));
+            if (beforeDraw) return;
+            // Wallpaper changes can modify the view hierarchy, so keep them on the queue.
             if (LAUNCHER.equals(current.getClass().getName())) HomeWallpaperFeature.sync(current);
             if (target.getDecorView().hasWindowFocus()) matchHomeStatus(current, target);
         }

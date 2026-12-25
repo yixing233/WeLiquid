@@ -62,7 +62,7 @@ COMPOSE = [
     "toolbox", "keyboard", "message-circle", "layers", "wallpaper", "globe", "bug",
     "arrow-up", "external-link", "sliders-horizontal", "circle-check", "triangle-alert",
     "book-open", "heart", "scale", "git-branch", "palette", "sparkles", "shapes",
-    "cpu", "plug", "code", "file-text", "layout-grid", "circle-user",
+    "cpu", "plug", "code", "file-text", "layout-grid", "circle-user", "square-menu", "mic", "smile",
 ]
 
 NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")

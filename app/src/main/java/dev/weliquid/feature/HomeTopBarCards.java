@@ -434,8 +434,8 @@ final class HomeTopBarCards {
             String custom = WexStore.INSTANCE.getString("top_title", "");
             customTitle = custom == null ? "" : custom.trim();
         } catch (RuntimeException error) { hideTitle = false; overlayContent = false; progressiveBlur = false; customTitle = ""; }
-        glassMode = ChatGlassSurface.mode();
-        glassBlur = ChatGlassSurface.blurRadiusDp(glassMode);
+        glassMode = ChatGlassSurface.mode("home_top");
+        glassBlur = ChatGlassSurface.blurRadiusDp("home_top", glassMode);
     }
 
     private static void attach(Activity activity, int attempt) {
@@ -1508,7 +1508,7 @@ final class HomeTopBarCards {
         private float hiddenUpIndicatorAlpha = 1f;
 
         Cards(View toolbar) {
-            glass = new ChatGlassSurface(toolbar);
+            glass = new ChatGlassSurface(toolbar).material("home_top");
             density = toolbar.getResources().getDisplayMetrics().density;
         }
 
@@ -1647,17 +1647,14 @@ final class HomeTopBarCards {
             return true;
         }
 
-        /**
-         * The profile's drawn content. The profile is normally the Compose toolbar, which has no
-         * ImageView/TextView children for {@link #extent}, so with the chats title hidden the
-         * left card used to vanish. Fall back to the profile's own box: the composable is a
-         * wrap-content row with 16dp start / 4dp end padding (the name column adds 5dp more)
-         * around a 32dp avatar, so trim those and keep an avatar-high band around its centre.
-         */
+        /** Compose draws the avatar and labels itself. Its only native child can be the 18dp status icon. */
         private RectF profileExtent(View toolbar, View profile) {
-            RectF content = extent(toolbar, profile, true);
-            if (content != null) return content;
             if (profile.getWidth() <= 0 || profile.getHeight() <= 0) return null;
+            if (profile.findViewWithTag(SidePanelComposeBridge.TAG) == null) {
+                RectF content = extent(toolbar, profile, true);
+                if (content != null) return content;
+            }
+            // Trim the wrap-content row's outer padding and keep a centered band around the avatar.
             RectF box = unshiftedBounds(toolbar, profile);
             float half = 18f * density, centerY = box.centerY();
             RectF run = new RectF(box.left + 16f * density, Math.max(box.top, centerY - half),

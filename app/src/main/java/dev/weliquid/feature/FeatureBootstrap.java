@@ -109,8 +109,12 @@ public final class FeatureBootstrap {
         start("头像圆角", new Initializer() {
             @Override public void run() { AvatarCornerFeature.init(selectedHostLoader(lpparam)); }
         });
+        start("连续消息头像", () -> ChatAvatarGrouping.init(selectedHostLoader(lpparam)));
         start("加号菜单卡片", new Initializer() {
             @Override public void run() { PlusMenuCard.init(); }
+        });
+        start("消息菜单卡片", new Initializer() {
+            @Override public void run() { MessageMenuCard.init(); }
         });
         start("发现页卡片", new Initializer() {
             @Override public void run() { DiscoverPageCards.init(); }

@@ -91,7 +91,15 @@ public final class SettingsChangesChecks {
                 "location_network_enabled", "tab_bg_alpha_0", "tab_bg_alpha_3", "nav_bar_glass_mode",
                 "nav_bar_blur_radius", "nav_bar_scale", "nav_bar_use_floating", "floating_chat_header_top_gap",
                 "floating_chat_header_layout_style", "floating_chat_footer_bottom_gap", "floating_chat_footer_panel_above",
-                "avatar_corner_enabled", "avatar_corner_percent"}) {
+                "avatar_corner_enabled", "avatar_corner_percent", "chat_avatar_grouping_enabled",
+                "chat_avatar_bottom_align_enabled", "chat_message_menu_glass_enabled",
+                "chat_message_grouping_enabled", "chat_message_group_gap_dp",
+                "home_conversation_menu_glass_enabled", "home_conversation_menu_shadow_enabled",
+                "glass_component_navigation_follow_global", "glass_component_navigation_mode",
+                "glass_component_home_top_opacity", "glass_component_plus_menu_dispersion",
+                "chat_message_images_rounded", "chat_message_cards_enabled", "chat_message_cards_corner_dp",
+                "chat_message_voice_enabled", "chat_message_voice_corner_dp",
+                "chat_message_stickers_enabled", "chat_message_stickers_corner_dp"}) {
             check(SettingsChanges.saveString(key, "changed"), "immediate setting saves");
             check(!SettingsChanges.hasPending(), "immediate settings do not demand restart: " + key);
         }

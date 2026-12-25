@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "scripts/tests/text-status"
 BRIDGE_CASES = (
     "not-ready", "account-mismatch", "queued-read-revoked", "queued-open-revoked",
-    "ready-read", "ordinary-throwable", "ordinary-error", "singleton-init-failure",
+    "ready-read", "wrapped-read", "ordinary-throwable", "ordinary-error", "singleton-init-failure",
     "singleton-error", "open-throwable", "render-throwable", "listeners",
     "stale-token", "off-main-revoked", "background-rejected", "main-rejected", "main-throws",
 )

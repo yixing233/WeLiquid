@@ -69,7 +69,7 @@ public final class SidePanelComposeBridge {
         @Override public void run() { }
         @Override public void accept(Bundle input) { mainThread(); consumer.accept(new Bundle(input)); }
     }
-    private static final String TAG = "mdl_isolated_side_panel";
+    static final String TAG = "mdl_isolated_side_panel";
 
     private SidePanelComposeBridge() { }
 

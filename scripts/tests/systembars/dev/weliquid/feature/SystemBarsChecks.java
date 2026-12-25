@@ -59,6 +59,7 @@ public final class SystemBarsChecks {
             eq(0xFFFFFFFF,f.wrapper.color,"missing wrapper getter must not invoke setter");eq(0,f.wrapper.writes,"missing getter setter count");f.close();
             System.out.println("GREEN: named wrapper without getter remains untouched; actual coordinator pair");return;
         }
+        checkPageEntry();
         int checks=0;
         Fixture f=new Fixture();ChatWindowInsetsCoordinator.acquire(f.activity,2);f.resume();
         eq(0,f.window.getNavigationBarColor(),"gesture Window transparent");checks++;
@@ -166,6 +167,79 @@ public final class SystemBarsChecks {
         eq(payCtrlWrites,payActivity.window.controller.writes,"UIPageFragmentActivity performs zero controller appearance writes");checks++;
         System.out.println("GREEN: "+checks+" navigation Window/wrapper/coverage/ownership/restore assertions; both actual coordinators");
     }
+    private static void checkPageEntry() {
+        int black = 0xFF000000;
+        Fixture first = new Fixture();
+        first.window.decor.attached = false;
+        XposedBridge.call("onResume", first.activity);
+        first.window.setNavigationBarColor(black);
+        first.window.setNavigationBarDividerColor(black);
+        first.wrapper.color = black;
+        first.window.decor.attached = true;
+        first.window.decor.observer.draw();
+        eq(0, first.window.getNavigationBarColor(), "first gesture frame clears the host navigation strip before posted work");
+        eq(0, first.window.getNavigationBarDividerColor(), "first frame clears the black divider");
+        eq(0, first.wrapper.color, "first frame clears the host wrapper too");
+        int writes = first.window.writes + first.wrapper.writes;
+        first.window.decor.drain();
+        first.draw();
+        eq(writes, first.window.writes + first.wrapper.writes, "stable frames do not repaint navigation");
+        check(first.window.decor.observer.listeners.isEmpty(), "ordinary pages release the entry observer");
+        first.close();
+        eq(black, first.wrapper.color, "restore keeps the color provided after super.onResume");
+
+        Fixture repaint = new Fixture();
+        repaint.window.decor.post(() -> {
+            repaint.window.setNavigationBarColor(black);
+            repaint.wrapper.color = black;
+        });
+        XposedBridge.call("onResume", repaint.activity);
+        repaint.draw();
+        eq(0, repaint.window.getNavigationBarColor(), "posted sync still corrects host paint after the first draw");
+        eq(0, repaint.wrapper.color, "posted sync also corrects the repainted wrapper");
+        repaint.close();
+        eq(black, repaint.wrapper.color, "restoring the wrapper honors the posted host color");
+
+        Fixture late = new Fixture();
+        late.resume();
+        late.window.decor.insets.tap = 24;
+        late.window.setNavigationBarColor(black);
+        late.wrapper.color = black;
+        late.window.decor.observer.draw();
+        eq(PAGE, late.window.getNavigationBarColor(), "first draw uses final button insets after the queue ran");
+        eq(PAGE, late.wrapper.color, "late host paint is corrected before the three-button frame");
+        check(late.window.isNavigationBarContrastEnforced(), "button contrast follows the final inset");
+        check(late.window.decor.observer.listeners.isEmpty(), "queue-first entry also removes the observer");
+        late.close();
+        eq(black, late.window.getNavigationBarColor(), "restore honors a newer host navigation color");
+
+        Fixture paused = new Fixture();
+        XposedBridge.call("onResume", paused.activity);
+        XposedBridge.call("onWindowFocusChanged", paused.activity, true);
+        eq(1, paused.window.decor.observer.listeners.size(), "resume and focus share a single pending frame");
+        XposedBridge.call("onPause", paused.activity);
+        paused.draw();
+        eq(HOST_NAV, paused.window.getNavigationBarColor(), "paused page never applies pending navigation");
+        check(paused.window.decor.observer.listeners.isEmpty(), "pause removes the pending observer");
+        XposedBridge.call("onWindowFocusChanged", paused.activity, true);
+        paused.draw();
+        eq(0, paused.window.writes, "a late focus event cannot recolor a paused window");
+        eq(0, paused.wrapper.writes, "a late focus event leaves the paused wrapper alone");
+        paused.resume();
+        paused.draw();
+        eq(0, paused.window.getNavigationBarColor(), "resume allows navigation sync again");
+        paused.close();
+
+        Fixture replaced = new Fixture();
+        XposedBridge.call("onResume", replaced.activity);
+        replaced.activity.window = new Window(replaced.activity);
+        replaced.draw();
+        eq(0, replaced.window.writes, "a replaced window receives no pending navigation writes");
+        eq(0, replaced.activity.window.writes, "the replacement waits for its own entry callback");
+        check(replaced.window.decor.observer.listeners.isEmpty(), "the old window releases its observer");
+        replaced.close();
+    }
+
     static final class Home {
         final com.tencent.mm.ui.LauncherUI activity=new com.tencent.mm.ui.LauncherUI();
         final Window window=activity.getWindow();

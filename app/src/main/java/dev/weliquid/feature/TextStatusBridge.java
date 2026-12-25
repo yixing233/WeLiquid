@@ -362,12 +362,7 @@ final class TextStatusBridge {
             Object storage = accessor.invoke(service);
             Object host = latest.invoke(storage, wxid);
             if (host == null) return null;
-            Object record = host;
-            if (!recordClass.isInstance(record)) {
-                List<Field> fields = fields(host.getClass(), recordClass);
-                if (fields.size() != 1) throw new IllegalStateException("Ambiguous wrapped status record");
-                record = fields.get(0).get(host);
-            }
+            Object record = recordClass.isInstance(host) ? host : wrappedRecord(host);
             if (record == null) throw new IllegalStateException("Missing status record");
             String id = string(readField(record, "field_StatusID"));
             Object expiry = readField(record, "field_ExpireTime");
@@ -376,12 +371,27 @@ final class TextStatusBridge {
             return validStatus(id, expires, System.currentTimeMillis() / 1000) ? new Current(host, record, id, expires) : null;
         }
 
+        private Object wrappedRecord(Object host) throws IllegalAccessException {
+            // The storage wrapper holds a concrete subclass of the record declaring field_StatusID.
+            Field record = null;
+            for (Class<?> type = host.getClass(); type != null; type = type.getSuperclass()) {
+                for (Field field : type.getDeclaredFields()) {
+                    if (Modifier.isStatic(field.getModifiers()) || !recordClass.isAssignableFrom(field.getType())) continue;
+                    if (record != null) throw new IllegalStateException("Ambiguous wrapped status record");
+                    record = field;
+                }
+            }
+            if (record == null) return null;
+            record.setAccessible(true);
+            return record.get(host);
+        }
+
         Snapshot read(String wxid) throws Exception {
             Current current = current(wxid);
             if (current == null) return empty(Kind.NONE, wxid);
             Object info = topic.invoke(null, current.host, false, 1, null);
-            String label = string(description.invoke(iconHelper(), info));
-            if (label.isEmpty()) throw new IllegalStateException("Empty status label");
+            String label = info == null ? "" : string(description.invoke(iconHelper(), info));
+            if (label.trim().isEmpty()) label = "已发布状态";
             return new Snapshot(Kind.READY, wxid, current.id, label,
                     string(readField(current.record, "field_Description")), string(readField(current.record, "field_IconID")), current.expires);
         }

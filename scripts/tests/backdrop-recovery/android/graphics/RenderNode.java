@@ -19,6 +19,8 @@ public final class RenderNode {
     public void setPosition(int left, int top, int right, int bottom) {
         this.left = left; this.top = top; this.right = right; this.bottom = bottom;
     }
+    public void setUseCompositingLayer(boolean value, Paint paint) { }
+    public void setAlpha(float value) { }
     public RecordingCanvas beginRecording(int width, int height) {
         beginCalls++;
         hasDisplayList = false; displayList = List.of();

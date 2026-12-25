@@ -33,8 +33,9 @@ final class ChatGlassSurface extends Drawable {
     static final int PLAIN = 0, FROSTED = 1, LIQUID = 2;
 
     private final View consumer;
+    private final View backdropAnchor;
     private final LiquidGlassLayer glass = new LiquidGlassLayer();
-    private final Map<String, LiquidGlassLayer> regions = new LinkedHashMap<>();
+    private final Map<Object, LiquidGlassLayer> regions = new LinkedHashMap<>();
     private final LiquidGlassDecoration decoration = new LiquidGlassDecoration();
     private final RectF rect = new RectF();
     private final Rect bounds = new Rect();
@@ -49,11 +50,36 @@ final class ChatGlassSurface extends Drawable {
     private boolean dark, running;
     private int visibleHeight = -1;
     private long freshAt, scrollSignature;
+    private String materialComponent;
+    private long materialRevision = -1;
 
-    ChatGlassSurface(View consumer) { this.consumer = consumer; }
+    ChatGlassSurface(View consumer) { this(consumer, consumer); }
+
+    /** A nested control can start the backdrop search at the edge of its host card. */
+    ChatGlassSurface(View consumer, View backdropAnchor) {
+        this.consumer = consumer;
+        this.backdropAnchor = backdropAnchor;
+    }
+
+    ChatGlassSurface material(String component) { materialComponent = component; return this; }
 
     /** The same switch and blur radius the home bar reads: one material setting for both. */
     static int mode() { return BubbleSettings.readInt(NavigationBarFeature.KEY_EFFECT, LIQUID, PLAIN, LIQUID); }
+
+    static int mode(String component) {
+        GlassMaterialSettings local = GlassMaterialSettings.override(component);
+        return local == null ? mode() : local.mode;
+    }
+
+    static int blurRadiusDp(String component, int mode) {
+        GlassMaterialSettings local = GlassMaterialSettings.override(component);
+        return local == null ? blurRadiusDp(mode) : local.blur;
+    }
+
+    static int opacity(String component) {
+        GlassMaterialSettings local = GlassMaterialSettings.override(component);
+        return local == null ? opacity() : local.opacity;
+    }
 
     static int blurRadiusDp(int mode) {
         return BubbleSettings.readInt(NavigationBarFeature.KEY_BLUR, mode == FROSTED ? 25 : 8, 0, 40);
@@ -69,13 +95,29 @@ final class ChatGlassSurface extends Drawable {
         this.color = color; this.radius = radius; this.density = density > 0f ? density : 1f;
         this.dark = dark; this.mode = mode; this.blur = blurDp * this.density;
         // Read here rather than threaded through every caller: configure runs on each material refresh.
-        this.opacity = opacity();
+        this.opacity = opacity(materialComponent);
+        long revision = GlassMaterialSettings.revision();
+        if (materialRevision != revision) {
+            materialRevision = revision;
+            consumer.invalidate();
+            invalidateSelf();
+        }
     }
 
     /** A detached decoration can own a distant chat layout; source == content captures that layout directly. */
     void backdrop(View source, View content) {
         backdropSource = source == null ? null : new WeakReference<>(source);
         backdropContent = source == null || content == null ? null : new WeakReference<>(content);
+    }
+
+    private int opacityFloor;
+    void minimumOpacity(int percent) { opacityFloor = percent; }
+
+    private int insetLeft, insetTop, insetRight, insetBottom;
+    void cardInsets(int left, int top, int right, int bottom) {
+        if (insetLeft == left && insetTop == top && insetRight == right && insetBottom == bottom) return;
+        insetLeft = left; insetTop = top; insetRight = right; insetBottom = bottom;
+        invalidateSelf();
     }
 
     void visibleHeight(int height) { visibleHeight = height; }
@@ -98,19 +140,30 @@ final class ChatGlassSurface extends Drawable {
     }
 
     @Override public void draw(Canvas canvas) {
+        draw(canvas, null);
+    }
+
+    /** A compound card keeps one effect per logical region while its bounds animate. */
+    void drawRegion(Canvas canvas, int regionId) {
+        draw(canvas, Integer.valueOf(regionId));
+    }
+
+    private void draw(Canvas canvas, Integer regionId) {
         if (visibleHeight > 0 && getBounds().bottom != visibleHeight)
             setBounds(0, 0, consumer.getWidth(), visibleHeight);
         bounds.set(getBounds());
+        bounds.left += insetLeft; bounds.top += insetTop; bounds.right -= insetRight; bounds.bottom -= insetBottom;
         if (bounds.width() <= 0 || bounds.height() <= 0) return;
         rect.set(bounds.left, bounds.top, bounds.right, bounds.bottom);
         if (mode == PLAIN || !canvas.isHardwareAccelerated()) { stopSampling(); plain(canvas); return; }
         if (!directBackdropCoversCard()) { stopSampling(); plain(canvas); return; }
         if (!bind()) { plain(canvas); return; }
         keepFresh();
-        LiquidGlassLayer layer = layer();
-        boolean sampled = layer.drawBase(canvas, sampler, rect, radius, blur, mode == LIQUID, dark, density, true, opacity);
+        LiquidGlassLayer layer = layer(regionId);
+        LiquidGlassSettings optics = GlassMaterialSettings.optics(materialComponent);
+        boolean sampled = layer.drawBase(canvas, sampler, rect, radius, blur, mode == LIQUID, dark, density, true, opacityFloor > 0 ? Math.max(opacity, opacityFloor) : opacity, optics);
         if (mode == LIQUID && sampled) {
-            decoration.highlight(canvas, rect, radius, density, 0.75f, 0f, -1f, -45f);
+            decoration.highlight(canvas, rect, radius, density, 0.75f, 0f, -1f, -45f, optics);
         }
     }
 
@@ -145,8 +198,8 @@ final class ChatGlassSurface extends Drawable {
             running = true;
             return true;
         }
-        if (consumer == null || !(consumer.getParent() instanceof View)) { stop(); return false; }
-        View child = consumer;
+        if (backdropAnchor == null || !(backdropAnchor.getParent() instanceof View)) { stop(); return false; }
+        View child = backdropAnchor;
         View host = null, backer = null;
         for (int depth = 0; depth < 5 && child.getParent() instanceof View; depth++) {
             host = (View) child.getParent();
@@ -176,13 +229,16 @@ final class ChatGlassSurface extends Drawable {
         return false;
     }
 
-    private LiquidGlassLayer layer() {
+    private LiquidGlassLayer layer(Integer regionId) {
         // A footer changes size as panels open; its effect has one persistent owner.
-        if (visibleHeight >= 0) return glass;
-        String key = bounds.left + "," + bounds.top + "," + bounds.right + "," + bounds.bottom;
+        if (regionId == null && visibleHeight >= 0) return glass;
+        // Geometry is not identity during the native plus/send transition. Evicting by
+        // animated bounds can discard nodes already queued earlier in the same frame.
+        Object key = regionId != null ? regionId
+                : bounds.left + "," + bounds.top + "," + bounds.right + "," + bounds.bottom;
         LiquidGlassLayer value = regions.get(key);
         if (value == null) {
-            if (regions.size() >= 8) releaseRegions();
+            if (regionId == null && regions.size() >= 8) releaseRegions();
             value = new LiquidGlassLayer();
             regions.put(key, value);
         }

@@ -40,6 +40,8 @@ public final class FloatingChatFooterFeature {
     static final String KEY_BOTTOM_GAP = "floating_chat_footer_bottom_gap";
     static final String KEY_ELEVATION = "floating_chat_footer_elevation";
     static final String KEY_PANEL_ABOVE = "floating_chat_footer_panel_above";
+    static final String KEY_COMPONENT_GAP = "floating_chat_footer_component_gap";
+    static final String KEY_STYLE = "floating_chat_footer_layout_style";
     private static final String FOOTER = "com.tencent.mm.pluginsdk.ui.chat.ChatFooter";
     private static final String PANEL = "com.tencent.mm.pluginsdk.ui.chat.ChatFooterBottom";
     private static final String APP_PANEL = "com.tencent.mm.pluginsdk.ui.chat.AppPanel";
@@ -98,6 +100,14 @@ public final class FloatingChatFooterFeature {
                 } catch (Throwable error) { unavailable("attach-hook", error); }
             }
         });
+        optionalHook(footer, "onMeasure", new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                if (!config.enabled || !config.separated || !footer.isInstance(param.thisObject)) return;
+                State current = existing((View) param.thisObject);
+                if (current != null && current.separated != null) current.separated.beforeMeasure();
+            }
+        }, int.class, int.class);
+        hookPanelContentTransitions(footer);
         hookActivity(Activity.class);
         for (String name : new String[]{LAUNCHER_ACTIVITY, CHAT_ACTIVITY}) {
             try { hookActivity(XposedHelpers.findClass(name, loader)); }
@@ -164,12 +174,52 @@ public final class FloatingChatFooterFeature {
             });
         } catch (Throwable error) { unavailable("nav-insets", error); }
         resolveHostHooks();
+        try {
+            optionalHook(XposedHelpers.findClass(SCROLL, loader), "computeScroll", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!config.enabled || !(param.thisObject instanceof View)) return;
+                    WeakReference<State> reference = SCROLL_STATES.get((View) param.thisObject);
+                    State current = reference == null ? null : reference.get();
+                    if (current != null && current.overlay != null) current.overlay.afterNativeScroll();
+                }
+            });
+        } catch (Throwable error) { unavailable("panel-scroll-frame", error); }
         probeEnable();
     }
 
     private static void optionalHook(Class<?> type, String name, XC_MethodHook callback, Class<?>... parameters) {
         try { hook(inherited(type, name, parameters), callback); }
         catch (Throwable error) { unavailable(name, error); }
+    }
+
+    private static void hookPanelContentTransitions(Class<?> footer) {
+        // Native More/emoji helpers sequence hide -> callback -> show. Complete
+        // the outgoing fade before the helper runs so the native callback can
+        // populate the next panel in the same traversal as our height animation.
+        for (Method method : footer.getDeclaredMethods()) {
+            Class<?>[] types = method.getParameterTypes();
+            if (method.getReturnType() != void.class || types.length < 2 || types.length > 3
+                    || types[0] != boolean.class || types[1] != Runnable.class
+                    || types.length == 3 && types[2] != int.class) continue;
+            final boolean more = types.length == 3;
+            try {
+                hook(method, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                        if (!config.enabled || !Boolean.FALSE.equals(param.args[0])) return;
+                        State current = existing((View) param.thisObject);
+                        if (current == null || current.overlay == null || current.voiceInput.active()) return;
+                        View content = ChatFooterOverlay.component((View) param.thisObject,
+                                more ? APP_PANEL : "com.tencent.mm.view.SmileyPanelImpl");
+                        if (content == null) return;
+                        content.animate().cancel();
+                        content.setAlpha(0f);
+                        // Keep the helper's own visibility side effects and continuation.
+                        if (more) inherited(footer, "setAppPanelVisible", int.class).invoke(param.thisObject, View.INVISIBLE);
+                        else content.setVisibility(View.INVISIBLE);
+                    }
+                });
+            } catch (Throwable error) { unavailable("panel-content-transition", error); }
+        }
     }
 
     private static void hookActivity(Class<?> type) {
@@ -231,6 +281,8 @@ public final class FloatingChatFooterFeature {
     static int sideMarginDp() { return BubbleSettings.readInt(KEY_SIDE, 12, 0, 32); }
     static int bottomGapDp() { return BubbleSettings.readInt(KEY_BOTTOM_GAP, 8, 0, 24); }
     static int elevationDp() { return BubbleSettings.readInt(KEY_ELEVATION, 4, 0, 16); }
+    static int componentGapDp() { return BubbleSettings.readInt(KEY_COMPONENT_GAP, 8, 0, 24); }
+    static boolean separatedStyle() { return "SEPARATED".equalsIgnoreCase(WexStore.INSTANCE.getString(KEY_STYLE, "INTEGRATED")); }
     static boolean panelAbove() { return WexStore.INSTANCE.getBool(KEY_PANEL_ABOVE, true); }
 
     static void setAppPanelHeight(View app, int height, boolean relayout) throws ReflectiveOperationException {
@@ -365,9 +417,9 @@ public final class FloatingChatFooterFeature {
     }
 
     private static final class Config {
-        final boolean enabled = enabled(), panelAbove = panelAbove();
-        final int corner = cornerRadiusDp(), side = sideMarginDp(), gap = bottomGapDp(), elevation = elevationDp();
-        final int glass = ChatGlassSurface.mode(), glassBlur = ChatGlassSurface.blurRadiusDp(glass);
+        final boolean enabled = enabled(), panelAbove = panelAbove(), separated = separatedStyle();
+        final int corner = cornerRadiusDp(), side = sideMarginDp(), gap = bottomGapDp(), elevation = elevationDp(), componentGap = componentGapDp();
+        final int glass = ChatGlassSurface.mode("chat_footer"), glassBlur = ChatGlassSurface.blurRadiusDp("chat_footer", glass);
     }
 
     private static void resolveHostHooks() {
@@ -604,6 +656,7 @@ public final class FloatingChatFooterFeature {
 
     private static final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         static final State EMPTY = new State(null);
+        final ChatVoiceInputPanel voiceInput = new ChatVoiceInputPanel();
         final WeakReference<View> footerRef;
         ViewTreeObserver observer;
         View panel, appPanel, scroll, recycler, layout, appResizeView;
@@ -612,6 +665,7 @@ public final class FloatingChatFooterFeature {
         Object[] overlayNativeScrollArgs;
         PanelState panelState;
         ChatFooterOverlay overlay;
+        FloatingFooterSeparatedStyle separated;
         StripState stripState;
         Window edgeWindow, observedWindow;
         Drawable background, surface, owned;
@@ -708,6 +762,7 @@ public final class FloatingChatFooterFeature {
             applying = true;
             try {
                 capture(footer);
+                voiceInput.apply(footer);
                 View nextPanel = ChatFooterOverlay.component(footer, PANEL);
                 if (panelState != null) {
                     if (panelState.matches(footer, panel) && (nextPanel == null || nextPanel == panel)) nextPanel = panel;
@@ -1050,6 +1105,61 @@ public final class FloatingChatFooterFeature {
         }
 
         private void style(View footer) {
+            if (voiceInput.active()) {
+                if (separated != null) { separated.restore(footer); separated = null; }
+                if (surface instanceof ChatGlassSurface) ((ChatGlassSurface) surface).stop();
+                surface = null; surfaceCorner = -1;
+                voiceInput.style(footer, config.corner, config.elevation, config.glass, config.glassBlur);
+                // The native voice panel translates independently of the footer.
+                // Its surface must travel with it instead of appearing ahead of its controls.
+                if (footer.getBackground() != null) footer.setBackground(null);
+                owned = null;
+                if (footer.getOutlineProvider() != outline) footer.setOutlineProvider(outline);
+                if (footer.getClipToOutline()) footer.setClipToOutline(false);
+                if (footer.getElevation() != 0f) footer.setElevation(0f);
+                styled = true;
+                return;
+            }
+            boolean wasSeparated = separated != null;
+            boolean fromSeparated = false;
+            if (config.separated && !voiceInput.active()) {
+                if (surface instanceof ChatGlassSurface) ((ChatGlassSurface) surface).stop();
+                surface = null; surfaceCorner = -1;
+                if (separated == null) separated = new FloatingFooterSeparatedStyle(footer);
+                Drawable beforeBg = footer.getBackground();
+                if (separated.apply(footer, panel, panelOpened(), overlay,
+                        config.corner, config.componentGap, config.elevation, config.glass, config.glassBlur)) {
+                    if (styled && beforeBg != separated.drawable() && beforeBg != owned) {
+                        background = beforeBg;
+                    }
+                    owned = separated.drawable();
+                    outlineWidth = -1; outlineHeight = -1; outlineCorner = -1;
+                    styled = true;
+                    return;
+                }
+                Drawable sepDrawable = separated.drawable();
+                separated.restore(footer);
+                if (captured) {
+                    if (footer.getBackground() == null) footer.setBackground(background);
+                    footer.setOutlineProvider(outlineProvider);
+                    footer.setClipToOutline(clip);
+                    footer.setElevation(elevation);
+                }
+                if (owned == sepDrawable) owned = background;
+                fromSeparated = true;
+            } else if (wasSeparated) {
+                Drawable sepDrawable = separated.drawable();
+                separated.restore(footer);
+                separated = null;
+                if (captured) {
+                    if (footer.getBackground() == null) footer.setBackground(background);
+                    footer.setOutlineProvider(outlineProvider);
+                    footer.setClipToOutline(clip);
+                    footer.setElevation(elevation);
+                }
+                if (owned == sepDrawable) owned = background;
+                fromSeparated = true;
+            }
             int color = SettingsTheme.isDark(footer.getContext()) ? 0xFF252825 : 0xFFF7F7F7;
             float density = footer.getResources().getDisplayMetrics().density;
             int radius = Math.round(config.corner * density);
@@ -1061,7 +1171,7 @@ public final class FloatingChatFooterFeature {
                 else {
                     // A host theme change owns its own background; never freeze it as our snapshot.
                     if (styled && current != owned) background = current;
-                    surface = new ChatGlassSurface(footer);
+                    surface = new ChatGlassSurface(footer).material("chat_footer");
                     surfaceColor = 0; surfaceCorner = -1;
                 }
                 ((ChatGlassSurface) surface).configure(color, radius, density,
@@ -1089,7 +1199,7 @@ public final class FloatingChatFooterFeature {
             boolean validOutline = bounds.right > bounds.left && bounds.bottom > bounds.top;
             if (validOutline) {
                 if (footer.getOutlineProvider() != outline) {
-                    if (styled) { outlineProvider = footer.getOutlineProvider(); clip = footer.getClipToOutline(); elevation = footer.getElevation(); }
+                    if (styled && !fromSeparated) { outlineProvider = footer.getOutlineProvider(); clip = footer.getClipToOutline(); elevation = footer.getElevation(); }
                     footer.setOutlineProvider(outline);
                 }
                 if (!footer.getClipToOutline()) footer.setClipToOutline(true);
@@ -1345,6 +1455,9 @@ public final class FloatingChatFooterFeature {
             return config.enabled&&config.panelAbove&&(panelReady||overlay!=null) ? panel : null;
         }
         void beforeScroll(Object[] args) {
+            if (config.enabled && overlay != null && panelMode == 1 && args != null && args.length > 1
+                    && args[0] instanceof Integer && args[1] instanceof Boolean
+                    && overlay.nativeImeScroll((Integer) args[0])) args[1] = false;
             if (config.enabled && overlay != null && panelOpened()
                     && args != null && args.length > 0 && args[0] instanceof Integer) {
                 if (args.length == 4 && args[1] instanceof Boolean && args[2] instanceof Integer
@@ -1406,7 +1519,10 @@ public final class FloatingChatFooterFeature {
             preDrawSkips = 0;
             View footer = footerRef.get();
             try {
+                voiceInput.restore();
                 if (overlay != null) releaseOverlay();
+                Drawable ownedSeparated = separated == null ? null : separated.drawable();
+                if (separated != null) { separated.restore(footer); separated = null; }
                 restoreRecycler();
                 if (panelState != null && panel != null) {
                     if (detaching && panelState.moved) {
@@ -1424,8 +1540,9 @@ public final class FloatingChatFooterFeature {
                 panelState = null; panelReady = false;
                 if (captured && footer != null) {
                     if (surface instanceof ChatGlassSurface) ((ChatGlassSurface) surface).stop();
-                    if (footer.getBackground() == surface) footer.setBackground(background);
-                    if (footer.getOutlineProvider() == outline) {
+                    Drawable bgNow = footer.getBackground();
+                    if (bgNow == surface || (ownedSeparated != null && bgNow == null)) footer.setBackground(background);
+                    if (footer.getOutlineProvider() == outline || (ownedSeparated != null && footer.getOutlineProvider() == null)) {
                         footer.setOutlineProvider(outlineProvider); footer.setClipToOutline(clip); footer.setElevation(elevation);
                     }
                     if (marginsApplied && footer.getLayoutParams() == footerParams && footerParams != null) {

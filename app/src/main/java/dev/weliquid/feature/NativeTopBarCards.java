@@ -43,6 +43,7 @@ import dev.weliquid.WexStore;
 final class NativeTopBarCards {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Watcher> WATCHERS = new WeakHashMap<>();
+    private static final WeakHashMap<Object, Watcher> EMBEDDED_WATCHERS = new WeakHashMap<>();
     private static boolean initialized;
 
     private NativeTopBarCards() { }
@@ -77,6 +78,9 @@ final class NativeTopBarCards {
                     if (param.thisObject instanceof Activity) {
                         Watcher watcher = WATCHERS.get((Activity) param.thisObject);
                         if (watcher != null) watcher.pauseBackdrop();
+                        for (Watcher embedded : new ArrayList<>(EMBEDDED_WATCHERS.values())) {
+                            if (embedded.activity == param.thisObject) embedded.pauseBackdrop();
+                        }
                     }
                 } catch (Throwable ignored) { }
             }
@@ -84,7 +88,13 @@ final class NativeTopBarCards {
         XposedBridge.hookAllMethods(Activity.class, "onDestroy", new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 try {
-                    if (param.thisObject instanceof Activity) release((Activity) param.thisObject);
+                    if (param.thisObject instanceof Activity) {
+                        release((Activity) param.thisObject);
+                        for (Iterator<Watcher> it = EMBEDDED_WATCHERS.values().iterator(); it.hasNext();) {
+                            Watcher embedded = it.next();
+                            if (embedded.activity == param.thisObject) { embedded.dispose(); it.remove(); }
+                        }
+                    }
                 } catch (Throwable ignored) { }
             }
         });
@@ -110,7 +120,9 @@ final class NativeTopBarCards {
         MAIN.post(() -> {
             try {
                 boolean on = enabled();
-                for (Watcher watcher : new ArrayList<>(WATCHERS.values())) {
+                List<Watcher> watchers = new ArrayList<>(WATCHERS.values());
+                watchers.addAll(EMBEDDED_WATCHERS.values());
+                for (Watcher watcher : watchers) {
                     if (!on) watcher.clearDressing();
                     else if (watcher.toolbar != null && watcher.toolbar.isAttachedToWindow()) {
                         watcher.onPreDraw();
@@ -144,6 +156,25 @@ final class NativeTopBarCards {
         if (watcher != null) watcher.dispose();
     }
 
+    /** VAS pages share LauncherUI but own a separate toolbar and content subtree. */
+    static void syncEmbedded(Object owner, Activity activity, View root) {
+        Watcher watcher = EMBEDDED_WATCHERS.get(owner);
+        if (watcher == null || watcher.scopeRoot != root) {
+            releaseEmbedded(owner);
+            watcher = new Watcher(activity, root);
+            EMBEDDED_WATCHERS.put(owner, watcher);
+        }
+        if (watcher.toolbar == null || !watcher.toolbar.isAttachedToWindow()) watcher.discover(0);
+        else {
+            watcher.ensureObserver(); watcher.onPreDraw(); watcher.refreshGlass();
+        }
+    }
+
+    static void releaseEmbedded(Object owner) {
+        Watcher watcher = EMBEDDED_WATCHERS.remove(owner);
+        if (watcher != null) watcher.dispose();
+    }
+
     private static void log(String message) {
         try { XposedBridge.log("WEX: 次级顶栏: " + message); }
         catch (Throwable ignored) { }
@@ -151,17 +182,20 @@ final class NativeTopBarCards {
 
     private static final class Watcher implements ViewTreeObserver.OnPreDrawListener {
         final Activity activity;
+        final View scopeRoot;
         View toolbar;
         ViewTreeObserver observer;
         Dressing dressing;
         int preDrawSkips;
 
-        Watcher(Activity activity) { this.activity = activity; }
+        Watcher(Activity activity) { this(activity, null); }
+        Watcher(Activity activity, View scopeRoot) { this.activity = activity; this.scopeRoot = scopeRoot; }
 
         void discover(int attempt) {
-            if (WATCHERS.get(activity) != this || activity.isFinishing() || activity.isDestroyed()
+            if ((WATCHERS.get(activity) != this && !EMBEDDED_WATCHERS.containsValue(this))
+                    || activity.isFinishing() || activity.isDestroyed()
                     || activity.getWindow() == null) return;
-            View decor = activity.getWindow().getDecorView();
+            View decor = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
             toolbar = findTopBar(decor);
             if (toolbar == null || !toolbar.isAttachedToWindow()) {
                 if (attempt < 10) MAIN.postDelayed(() -> discover(attempt + 1), 150L);
@@ -207,7 +241,8 @@ final class NativeTopBarCards {
                     clearDressing();
                     preDrawSkips = 0;
                 } else {
-                    if (dressing == null) dressing = new Dressing(activity, toolbar, activity.findViewById(android.R.id.content));
+                    if (dressing == null) dressing = new Dressing(activity, toolbar,
+                            scopeRoot != null ? scopeRoot : activity.findViewById(android.R.id.content), scopeRoot);
                     boolean layoutMutated = dressing.update(icons);
                     if (layoutMutated && preDrawSkips < 4) {
                         preDrawSkips++;
@@ -216,7 +251,8 @@ final class NativeTopBarCards {
                     preDrawSkips = 0;
                 }
             } catch (Throwable ignored) {
-                release(activity);
+                if (scopeRoot == null) release(activity);
+                else clearDressing();
             }
             return true;
         }
@@ -277,6 +313,14 @@ final class NativeTopBarCards {
 
         int backId = decor.getResources().getIdentifier("actionbar_up_indicator", "id", "com.tencent.mm");
         View back = backId == 0 ? null : decor.findViewById(backId);
+        if (back == null) {
+            // Permission detail uses its own title/back frame rather than an ActionBar.
+            View permissionBar = decor.findViewById(0x7f09692e);
+            View permissionBack = permissionBar == null ? null : permissionBar.findViewById(0x7f09070a);
+            if (permissionBack instanceof ImageView && permissionBack.isClickable() && visible(permissionBack)) {
+                back = permissionBack;
+            }
+        }
         if (back == null || !visible(back)
                 || findAncestor(back, "com.tencent.kinda.framework.app.KindaPlatformLayout") != null) return null;
         View content = decor.findViewById(android.R.id.content);
@@ -746,7 +790,8 @@ final class NativeTopBarCards {
 
     static final class Dressing extends Drawable {
         final Activity activity;
-        final View toolbar, decorView;
+        final View toolbar, decorView, scopeRoot;
+        final boolean fullscreenGallery;
         View container, content, overlayLayout, barBranch;
         ViewGroup sharedParent;
         final ProgressiveTopBlur band = new ProgressiveTopBlur();
@@ -781,13 +826,24 @@ final class NativeTopBarCards {
         boolean active, overlay, promoted, statusOwned;
         String lastDiagSig;
         int diagCount;
+        int profileReservedInset;
 
         Dressing(Activity activity, View toolbar, View hintContent) {
+            this(activity, toolbar, hintContent, null);
+        }
+
+        Dressing(Activity activity, View toolbar, View hintContent, View scopeRoot) {
             this.activity = activity;
             this.toolbar = toolbar;
+            this.scopeRoot = scopeRoot;
             this.decorView = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+            String page = activity.getClass().getName();
+            fullscreenGallery = page.equals("com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI")
+                    || page.equals("com.tencent.mm.plugin.gallery.ui.ImagePreviewUI")
+                    || page.equals("com.tencent.mm.plugin.subapp.ui.gallery.GestureGalleryUI")
+                    || page.equals("com.tencent.mm.plugin.sns.ui.SnsGalleryUI");
             resolveHierarchy(hintContent);
-            glass = new ChatGlassSurface(toolbar);
+            glass = new ChatGlassSurface(toolbar).material("native_top");
             bandBackdrop = new ChatGlassSurface(toolbar);
             float density = density();
             bandBackdrop.configure(0, 0f, density, false, ChatGlassSurface.FROSTED, 0);
@@ -797,10 +853,11 @@ final class NativeTopBarCards {
             }
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(Math.max(1f, density));
-            for (View view = toolbar; view instanceof ViewGroup && clips.size() < 10; view = parent(view)) {
+            for (View view = toolbar; view != decorView && view instanceof ViewGroup && clips.size() < 10; view = parent(view)) {
                 ClipState state = new ClipState((ViewGroup) view);
                 state.release();
                 clips.add(state);
+                if (view == scopeRoot) break;
             }
         }
 
@@ -816,6 +873,7 @@ final class NativeTopBarCards {
             sharedParent = null;
 
             View ov = findAncestor(toolbar, "androidx.appcompat.widget.ActionBarOverlayLayout");
+            if (scopeRoot != null && !contains(scopeRoot, ov)) ov = null;
             if (ov instanceof ViewGroup) {
                 ViewGroup ovGroup = (ViewGroup) ov;
                 overlayLayout = ovGroup;
@@ -842,7 +900,13 @@ final class NativeTopBarCards {
                     }
                 }
                 resolvedContent = byId != null ? byId : (best != null ? best : bestAny);
-            } else {
+            }
+            if (resolvedContent == null) {
+                // VAS Activities put both the custom bar and its body inside the outer
+                // ActionBarOverlayLayout's content branch. Resolve their nearer siblings.
+                overlayLayout = null;
+                sharedParent = null;
+                barBranch = null;
                 View rootContent = hintContent != null ? hintContent : activity.findViewById(android.R.id.content);
                 if (rootContent != null && !contains(rootContent, toolbar)) {
                     resolvedContent = rootContent;
@@ -859,7 +923,7 @@ final class NativeTopBarCards {
                     View branch = toolbar;
                     int minWidth = Math.round(toolbar.getWidth() * 0.85f);
                     int minHeight = Math.max(toolbar.getHeight(), 1) * 2;
-                    while (parent(branch) instanceof ViewGroup && branch != decorView) {
+                    while (parent(branch) instanceof ViewGroup && branch != decorView && branch != scopeRoot) {
                         ViewGroup group = (ViewGroup) parent(branch);
                         View best = null;
                         long bestArea = -1L;
@@ -898,12 +962,16 @@ final class NativeTopBarCards {
             for (int i = 0; i < root.getChildCount(); i++) queue.addLast(root.getChildAt(i));
             for (int visited = 0; !queue.isEmpty() && visited < 64; visited++) {
                 View view = queue.removeFirst();
-                if (!visible(view)) continue;
-                if (view instanceof ViewGroup && !(view instanceof EditText) && !view.isClickable()
+                // Collapsing titles can start at alpha=0 while their opaque background fades in later.
+                if (!view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) continue;
+                if ((view instanceof ViewGroup || view instanceof TextView)
+                        && !(view instanceof EditText) && !view.isClickable()
                         && view.getWidth() >= minW && view.getHeight() >= minH) {
                     out.add(view);
-                    ViewGroup group = (ViewGroup) view;
-                    for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+                    if (view instanceof ViewGroup) {
+                        ViewGroup group = (ViewGroup) view;
+                        for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+                    }
                 }
             }
         }
@@ -940,10 +1008,19 @@ final class NativeTopBarCards {
             return true;
         }
 
+        private boolean overlayIsDark() {
+            if (!promoted && !fullscreenGallery) return SettingsTheme.isDark(toolbar.getContext());
+            return barIsDark(toolbar.getContext());
+        }
+
         private boolean barIsDark(Context context) {
             Drawable bg = isOpaque(toolbarBackground) ? toolbarBackground
                     : (isOpaque(containerBackground) ? containerBackground : null);
-            if (bg == null) {
+            if (fullscreenGallery) {
+                // Previews default to a dark canvas independently of the app's day/night mode.
+                bg = content == null ? null : content.getBackground();
+                if (!(bg instanceof ColorDrawable) || !isOpaque(bg)) return true;
+            } else if (bg == null) {
                 List<View> chrome = new ArrayList<>();
                 collectChromeTargets(chrome);
                 for (View view : chrome) {
@@ -986,6 +1063,13 @@ final class NativeTopBarCards {
             content.getLocationInWindow(at);
             toolbar.getLocationInWindow(origin);
             int contentTop = at[1] + content.getPaddingTop();
+            // A ScrollView can itself be the content root. Our added clearance moves its
+            // first child, not its drawing viewport (clipToPadding=false).
+            int[] padding = pads.get(content);
+            if (padding != null && content instanceof ViewGroup && !((ViewGroup) content).getClipToPadding()
+                    && content.getPaddingTop() == padding[1]) {
+                contentTop -= padding[1] - padding[0];
+            }
             int contentBottom = at[1] + content.getHeight() - content.getPaddingBottom();
             int toolbarTop = origin[1];
             int toolbarBottom = origin[1] + toolbar.getHeight();
@@ -1017,7 +1101,7 @@ final class NativeTopBarCards {
 
         private boolean liftAncestors(View scroller) {
             boolean mutated = false;
-            for (View current = parent(scroller); current != null; current = parent(current)) {
+            for (View current = parent(scroller); current != null && contains(content, current); current = parent(current)) {
                 int topPad = current.getPaddingTop();
                 int[] saved = lifted.get(current);
                 if (topPad > 0 || saved != null) {
@@ -1062,7 +1146,7 @@ final class NativeTopBarCards {
             }
             int[] state = pads.get(view);
             int prevTop = view.getPaddingTop();
-            int clampedInset = Math.max(0, inset);
+            int clampedInset = Math.max(0, inset - profileHeaderInset(view, density));
             if (state == null) {
                 state = new int[]{prevTop, Integer.MIN_VALUE, view.getClipToPadding() ? 1 : 0, ANCHOR_BUDGET, clampedInset};
                 pads.put(view, state);
@@ -1085,6 +1169,20 @@ final class NativeTopBarCards {
                 if (anchorTopIfAtStart(view, wanted, state, density)) changed = true;
             }
             return changed;
+        }
+
+        private int profileHeaderInset(ViewGroup scroller, float density) {
+            // NormalProfileHeaderPreference already includes its own action-bar clearance.
+            // Keep the status strip and the native 16dp content gap; reserve the bar only once.
+            if (content == null || content.findViewById(0x7f0947e0) == null) return 0;
+            View header = scroller.findViewById(0x7f0915b1);
+            View details = scroller.findViewById(0x7f0915ad);
+            if (header == null || details == null || !contains(header, details)) return profileReservedInset;
+            int clearance = 0;
+            for (View current=details; current!=null && current!=header; current=parent(current)) clearance+=current.getTop();
+            int barHeight = Math.max(0,toolbar.getHeight()-toolbar.getPaddingTop()-toolbar.getPaddingBottom());
+            profileReservedInset = Math.min(barHeight,Math.max(0,clearance-Math.round(16f*density)));
+            return profileReservedInset;
         }
 
         private static int recyclerChildPosition(ViewGroup rv, View child) {
@@ -1314,7 +1412,8 @@ final class NativeTopBarCards {
             if (at[1] <= 0) return false;
             int strip = statusBarInset();
             int tol = Math.round(4f * density);
-            for (View anc = parent(content); anc != null && anc != decorView; anc = parent(anc)) {
+            for (View anc = parent(content); anc != null && anc != decorView
+                    && (scopeRoot == null || contains(scopeRoot, anc)); anc = parent(anc)) {
                 if ("com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout".equals(anc.getClass().getName())) return true;
                 if (anc.getPaddingTop() > 0 && (strip <= 0 || anc.getPaddingTop() <= strip + Math.round(16f * density))) {
                     return true;
@@ -1333,6 +1432,7 @@ final class NativeTopBarCards {
 
         private View findSpacerAbove(View anc, int strip, int tol) {
             View p = parent(anc);
+            if (scopeRoot != null && !contains(scopeRoot, p)) return null;
             if (!(p instanceof ViewGroup)) return null;
             ViewGroup group = (ViewGroup) p;
             int ancTop = NavigationBottomSpace.layoutTop(anc);
@@ -1455,7 +1555,8 @@ final class NativeTopBarCards {
             int tol = Math.round(4f * density);
             int maxPad = strip + Math.round(16f * density);
             View anc = parent(content);
-            for (int depth = 0; anc != null && anc != decorView && depth < 10; depth++, anc = parent(anc)) {
+            for (int depth = 0; anc != null && anc != decorView && depth < 10
+                    && (scopeRoot == null || contains(scopeRoot, anc)); depth++, anc = parent(anc)) {
                 if ("com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout".equals(anc.getClass().getName())) {
                     if (!edgeWrapperOwned) {
                         edgeWrapper = anc;
@@ -1546,7 +1647,7 @@ final class NativeTopBarCards {
                     if (bg != null) { entry.setValue(bg); mask.setBackground(null); }
                 }
                 toolbar.getLocationInWindow(origin);
-                View maskRoot = decorView != null ? decorView : content;
+                View maskRoot = scopeRoot != null ? scopeRoot : decorView != null ? decorView : content;
                 View skipBranch = barBranch != null ? barBranch : container;
                 findStatusMasks(maskRoot, skipBranch, origin[1] + toolbar.getPaddingTop());
             }
@@ -1585,7 +1686,7 @@ final class NativeTopBarCards {
         }
 
         boolean update(List<View> icons) {
-            if (this.content == null || !this.content.isAttachedToWindow()) resolveHierarchy(null);
+            if (this.content == null || !this.content.isAttachedToWindow()) resolveHierarchy(scopeRoot);
             if (toolbar.getBackground() != this) {
                 toolbarBackground = toolbar.getBackground();
                 if (toolbarBackground != null) toolbarBackground.setBounds(0, 0, toolbar.getWidth(), toolbar.getHeight());
@@ -1726,7 +1827,7 @@ final class NativeTopBarCards {
                     content.getLocationInWindow(at);
                     newTop = Math.max(-origin[1], at[1] - origin[1]);
                     glass.backdrop(content, content);
-                    if (progressiveEnabled() && ChatGlassSurface.mode() == ChatGlassSurface.PLAIN) {
+                    if (progressiveEnabled() && ChatGlassSurface.mode("native_top") == ChatGlassSurface.PLAIN) {
                         bandBackdrop.backdrop(content, content);
                     } else {
                         bandBackdrop.stop();
@@ -1798,7 +1899,7 @@ final class NativeTopBarCards {
                         cx[i] = Math.max(cx[i], cx[i - 1] + 2f * r + gap);
                     }
                 }
-                boolean darkPress = promoted ? barIsDark(toolbar.getContext()) : SettingsTheme.isDark(toolbar.getContext());
+                boolean darkPress = overlayIsDark();
                 Set<View> activeIcons = new HashSet<>();
                 Set<View> livePress = new HashSet<>();
                 buttonIcons.clear();
@@ -1930,11 +2031,9 @@ final class NativeTopBarCards {
             try {
                 float density = density();
                 if (overlay) {
-                    boolean dark = promoted
-                            ? barIsDark(toolbar.getContext())
-                            : SettingsTheme.isDark(toolbar.getContext());
-                    int material = ChatGlassSurface.mode();
-                    int blur = ChatGlassSurface.blurRadiusDp(material);
+                    boolean dark = overlayIsDark();
+                    int material = ChatGlassSurface.mode("native_top");
+                    int blur = ChatGlassSurface.blurRadiusDp("native_top", material);
                     if (progressiveEnabled()) {
                         ViewBackdropSampler bandSampler = material != ChatGlassSurface.PLAIN
                                 ? glass.sharedSampler() : bandBackdrop.sharedSampler();

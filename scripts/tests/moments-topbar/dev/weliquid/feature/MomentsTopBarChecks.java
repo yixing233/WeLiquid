@@ -73,6 +73,7 @@ public final class MomentsTopBarChecks {
         check(camera.colorWrites == colorWrites, "stable icon state never invalidates every frame");
         check(back.getTranslationX() == leftTranslation && camera.getTranslationX() == rightTranslation, "repeated frames do not accumulate translation");
         check(!bar.getClipChildren() && !bar.getClipToPadding(), "gradient reaches the status bar beyond toolbar bounds");
+        check(decor.getClipChildren() && decor.getClipToPadding(), "Moments keeps window clipping");
         session.cards.draw(new Canvas());
         check(session.cards.cameraGlyph != null && session.cards.glyphColor == 0xFF191919,
                 "camera glyph is drawn by the independent card layer");
@@ -134,11 +135,15 @@ public final class MomentsTopBarChecks {
         Activity unrelated = new Activity(); XposedBridge.invoke(unrelated, "onResume", new Class<?>[0]); Handler.drain();
         check(unrelated.getWindow().getDecorView().getViewTreeObserver().listeners.isEmpty(), "other activities are untouched");
         nativeBarsOpaque();
-        nativeBarsOverlay();
+        nativeBarsOverlay(new Activity(), false);
+        nativeBarsOverlay(new com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI(), true);
         nativeBarsPromotedOverlay();
         nativeBarsSafeFallbacks();
         nativeBarsFrostedAndChromePromotion();
         nativeBarsEmbeddedCustomBarPromotion();
+        permissionToolbarDiscovery();
+        embeddedFriendsToolbar();
+        vasActivityNestedToolbar();
         nativeBarsTransientHidePreservesCards();
         nativeBarsEdgeToEdgeStatusBarExtension();
         homeTopBarCards();
@@ -227,8 +232,7 @@ public final class MomentsTopBarChecks {
                 "destroy restores the native tab, icon shift and detaches its observer");
     }
 
-    private static void nativeBarsOverlay() throws Throwable {
-        Activity activity = new Activity();
+    private static void nativeBarsOverlay(Activity activity, boolean gallery) throws Throwable {
         ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
         ViewGroup content = new ViewGroup(activity); content.setId(android.R.id.content);
         ActionBarContainer container = new ActionBarContainer(activity);
@@ -253,6 +257,16 @@ public final class MomentsTopBarChecks {
         dressing.draw(new Canvas());
         check(dressing.bandBackdrop.running && dressing.band.draws > 0,
                 "the hardware band requests backdrop and draws in overlay mode");
+        check(dressing.band.dark == gallery, "dark fullscreen album uses dark blur even with light app theme");
+        check(decor.getClipChildren() && decor.getClipToPadding(), "native bar keeps window clipping");
+        if (gallery) {
+            content.setBackground(new ColorDrawable(0xFFF7F7F7));
+            dressing.draw(new Canvas());
+            check(!dressing.band.dark, "an explicitly light album canvas keeps a light blur");
+            content.setBackground(new ColorDrawable(0xFF333333));
+            dressing.draw(new Canvas());
+            check(dressing.band.dark, "album blur follows a switch back to the dark canvas");
+        }
         XposedBridge.invoke(activity, "onPause", new Class<?>[0]);
         check(toolbar.getBackground() == dressing && dressing.overlay && dressing.bandBackdrop.running,
                 "pause preserves transparent overlay bar cards");
@@ -371,6 +385,16 @@ public final class MomentsTopBarChecks {
         dressing.draw(new Canvas());
         check(toolbar.getBackground() == dressing && dressing.band.draws > 1 && dressing.bandBackdrop.running,
                 "returning via post-resume reuses dressing without flickering back to native");
+
+        View profileMarker=new View(activity);profileMarker.setId(0x7f0947e0);content.addView(profileMarker);
+        ViewGroup profileHeader=new ViewGroup(activity);profileHeader.setId(0x7f0915b1);
+        View details=new View(activity);details.setId(0x7f0915ad);profileHeader.addView(details);list.addView(profileHeader);
+        int nativeGap=Math.round(16*activity.getResources().getDisplayMetrics().density);
+        profileHeader.layout(0,88,400,400);details.layout(0,64+nativeGap,400,300);
+        listener.onPreDraw();listener.onPreDraw();
+        check(list.getPaddingTop()==24,"profile header's native action-bar clearance is not reserved twice");
+        list.removeView(profileHeader);listener.onPreDraw();
+        check(list.getPaddingTop()==24,"scrolling profile header offscreen keeps the corrected inset stable");
 
         XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
         check(toolbar.getBackground() == nativeToolbarBg && container.getBackground() == nativeContainerBg
@@ -506,7 +530,7 @@ public final class MomentsTopBarChecks {
         contentFrame.addView(frosted);
 
         ActionBarContainer bar = new ActionBarContainer(activity);
-        android.graphics.drawable.LayerDrawable barBg = new android.graphics.drawable.LayerDrawable();
+        android.graphics.drawable.LayerDrawable barBg = new android.graphics.drawable.LayerDrawable(new Drawable[0]);
         bar.setBackground(barBg);
         Toolbar toolbar = new Toolbar(activity);
         toolbar.setBackground(null);
@@ -597,6 +621,121 @@ public final class MomentsTopBarChecks {
         XposedBridge.invoke(frosted, "setPadding",
                 new Class<?>[]{int.class, int.class, int.class, int.class}, 0, 300, 0, 0);
         check(frosted.getPaddingTop() == 300, "subpage padding guard detaches cleanly on destroy");
+    }
+
+    private static void permissionToolbarDiscovery() throws Throwable {
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED, true);
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_OVERLAY, true);
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE, true);
+        Activity activity=new Activity();ViewGroup decor=(ViewGroup)activity.getWindow().getDecorView();
+        android.widget.FrameLayout content=new android.widget.FrameLayout(activity);content.setId(android.R.id.content);
+        android.widget.FrameLayout page=new android.widget.FrameLayout(activity);
+        int[] scrollPosition={0};
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity) {
+            @Override public int getScrollY(){return scrollPosition[0];}
+        };
+        ViewGroup outer=new android.widget.FrameLayout(activity);outer.setId(0x7f09692e);
+        ViewGroup toolbar=new android.widget.FrameLayout(activity);
+        TextView title=new TextView(activity);title.setText("Location");title.setAlpha(0f);
+        Drawable titleBg=new ColorDrawable(0xFFFFFFFF);title.setBackground(titleBg);
+        TextView body=new TextView(activity);body.setText("Permission settings");scroll.addView(body);
+        ImageView back=new ImageView(activity);back.setId(0x7f09070a);back.setClickable(true);
+        back.setImageDrawable(new ColorDrawable(-1));
+        decor.addView(content);content.addView(page);page.addView(scroll);page.addView(outer);
+        outer.addView(toolbar);toolbar.addView(title);toolbar.addView(back);
+        decor.layout(0,0,400,800);content.layout(0,0,400,800);page.layout(0,0,400,800);
+        scroll.layout(0,0,400,800);outer.layout(0,24,400,72);toolbar.layout(0,0,400,48);
+        body.layout(0,0,400,1200);
+        title.layout(0,0,400,48);back.layout(8,12,32,36);decor.attach();
+        check(NativeTopBarCards.findTopBar(decor)==toolbar,"permission frame toolbar is discovered by its verified back image");
+        check(NativeTopBarCards.iconTargets(toolbar).contains(back),"permission back image receives glass action styling");
+        XposedBridge.invoke(activity,"onPostResume",new Class<?>[0]);
+        check(toolbar.getBackground() instanceof NativeTopBarCards.Dressing,"permission toolbar enters shared dressing pipeline");
+        check(title.getAlpha()==0f,"expanded permission hero retains native title visibility");
+        NativeTopBarCards.Dressing dressing=(NativeTopBarCards.Dressing)toolbar.getBackground();
+        android.view.ViewTreeObserver.OnPreDrawListener listener=toolbar.getViewTreeObserver().listeners.get(0);
+        for(int frame=0;frame<4;frame++) listener.onPreDraw();
+        check(scroll.getPaddingTop()==72 && !scroll.getClipToPadding() && dressing.overlay,
+                "scroll-root permission page keeps its overlay after adding status and toolbar clearance");
+        check(title.getBackground()==null && title.getAlpha()==0f,
+                "expanded title background is cleared without changing native fade visibility");
+        title.setAlpha(1f);scrollPosition[0]=260;listener.onPreDraw();
+        dressing.draw(new Canvas());
+        check(dressing.overlay && dressing.band.draws>0 && dressing.band.top==-24,
+                "scrolling permission content retains blur through the entire system status bar");
+        check(title.getBackground()==null && title.getAlpha()==1f && scroll.getScrollY()==260,
+                "collapsed title has no opaque slab and redraw preserves scroll position");
+        XposedBridge.invoke(activity,"onDestroy",new Class<?>[0]);
+        check(toolbar.getBackground()==null && title.getBackground()==titleBg && scroll.getPaddingTop()==0
+                        && scroll.getClipToPadding(),"permission toolbar teardown restores native background and scroll insets");
+    }
+
+    private static void embeddedFriendsToolbar() throws Throwable {
+        LauncherUI activity=new LauncherUI();ViewGroup decor=(ViewGroup)activity.getWindow().getDecorView();
+        android.widget.FrameLayout host=new android.widget.FrameLayout(activity);host.setId(android.R.id.content);
+        android.widget.FrameLayout root=new android.widget.FrameLayout(activity);
+        android.widget.ListView list=new android.widget.ListView(activity);
+        ViewGroup toolbar=new android.widget.FrameLayout(activity);
+        ViewGroup back=new android.widget.FrameLayout(activity);back.setId(700);back.setClickable(true);
+        ImageView icon=new ImageView(activity);icon.setImageDrawable(new ColorDrawable(-1));back.addView(icon);
+        toolbar.addView(back);Drawable barBg=new ColorDrawable(0xFFFFFFFF);toolbar.setBackground(barBg);
+        View homeStatus=new View(activity),pageStatus=new View(activity);
+        Drawable homeBg=new ColorDrawable(0xFFEDEDED),pageBg=new ColorDrawable(0xFFFFFFFF);
+        homeStatus.setBackground(homeBg);pageStatus.setBackground(pageBg);
+        decor.addView(host);host.addView(homeStatus);host.addView(root);
+        root.addView(list);root.addView(pageStatus);root.addView(toolbar);
+        decor.layout(0,0,400,800);host.layout(0,0,400,800);root.layout(0,0,400,800);
+        list.layout(0,0,400,800);homeStatus.layout(0,0,400,24);pageStatus.layout(0,0,400,24);
+        toolbar.layout(0,24,400,72);back.layout(0,0,40,48);icon.layout(8,12,32,36);decor.attach();
+        host.setPadding(0,7,0,0);
+        boolean hostClip=host.getClipChildren();Object owner=new Object();
+        NativeTopBarCards.syncEmbedded(owner,activity,root);
+        NativeTopBarCards.Dressing dressing=(NativeTopBarCards.Dressing)toolbar.getBackground();
+        android.view.ViewTreeObserver.OnPreDrawListener listener=toolbar.getViewTreeObserver().listeners.get(0);
+        listener.onPreDraw();listener.onPreDraw();
+        check(dressing.overlay && dressing.buttons.size()==1 && list.getPaddingTop()==72,
+                "embedded add friends page receives floating back action and scroll clearance");
+        check(homeStatus.getBackground()==homeBg && host.getClipChildren()==hostClip && host.getPaddingTop()==7
+                        && pageStatus.getBackground()==null,
+                "embedded toolbar changes only its own status mask and clipping subtree");
+        NativeTopBarCards.syncEmbedded(owner,activity,root);
+        check(toolbar.getBackground()==dressing,"embedded resume retains existing dressing");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED,false);
+        NativeTopBarCards.refresh();Handler.drain();
+        check(toolbar.getBackground()==barBg && list.getPaddingTop()==0 && pageStatus.getBackground()==pageBg,
+                "top bar switch restores embedded native toolbar and mask");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED,true);
+        NativeTopBarCards.refresh();Handler.drain();
+        check(toolbar.getBackground() instanceof NativeTopBarCards.Dressing,"top bar switch reapplies embedded dressing");
+        NativeTopBarCards.releaseEmbedded(owner);
+        check(toolbar.getBackground()==barBg && list.getPaddingTop()==0 && list.getClipToPadding()
+                        && pageStatus.getBackground()==pageBg && homeStatus.getBackground()==homeBg
+                        && toolbar.getViewTreeObserver().listeners.isEmpty(),
+                "leaving add friends restores native state and removes its observer");
+    }
+
+    private static void vasActivityNestedToolbar() throws Throwable {
+        Activity activity=new Activity();ViewGroup decor=(ViewGroup)activity.getWindow().getDecorView();
+        ActionBarOverlayLayout outer=new ActionBarOverlayLayout(activity);
+        android.widget.FrameLayout root=new android.widget.FrameLayout(activity);root.setId(android.R.id.content);
+        android.widget.FrameLayout body=new android.widget.FrameLayout(activity);
+        android.widget.ListView list=new android.widget.ListView(activity);body.addView(list);
+        ViewGroup toolbar=new android.widget.FrameLayout(activity);toolbar.setBackground(new ColorDrawable(0xFFFFFFFF));
+        ViewGroup back=new android.widget.FrameLayout(activity);back.setId(700);back.setClickable(true);
+        ImageView icon=new ImageView(activity);icon.setImageDrawable(new ColorDrawable(-1));back.addView(icon);toolbar.addView(back);
+        decor.addView(outer);outer.addView(root);root.addView(body);root.addView(toolbar);
+        decor.layout(0,0,400,800);outer.layout(0,0,400,800);root.layout(0,0,400,800);
+        body.layout(0,0,400,800);list.layout(0,0,400,800);toolbar.layout(0,24,400,72);
+        back.layout(0,0,40,48);icon.layout(8,12,32,36);decor.attach();
+        XposedBridge.invoke(activity,"onPostResume",new Class<?>[0]);
+        NativeTopBarCards.Dressing dressing=(NativeTopBarCards.Dressing)toolbar.getBackground();
+        toolbar.getViewTreeObserver().listeners.get(0).onPreDraw();
+        check(dressing.content==body && dressing.overlayLayout==null && dressing.overlay,
+                "VAS custom toolbar resolves the inner body when outer overlay has no separate content sibling");
+        dressing.draw(new Canvas());
+        check(dressing.band.top==-24 && dressing.band.draws>0 && list.getPaddingTop()==72,
+                "VAS about page renders progressive blur through status area and offsets first content");
+        XposedBridge.invoke(activity,"onDestroy",new Class<?>[0]);
     }
 
     private static void nativeBarsEmbeddedCustomBarPromotion() throws Throwable {
@@ -925,6 +1064,11 @@ public final class MomentsTopBarChecks {
         Toolbar toolbar = new Toolbar(activity);
         ViewGroup profile = new ViewGroup(activity);
         profile.setTag("w\u0435\u0445_top_profile");
+        ViewGroup compose = new ViewGroup(activity);
+        compose.setTag(SidePanelComposeBridge.TAG);
+        ImageView statusIcon = new ImageView(activity);
+        profile.addView(compose);
+        compose.addView(statusIcon);
         ViewGroup menuView = new ViewGroup(activity);
         ViewGroup searchAction = new ViewGroup(activity); searchAction.setClickable(true);
         WeImageView searchIcon = new WeImageView(activity); searchIcon.setImageDrawable(new ColorDrawable(-1));
@@ -938,6 +1082,8 @@ public final class MomentsTopBarChecks {
         decor.layout(0, 0, 1200, 2670);
         toolbar.layout(0, 134, 1200, 278);
         profile.layout(0, 12, 300, 132);
+        compose.layout(0, 0, 300, 120);
+        statusIcon.layout(171, 60, 225, 114);
         menuView.layout(912, 0, 1200, 144);
         searchAction.layout(0, 0, 144, 144); searchIcon.layout(48, 36, 120, 108);
         plusAction.layout(144, 0, 288, 144); plusIcon.layout(24, 36, 96, 108);
@@ -963,10 +1109,33 @@ public final class MomentsTopBarChecks {
                 && Math.abs(profile.getTranslationX() - 12f) < 0.5f,
                 "repeated aligned layout passes remain stable with zero drift");
 
+        // Compose paints the avatar and text itself. Only the status icon is an AndroidView.
+        android.graphics.RectF fullProfile = new android.graphics.RectF(cards.left);
+        statusIcon.setImageDrawable(new ColorDrawable(-1));
+        cards.layout(toolbar);
+        check(cards.left.equals(fullProfile) && Math.abs(profile.getTranslationX() - 12f) < 0.5f,
+                "loading the 18dp status icon keeps the whole profile capsule and avatar position");
+        profile.layout(0, 12, 450, 132);
+        compose.layout(0, 0, 450, 120);
+        check(cards.layout(toolbar) && cards.left.width() == fullProfile.width() + 150f
+                        && cards.left.left == fullProfile.left,
+                "the capsule grows with the status text while the native icon stays the same size");
+        statusIcon.setImageDrawable(null);
+        check(!cards.layout(toolbar), "removing the status icon alone leaves the profile bounds stable");
+
         // Oversized left card caps its rightward shift without colliding with right circles.
         profile.layout(0, 12, 960, 132);
         check(cards.layout(toolbar) && cards.left.right <= cards.right.left - 24f + 0.5f,
                 "oversized left card caps shift before colliding with right buttons");
+
+        profile.removeView(compose);
+        ImageView nativeAvatar = new ImageView(activity);
+        nativeAvatar.setImageDrawable(new ColorDrawable(-1));
+        profile.addView(nativeAvatar);
+        nativeAvatar.layout(36, 0, 168, 132);
+        cards.layout(toolbar);
+        check(cards.left.width() == nativeAvatar.getWidth() + 66f,
+                "native fallback still wraps visible content with 8dp and 14dp insets");
 
         cards.stop();
         check(menuView.getTranslationX() == 0f && profile.getTranslationX() == 0f

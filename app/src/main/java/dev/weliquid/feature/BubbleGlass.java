@@ -9,19 +9,25 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RecordingCanvas;
+import android.graphics.RenderNode;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Choreographer;
 import android.widget.ImageView;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.WeakHashMap;
+import java.lang.ref.WeakReference;
 
 /** 只画已识别的背景 Drawable，不调用聊天窗口或消息 View 的 draw。 */
 final class BubbleGlass {
@@ -30,8 +36,115 @@ final class BubbleGlass {
     private static final int CACHE_BYTES = 2 * 1024 * 1024;
     private static final List<Cached> CACHE = new ArrayList<Cached>();
     private static int cacheBytes;
+    private static final WeakHashMap<View, WeakReference<LiveBackdrop>> LIVE = new WeakHashMap<>();
 
     private BubbleGlass() {
+    }
+
+    static LiveBackdrop acquireLive(View bubble) {
+        View root = bubble.getRootView();
+        WeakReference<LiveBackdrop> ref = LIVE.get(root);
+        LiveBackdrop backdrop = ref == null ? null : ref.get();
+        if (backdrop == null) { backdrop = new LiveBackdrop(); LIVE.put(root, new WeakReference<>(backdrop)); }
+        backdrop.users++;
+        return backdrop;
+    }
+
+    /** One wallpaper display list per window. No message View or CPU bitmap is captured. */
+    static final class LiveBackdrop implements Choreographer.FrameCallback {
+        final RenderNode node = new RenderNode("WeLiquid-bubble-wallpaper");
+        private BubbleSourceStamp sourceStamp;
+        private boolean prepared, frameQueued;
+        private int failures;
+        private long retryAt;
+        private WeakReference<View> retryRoot;
+        private final Runnable retry = () -> {
+            View root = retryRoot == null ? null : retryRoot.get();
+            retryRoot = null;
+            if (root != null && root.isAttachedToWindow() && root.isShown()) root.invalidate();
+        };
+        private int users;
+        long revision;
+        int x, y;
+        boolean ready;
+
+        void prepare(View bubble) {
+            if (prepared) return;
+            prepared = true;
+            if (!frameQueued) { frameQueued = true; Choreographer.getInstance().postFrameCallback(this); }
+            try {
+                Source source = findSource(bubble);
+                BubbleSourceStamp next = source == null ? null : stamp(source, source.view);
+                if (!BubbleSourceStamp.same(next, sourceStamp)) {
+                    resetRetry();
+                    sourceStamp = next;
+                } else if (source == null || (ready && node.hasDisplayList()) || SystemClock.uptimeMillis() < retryAt) {
+                    return;
+                }
+                revision++;
+                ready = false;
+                if (source == null) {
+                    node.discardDisplayList();
+                    return;
+                }
+                int[] at = new int[2]; source.view.getLocationInWindow(at); x = at[0]; y = at[1];
+                int width = source.view.getWidth(), height = source.view.getHeight();
+                node.setPosition(0, 0, width, height);
+                Rect original = new Rect(source.drawable.getBounds());
+                RecordingCanvas recording = node.beginRecording(width, height);
+                try {
+                    if (source.image) {
+                        ImageView image = (ImageView) source.view;
+                        recording.translate(image.getPaddingLeft(), image.getPaddingTop());
+                        recording.concat(image.getImageMatrix());
+                    } else source.drawable.setBounds(0, 0, width, height);
+                    source.drawable.draw(recording);
+                } finally {
+                    try { source.drawable.setBounds(original); }
+                    finally { node.endRecording(); }
+                }
+                ready = node.hasDisplayList();
+            } catch (Throwable error) {
+                if (ready) revision++;
+                ready = false;
+                node.discardDisplayList();
+            }
+            if (ready) resetRetry();
+            else scheduleRetry(bubble.getRootView());
+        }
+
+        private void scheduleRetry(View root) {
+            long now = SystemClock.uptimeMillis();
+            if (now < retryAt) return;
+            // Only wake a stationary window twice. Further attempts wait for a natural frame.
+            failures++;
+            long delay = failures == 1 ? 80L : failures == 2 ? 240L : 1000L;
+            retryAt = now + delay;
+            if (failures <= 2 && root.isAttachedToWindow()) {
+                root.removeCallbacks(retry);
+                retryRoot = new WeakReference<>(root);
+                root.postDelayed(retry, delay);
+            }
+        }
+
+        private void resetRetry() {
+            View root = retryRoot == null ? null : retryRoot.get();
+            if (root != null) root.removeCallbacks(retry);
+            retryRoot = null;
+            failures = 0;
+            retryAt = 0;
+        }
+
+        @Override public void doFrame(long frameTimeNanos) { prepared = false; frameQueued = false; }
+
+        void release() {
+            if (--users <= 0) {
+                resetRetry();
+                node.discardDisplayList(); sourceStamp = null; ready = false; prepared = false;
+                if (frameQueued) Choreographer.getInstance().removeFrameCallback(this);
+                frameQueued = false;
+            }
+        }
     }
 
     static final class Sample {
@@ -496,6 +609,9 @@ final class BubbleGlass {
             if ((knownOverlay || knownClass) && overlaps(view, bubble)) {
                 return view;
             }
+            // Chat wallpaper is a sibling of the message list on WeChat 8.0.76.
+            if (className.equals("com.tencent.mm.pluginsdk.ui.tools.ScrollControlRecyclerView")
+                    || className.equals("com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView")) continue;
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
                 for (int i = 0; i < group.getChildCount() && queue.size() < 1024; i++) {
@@ -536,7 +652,11 @@ final class BubbleGlass {
     }
 
     static Drawable drawable(Bitmap bitmap, Sample sample, float corner, int tint, boolean dark, float density) {
-        return new GlassDrawable(bitmap, sample, corner, tint, dark, density);
+        return drawable(bitmap,sample,corner,corner,tint,dark,density);
+    }
+
+    static Drawable drawable(Bitmap bitmap, Sample sample, float topCorner, float bottomCorner, int tint, boolean dark, float density) {
+        return new GlassDrawable(bitmap, sample, topCorner, bottomCorner, tint, dark, density);
     }
 
     private static final class GlassDrawable extends Drawable {
@@ -544,6 +664,8 @@ final class BubbleGlass {
         private final RectF crop;
         private final RectF area;
         private final float corner;
+        private final float bottomCorner;
+        private final float[] corners=new float[8];
         private final int tint;
         private final boolean dark;
         private final float stroke;
@@ -551,7 +673,7 @@ final class BubbleGlass {
         private final Path path = new Path();
         private int alpha = 255;
 
-        GlassDrawable(Bitmap bitmap, Sample sample, float corner, int tint, boolean dark, float density) {
+        GlassDrawable(Bitmap bitmap, Sample sample, float corner, float bottomCorner, int tint, boolean dark, float density) {
             this.bitmap = bitmap;
             crop = sample == null ? null : new RectF(sample.padding / sample.scale, sample.padding / sample.scale,
                     (sample.padding + sample.region.width()) / sample.scale,
@@ -560,6 +682,7 @@ final class BubbleGlass {
                     (float) sample.region.top / sample.viewHeight, (float) sample.region.right / sample.viewWidth,
                     (float) sample.region.bottom / sample.viewHeight);
             this.corner = corner;
+            this.bottomCorner=bottomCorner;
             this.tint = tint;
             this.dark = dark;
             stroke = Math.max(1f, density);
@@ -570,7 +693,8 @@ final class BubbleGlass {
             Rect bounds = getBounds();
             RectF rect = new RectF(bounds);
             path.reset();
-            path.addRoundRect(rect, corner, corner, Path.Direction.CW);
+            ChatMessageGrouping.radii(corners,corner,bottomCorner);
+            path.addRoundRect(rect,corners,Path.Direction.CW);
             int saved = canvas.save();
             canvas.clipPath(path);
             paint.setShader(null);
@@ -600,7 +724,8 @@ final class BubbleGlass {
             paint.setColor(dark ? 0x55FFFFFF : 0x70FFFFFF);
             paint.setAlpha(Math.round(alpha * (dark ? 0x55 : 0x70) / 255f));
             rect.inset(stroke / 2f, stroke / 2f);
-            canvas.drawRoundRect(rect, corner, corner, paint);
+            path.reset();ChatMessageGrouping.radii(corners,Math.max(0,corner-stroke/2f),Math.max(0,bottomCorner-stroke/2f));
+            path.addRoundRect(rect,corners,Path.Direction.CW);canvas.drawPath(path,paint);
             canvas.restoreToCount(saved);
         }
 

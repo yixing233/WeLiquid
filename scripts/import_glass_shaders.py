@@ -1,4 +1,4 @@
-"""Copy the exact WeKit lens and miuix dual-light shader strings into Java constants.
+"""Import WeKit lens and miuix dual-light shaders with local coordinate corrections.
 
 Only reads reference source; never imports or executes a reference artifact.
 """
@@ -41,6 +41,11 @@ def constant(name, value):
     return "    static final String " + name + " =\n" + body + ";\n"
 
 
+def adapt_lens(value):
+    # radiusAt tests quadrants around zero; render-node coordinates have an offset.
+    return value.replace("radiusAt(coord, cornerRadii)", "radiusAt(centeredCoord, cornerRadii)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lens", type=Path, required=True)
@@ -71,7 +76,8 @@ def main():
     output += "    private LiquidGlassShaders() { }\n\n"
     for name, value in values.items():
         digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
-        output += "    // " + name + " SHA-256: " + digest + "\n" + constant(name, value) + "\n"
+        generated = adapt_lens(value) if name in ("LENS", "LENS_DISPERSION") else value
+        output += "    // " + name + " SHA-256: " + digest + "\n" + constant(name, generated) + "\n"
         print(name, len(value), digest)
     output += "}\n"
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:

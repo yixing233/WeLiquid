@@ -72,10 +72,14 @@ public class View implements ViewParent {
  private final Context context; ViewParent parent; ViewGroup.LayoutParams params; private boolean attached;
  public final List<OnAttachStateChangeListener> attachListeners=new ArrayList<>(); private final ViewTreeObserver observer=new ViewTreeObserver();
   private Drawable background; private ViewOutlineProvider outline; private boolean clip; private float elevation,translationX,translationY,alpha=1;
+ private android.content.res.ColorStateList backgroundTint;
+ public void setBackgroundTintList(android.content.res.ColorStateList tint){backgroundTint=tint;}
+ public android.content.res.ColorStateList getBackgroundTintList(){return backgroundTint;}
  private int visibility,id=NO_ID,l,t,r=400,b=60,pl,pt,pr,pb,measuredWidth,measuredHeight; public int layouts,outlines,backgroundWrites; public WindowInsets insets;
  public View(Context c){context=c;} public Context getContext(){return context;} public android.content.res.Resources getResources(){return context.getResources();}
  public ViewParent getParent(){return parent;} public View getRootView(){View v=this;while(v.parent instanceof View)v=(View)v.parent;return v;}
  public ViewGroup.LayoutParams getLayoutParams(){return params;} public void setLayoutParams(ViewGroup.LayoutParams p){params=p;layouts++;}
+ public ViewPropertyAnimator animate(){return new ViewPropertyAnimator();}
  public interface OnAttachStateChangeListener {void onViewAttachedToWindow(View view);void onViewDetachedFromWindow(View view);}
  public void addOnAttachStateChangeListener(OnAttachStateChangeListener l){attachListeners.add(l);} public void removeOnAttachStateChangeListener(OnAttachStateChangeListener l){attachListeners.remove(l);}
  protected void onAttachedToWindow(){} protected void onDetachedFromWindow(){}
@@ -153,6 +157,12 @@ public class ChatFooter extends android.view.ViewGroup {
  public int switchCalls,configCalls,keyboardCalls,beforeSwitchVisibility,scrollFlagA,scrollFlagB,requestedMode=-1,imeRequests;public boolean failSwitch,failConfig;public Runnable switchProbe;
  public ChatFooter(android.content.Context c){super(c);}
  public void refreshHost(){}
+ public int deferredPanelCallbacks;
+ public void setAppPanelVisible(int visibility){android.view.View app=findPanelContent(this,"com.tencent.mm.pluginsdk.ui.chat.AppPanel");if(app!=null)app.setVisibility(visibility);}
+ public void fadeMoreHost(boolean show,Runnable continuation,int flag){fadeContent("com.tencent.mm.pluginsdk.ui.chat.AppPanel",show,continuation);}
+ public void fadeEmojiHost(boolean show,Runnable continuation){fadeContent("com.tencent.mm.view.SmileyPanelImpl",show,continuation);}
+ private void fadeContent(String name,boolean show,Runnable continuation){android.view.View v=findPanelContent(this,name);if(v==null)return;if(!show&&v.getVisibility()==VISIBLE&&v.getAlpha()>0){deferredPanelCallbacks++;return;}if(show){v.setVisibility(VISIBLE);v.setAlpha(1);}if(continuation!=null)continuation.run();}
+ private static android.view.View findPanelContent(android.view.View v,String name){if(v.getClass().getName().equals(name))return v;if(v instanceof android.view.ViewGroup)for(android.view.View child:((android.view.ViewGroup)v).children){android.view.View found=findPanelContent(child,name);if(found!=null)return found;}return null;}
  public void switchHost(int mode,boolean animate,int flag){switchCalls++;ChatFooterBottom panel=findPanel(this);beforeSwitchVisibility=panel==null?-1:panel.getVisibility();if(switchProbe!=null)switchProbe.run();if(failSwitch)throw new IllegalStateException("native switch failed");if(panel!=null&&(mode==2||mode==3))panel.setVisibility(VISIBLE);if(getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams&&panel!=null)((android.view.ViewGroup.MarginLayoutParams)getLayoutParams()).bottomMargin=-Math.max(0,panel.getLayoutParams().height);for(android.view.View v=getParent() instanceof android.view.View?(android.view.View)getParent():null;v!=null;v=v.getParent() instanceof android.view.View?(android.view.View)v.getParent():null)if(v instanceof ChattingScrollLayout){int ime=getRootWindowInsets()==null?0:getRootWindowInsets().ime;try{dev.weliquid.xposed.XposedBridge.invoke(v,"scrollHost",new Class<?>[]{int.class,boolean.class,int.class,int.class},mode==2||mode==3?Math.max(360,ime):ime,animate,scrollFlagA,scrollFlagB);}catch(Throwable t){throw new RuntimeException(t);}break;}}
  public void configHost(int mode,boolean animate,int flag){configCalls++;if(failConfig)throw new IllegalStateException("native config failed");requestedMode=mode;if(mode==1&&(getRootWindowInsets()==null||getRootWindowInsets().ime==0))imeRequests++;invokeNative("switchHost",new Class<?>[]{int.class,boolean.class,int.class},mode,animate,flag);}public void keyboardHost(){keyboardCalls++;invokeNative("configHost",new Class<?>[]{int.class,boolean.class,int.class},1,true,-1);}public void fullscreenHost(){}
  private void invokeNative(String name,Class<?>[] types,Object... args){try{dev.weliquid.xposed.XposedBridge.invoke(this,name,types,args);}catch(RuntimeException|Error error){throw error;}catch(Throwable error){throw new RuntimeException(error);}}
@@ -161,6 +171,9 @@ public class ChatFooter extends android.view.ViewGroup {
 }
 ''',
 "com/tencent/mm/pluginsdk/ui/chat/ChatFooterBottom.java": r'''package com.tencent.mm.pluginsdk.ui.chat;public class ChatFooterBottom extends android.view.ViewGroup {public ChatFooterBottom(android.content.Context c){super(c);} }''',
+"com/tencent/mm/pluginsdk/ui/VoiceInputLayoutImpl.java": r'''package com.tencent.mm.pluginsdk.ui;public class VoiceInputLayoutImpl extends android.view.ViewGroup {public VoiceInputLayoutImpl(android.content.Context c){super(c);} }''',
+"com/tencent/mm/pluginsdk/ui/VoiceInputScrollView.java": r'''package com.tencent.mm.pluginsdk.ui;public class VoiceInputScrollView extends android.view.ViewGroup {public VoiceInputScrollView(android.content.Context c){super(c);} }''',
+"com/tencent/mm/view/SmileyPanelImpl.java": r'''package com.tencent.mm.view;public class SmileyPanelImpl extends android.view.ViewGroup {public SmileyPanelImpl(android.content.Context c){super(c);} }''',
 "com/tencent/mm/ui/base/MMPullDownView.java": r'''package com.tencent.mm.ui.base;public class MMPullDownView extends android.view.ViewGroup {public MMPullDownView(android.content.Context c){super(c);} }''',
 "com/tencent/mm/ui/widget/pulldown/MMWeUIBounceView.java": r'''package com.tencent.mm.ui.widget.pulldown;public class MMWeUIBounceView extends android.view.ViewGroup {public MMWeUIBounceView(android.content.Context c){super(c);} }''',
 "com/tencent/mm/ui/chatting/view/MMChattingListView.java": r'''package com.tencent.mm.ui.chatting.view;public class MMChattingListView extends android.view.ViewGroup {public MMChattingListView(android.content.Context c){super(c);} }''',
@@ -174,7 +187,7 @@ public class ChattingUILayout extends android.view.ViewGroup {public final andro
 "com/tencent/mm/pluginsdk/ui/chat/ChattingScrollLayout.java": r'''package com.tencent.mm.pluginsdk.ui.chat;
 public class ChattingScrollLayout extends android.widget.LinearLayout {public int lastY,scrollCalls,lastFlagA,lastFlagB;public boolean lastAnimate;public ChattingScrollLayout(android.content.Context c){super(c);}public void scrollHost(int y,boolean animate,int a,int b){lastY=y;lastAnimate=animate;lastFlagA=a;lastFlagB=b;scrollCalls++;for(android.view.View child:children)child.setTranslationY(-y);} }
 ''',
-"dev/weliquid/WexStore.java": r'''package dev.weliquid;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);} }''',
+"dev/weliquid/WexStore.java": r'''package dev.weliquid;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public final java.util.Map<String,String> strings=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);}public String getString(String key,String def){return strings.getOrDefault(key,def);} }''',
 "dev/weliquid/feature/BubbleSettings.java": r'''package dev.weliquid.feature;public class BubbleSettings {public static int readInt(String key,int def,int min,int max){return def;} }''',
 "dev/weliquid/feature/ChatGlassSurface.java": r'''package dev.weliquid.feature;
 /** Integration double: records the material contract; rendering lives in the backdrop suite. */
@@ -183,12 +196,21 @@ public class ChatGlassSurface extends android.graphics.drawable.Drawable {
  public static int forced=PLAIN,constructions,stops;
  public int color,mode,glassBlur;public float radius,density;public boolean dark;
  public ChatGlassSurface(android.view.View consumer){constructions++;}
+ public ChatGlassSurface(android.view.View consumer,android.view.View anchor){constructions++;}
+ public String component;
+ public ChatGlassSurface material(String component){this.component=component;return this;}
+ public static final java.util.Map<String,Integer> componentModes=new java.util.HashMap<>();
+ public static int mode(String component){return componentModes.getOrDefault(component,mode());}
+ public static int blurRadiusDp(String component,int mode){return blurRadiusDp(mode);}
  public static int mode(){return forced;}
  public static int blurRadiusDp(int value){return 8;}
+ public static final java.util.List<Integer> drawnRegions=new java.util.ArrayList<>();
+ public void drawRegion(android.graphics.Canvas canvas,int regionId){drawnRegions.add(regionId);draw(canvas);}
  public void configure(int color,float radius,float density,boolean dark,int mode,int blur){this.color=color;this.radius=radius;this.density=density;this.dark=dark;this.mode=mode;glassBlur=blur;}
  public void stop(){stops++;}
 }
 ''',
+"dev/weliquid/feature/GlassMaterialSettings.java": '''package dev.weliquid.feature;class GlassMaterialSettings {static long revision(){return 0;}}''',
 "dev/weliquid/feature/SettingsTheme.java": r'''package dev.weliquid.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return false;} }''',
 "dev/weliquid/feature/ChatWindowInsetsCoordinator.java": r'''package dev.weliquid.feature;
 public class ChatWindowInsetsCoordinator {public static final int BOTTOM=2;public static int acquired,released;public static boolean fail,owned;public static android.view.Window acquire(android.app.Activity a,int mask){if(fail)throw new IllegalStateException("test");acquired++;owned=true;return a.getWindow();}public static void release(android.view.Window w,int mask){if(w!=null){released++;owned=false;}}public static void release(android.view.Window w,int mask,boolean d){release(w,mask);}public static boolean isBottomOwned(android.view.Window w){return owned;}public static boolean needsBottomReassert(android.app.Activity a){return false;}public static void reassertBottom(android.app.Activity a){} }
@@ -234,6 +256,7 @@ public class HostTargetResolver {
 }
 
 SOURCES.update({
+    "android/view/ViewPropertyAnimator.java": r'''package android.view;public class ViewPropertyAnimator {public void cancel(){}}''',
     "android/animation/TimeInterpolator.java": r'''package android.animation;
 public interface TimeInterpolator {float getInterpolation(float value);}''',
     "android/view/animation/LinearInterpolator.java": r'''package android.view.animation;
@@ -293,20 +316,25 @@ public class Paint {
  public void setStrokeWidth(float w){strokeWidth=w;}
  public void setColor(int c){color=c;}
  public int getColor(){return color;}
+ public void setColorFilter(android.graphics.ColorFilter filter){}
  public Style getStyle(){return style;}
  public float getStrokeWidth(){return strokeWidth;}
  public float measureText(CharSequence text,int start,int end){return Math.max(0,end-start)*12f;}
 }'''
 SOURCES["android/R.java"] = r'''package android;
 public class R {
- public static class attr { public static final int state_pressed=16842919; }
+ public static class attr { public static final int state_pressed=16842919,state_enabled=16842910; }
  public static class id { public static final int content=16908290; }
 }'''
 SOURCES["android/graphics/Path.java"] = r'''package android.graphics;
 public class Path {
  public enum Direction { CW }
  public void reset(){}
+ public void moveTo(float x,float y){}
+ public void lineTo(float x,float y){}
+ public void close(){}
  public void addRoundRect(RectF r,float rx,float ry,Direction dir){}
+ public void addRoundRect(RectF r,float[] radii,Direction dir){}
 }'''
 SOURCES["android/graphics/drawable/RippleDrawable.java"] = r'''package android.graphics.drawable;
 public class RippleDrawable extends Drawable {}'''
@@ -316,12 +344,16 @@ SOURCES["android/graphics/Canvas.java"] = r'''package android.graphics;
 public class Canvas {
  public final java.util.List<RectF> rects=new java.util.ArrayList<>();
  public final java.util.List<Integer> colors=new java.util.ArrayList<>();
+ public final java.util.List<float[]> circles=new java.util.ArrayList<>();
+ public final java.util.List<Integer> circleColors=new java.util.ArrayList<>();
+ public final java.util.List<Integer> pathColors=new java.util.ArrayList<>();
  public int saveCount;
  public int save(){return ++saveCount;}
  public void restoreToCount(int count){}
  public void scale(float sx,float sy,float px,float py){}
  public void clipPath(Path p){}
- public void drawCircle(float cx,float cy,float r,Paint p){}
+ public void drawCircle(float cx,float cy,float r,Paint p){circles.add(new float[]{cx,cy,r});circleColors.add(p.getColor());}
+ public void drawPath(Path path,Paint paint){pathColors.add(paint.getColor());}
  public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r));colors.add(p==null?0:p.getColor());}
 }'''
 SOURCES["android/graphics/Color.java"] = r'''package android.graphics;
@@ -382,10 +414,21 @@ public class ImageView extends android.view.View {
  public void setImageDrawable(android.graphics.drawable.Drawable d){drawable=d;}
  public android.graphics.drawable.Drawable getDrawable(){return drawable;}
 }'''
+SOURCES["android/content/res/ColorStateList.java"] = r'''package android.content.res;
+public class ColorStateList {
+ private final int color;private ColorStateList(int value){color=value;}
+ public static ColorStateList valueOf(int value){return new ColorStateList(value);}
+ public int getDefaultColor(){return color;}
+}'''
 SOURCES["android/widget/TextView.java"] = r'''package android.widget;
 public class TextView extends android.view.View {
  private CharSequence text="";
  private final android.text.TextPaint paint=new android.text.TextPaint();
+ private android.content.res.ColorStateList colors=android.content.res.ColorStateList.valueOf(0xFF000000);
+ public android.content.res.ColorStateList getTextColors(){return colors;}
+ public void setTextColor(android.content.res.ColorStateList value){colors=value;}
+ public void setTextColor(int value){colors=android.content.res.ColorStateList.valueOf(value);}
+ public int getCurrentTextColor(){return colors.getDefaultColor();}
  public TextView(android.content.Context c){super(c);}
  public void setText(CharSequence s){text=s==null?"":s;}
  public CharSequence getText(){return text;}
@@ -424,6 +467,10 @@ public class LinearLayout extends android.view.ViewGroup {
 SOURCES["android/widget/FrameLayout.java"] = r'''package android.widget;
 public class FrameLayout extends android.view.ViewGroup {
  public FrameLayout(android.content.Context c){super(c);}
+}'''
+SOURCES["android/widget/HorizontalScrollView.java"] = r'''package android.widget;
+public class HorizontalScrollView extends FrameLayout {
+ public HorizontalScrollView(android.content.Context c){super(c);}
 }'''
 SOURCES["com/tencent/mm/ui/chatting/ChatFooterCustom.java"] = r'''package com.tencent.mm.ui.chatting;
 public class ChatFooterCustom extends android.widget.LinearLayout {
@@ -549,7 +596,9 @@ def main():
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(value, encoding="utf-8")
             real = args.footer_source or FEATURE / "FloatingChatFooterFeature.java"
-            production = [real, FEATURE / "FloatingChatMultiSelectBar.java",
+            production = [real, FEATURE / "FloatingFooterSeparatedStyle.java",
+                          FEATURE / "ChatVoiceInputPanel.java",
+                          FEATURE / "FloatingChatMultiSelectBar.java",
                           FEATURE / "FloatingChatCustomFooter.java",
                           FEATURE / "HeaderButtonRipple.java",
                           FEATURE / "FloatingButtonPress.java",
@@ -593,8 +642,8 @@ def main():
                 # Replay the shipped card fill: the config never asks for the
                 # shared material, so style() can only paint its gradient.
                 current = real.read_text(encoding="utf-8")
-                glass = ("    final int glass = ChatGlassSurface.mode(), "
-                         "glassBlur = ChatGlassSurface.blurRadiusDp(glass);")
+                glass = ('    final int glass = ChatGlassSurface.mode("chat_footer"), '
+                         'glassBlur = ChatGlassSurface.blurRadiusDp("chat_footer", glass);')
                 assert glass in current, "card material config missing from production"
                 current = current.replace(glass, "    final int glass = ChatGlassSurface.PLAIN, glassBlur = 0;")
                 replay = src / "dev/weliquid/feature/FloatingChatFooterFeature.java"

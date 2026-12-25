@@ -39,6 +39,10 @@ final class ChatFooterOverlay {
     private float startTop, animationFrom, animationFraction, animationShift;
     private boolean animateNext;
     private int settlingFrames;
+    private float nativeShift;
+    private boolean returningToIme;
+    private View clippedPanel;
+    private Rect originalPanelClip, ownedPanelClip;
 
     ChatFooterOverlay(View footer) { this.footer = footer; }
 
@@ -92,6 +96,10 @@ final class ChatFooterOverlay {
     }
 
     int inputHeight(View panel) {
+        View voice = ChatVoiceInputPanel.find(footer);
+        // Voice input is a direct child with its own native slide animation.
+        // Its translation must not move the footer's reserved geometry too.
+        if (voice != null) return Math.min(footer.getHeight(), voice.getTop() + voice.getHeight());
         View anchor = input(footer);
         int footerHeight = footer.getHeight();
         if (!(footer instanceof ViewGroup) || anchor == null || footerHeight <= 0) return 0;
@@ -151,11 +159,25 @@ final class ChatFooterOverlay {
         boolean witnessed = applied != null && (mode != applied.mode || expansion != null);
         startTop = screenTop();
         cancelExpansion();
-        animateNext = opening && witnessed && footer.isLaidOut() && ValueAnimator.areAnimatorsEnabled();
+        returningToIme = mode == 1 && applied != null && applied.open;
+        nativeShift = 0f;
+        animateNext = (opening || returningToIme) && witnessed && footer.isLaidOut() && ValueAnimator.areAnimatorsEnabled();
         settlingFrames = 0;
         restoreMore();
         if (mode != 2 && mode != 3) translationOwned = false;
         candidate = null; stable = 0;
+    }
+
+    boolean nativeImeScroll(int lift) {
+        if (!returningToIme || (!animateNext && expansion == null)) return false;
+        nativeShift = -Math.max(0, lift);
+        return true;
+    }
+
+    void afterNativeScroll() {
+        // The native scroller writes translation during draw, after preDraw.
+        // Keep the active interpolation authoritative for that very first frame.
+        if (expansion != null) positionExpansion();
     }
 
     void nativePortChanged(View app, int height) {
@@ -178,7 +200,7 @@ final class ChatFooterOverlay {
         View panel = component(footer, PANEL);
         // A native closed panel can remain VISIBLE behind negative margins.
         // Only a witnessed switch identifies an open panel.
-        boolean open = mode == 2 || mode == 3;
+        boolean open = ChatVoiceInputPanel.find(footer) == null && (mode == 2 || mode == 3);
         if (open && panel != null && panel.isShown()) clearPanelBackdrops(panel);
         if (open && (panel == null || !panel.isShown() || panel.getHeight() <= 0
                 || panel.isLayoutRequested())) return awaitGeometry();
@@ -225,6 +247,7 @@ final class ChatFooterOverlay {
         }
         clearBackdrops(footer, 0, 0);
         if (open && panel != null && panel.isShown()) clearPanelBackdrops(panel);
+        updatePanelClip(panel, open);
         return changed;
     }
 
@@ -264,6 +287,7 @@ final class ChatFooterOverlay {
             if (animation.getAnimatedFraction() >= 1f) {
                 expansion = null;
                 animationParent = animationRoot = null;
+                restorePanelClip();
             }
             footer.invalidateOutline();
             retry();
@@ -274,24 +298,48 @@ final class ChatFooterOverlay {
     private void positionExpansion() {
         // IME resize and ancestor translations can change the final screen position
         // after the panel switch. Rebase each pre-draw without moving the origin.
-        float target = screenTop() - footer.getTranslationY();
+        float target = screenTop() - footer.getTranslationY() + nativeShift;
         animationShift = (animationFrom - target) * (1f - animationFraction);
-        footer.setTranslationY(animationShift);
+        footer.setTranslationY(nativeShift + animationShift);
+        updatePanelClip(component(footer, PANEL), applied != null && applied.open);
     }
 
     private void cancelExpansion() {
         ValueAnimator previous = expansion;
         expansion = null;
         if (previous != null) previous.cancel();
-        if (animationShift != 0f && footer.getTranslationY() == animationShift) footer.setTranslationY(0f);
+        if (animationShift != 0f && footer.getTranslationY() == nativeShift + animationShift) footer.setTranslationY(nativeShift);
         animationShift = 0f;
         animationParent = animationRoot = null;
+        restorePanelClip();
     }
 
     int visibleHeight() {
         if (applied == null) return 0;
         return expansion == null ? applied.visible
-                : Math.max(applied.card, Math.min(footer.getHeight(), Math.round(applied.visible - animationShift)));
+                : Math.max(applied.card, Math.round(applied.visible - animationShift));
+    }
+
+    private void updatePanelClip(View panel, boolean open) {
+        if (!open || expansion == null || panel == null) { restorePanelClip(); return; }
+        if (clippedPanel != panel) {
+            restorePanelClip(); clippedPanel = panel; originalPanelClip = panel.getClipBounds();
+        }
+        Rect next = new Rect();
+        next.right = panel.getWidth(); next.bottom = Math.max(0, visibleHeight() - bounds(panel).top);
+        if (!sameClip(ownedPanelClip, next)) {
+            ownedPanelClip = next; panel.setClipBounds(next);
+        }
+    }
+
+    private void restorePanelClip() {
+        if (clippedPanel != null && ownedPanelClip != null && sameClip(ownedPanelClip, clippedPanel.getClipBounds()))
+            clippedPanel.setClipBounds(originalPanelClip);
+        clippedPanel = null; originalPanelClip = ownedPanelClip = null;
+    }
+
+    private static boolean sameClip(Rect a, Rect b) {
+        return a != null && b != null && a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
     }
 
     private int panelLimit(int card, int gap) {
@@ -342,14 +390,16 @@ final class ChatFooterOverlay {
     private void clearBackdrops(View view, int depth, int offset) {
         if (depth > 3 || !(view instanceof ViewGroup) || applied == null) return;
         ViewGroup group = (ViewGroup) view;
+        View voice = depth == 0 ? ChatVoiceInputPanel.find(footer) : null;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
-            if (!child.isShown() || PANEL.equals(child.getClass().getName())) continue;
+            if (child == voice || !child.isShown() || PANEL.equals(child.getClass().getName())) continue;
             int top = offset + child.getTop();
             Drawable background = child.getBackground();
             boolean inCard = top < applied.card && top + child.getHeight() <= applied.card + 12;
             boolean inPanel = applied.open && child instanceof ViewGroup && top >= applied.card - 12;
             if (background != null && !(background instanceof ChatGlassSurface)
+                    && !(background instanceof ColorDrawable && ((ColorDrawable) background).getColor() == 0)
                     && (inCard && background instanceof ColorDrawable || inPanel)
                     && background != cleared.get(child)) {
                 backgrounds.put(child, background);
@@ -391,7 +441,9 @@ final class ChatFooterOverlay {
 
     private void clearDrawableBackdrop(View node) {
         Drawable background = node.getBackground();
-        if (background != null && !(background instanceof ChatGlassSurface) && background != cleared.get(node)) {
+        if (background != null && !(background instanceof ChatGlassSurface)
+                && !(background instanceof ColorDrawable && ((ColorDrawable) background).getColor() == 0)
+                && background != cleared.get(node)) {
             backgrounds.put(node, background);
             Drawable replacement = new ColorDrawable(0);
             cleared.put(node, replacement);

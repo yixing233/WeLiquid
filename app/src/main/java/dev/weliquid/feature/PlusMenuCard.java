@@ -476,6 +476,17 @@ public final class PlusMenuCard {
         return rows;
     }
 
+    static void refresh() {
+        for (Map.Entry<PopupWindow, View> entry : new java.util.ArrayList<>(SHOWN_HOSTS.entrySet())) {
+            PopupWindow popup = entry.getKey();
+            View host = entry.getValue();
+            if (popup != null && popup.isShowing() && host instanceof ViewGroup) {
+                applyCardStyle(popup, popup.getContentView(), (ViewGroup) host, false);
+                host.invalidate();
+            }
+        }
+    }
+
     private static boolean applyCardStyle(PopupWindow popup, View content, ViewGroup host, boolean preShow) {
         Context context = host.getContext();
         float density = context.getResources().getDisplayMetrics().density;
@@ -483,9 +494,9 @@ public final class PlusMenuCard {
             density = 1f;
         }
         boolean dark = SettingsTheme.isDark(context);
-        int mode = ChatGlassSurface.mode();
-        int blurDp = ChatGlassSurface.blurRadiusDp(mode);
-        int opacity = ChatGlassSurface.opacity();
+        int mode = ChatGlassSurface.mode("plus_menu");
+        int blurDp = ChatGlassSurface.blurRadiusDp("plus_menu", mode);
+        int opacity = ChatGlassSurface.opacity("plus_menu");
 
         HOST_POPUPS.put(host, new WeakReference<>(popup));
         WeakReference<View> anchorRef = POPUP_ANCHORS.get(popup);
@@ -665,7 +676,7 @@ public final class PlusMenuCard {
                 }
                 ensureContainerChrome(host, density, SettingsTheme.isDark(host.getContext()));
             }
-            if (ChatGlassSurface.mode() == ChatGlassSurface.PLAIN) {
+            if (ChatGlassSurface.mode("plus_menu") == ChatGlassSurface.PLAIN) {
                 return;
             }
             if (r - l > 0 && b - t > 0 && host.getBackground() instanceof MenuCardSurface) {
@@ -757,7 +768,7 @@ public final class PlusMenuCard {
         if (host == null || !isEnabled() || !host.isAttachedToWindow()) {
             return;
         }
-        if (ChatGlassSurface.mode() == ChatGlassSurface.PLAIN) {
+        if (ChatGlassSurface.mode("plus_menu") == ChatGlassSurface.PLAIN) {
             return;
         }
         int w = host.getWidth();
@@ -1569,6 +1580,8 @@ public final class PlusMenuCard {
         private RuntimeShader colorShader;
         private RuntimeShader unpremultiplyShader;
         private RuntimeShader lensShader;
+        private RuntimeShader dispersionShader;
+        private LiquidGlassSettings optics = GlassMaterialSettings.optics("plus_menu");
         private Bitmap backdrop;
         private int offsetX;
         private int offsetY;
@@ -1610,8 +1623,10 @@ public final class PlusMenuCard {
 
         void configure(float radius, float density, boolean dark, int mode, int blurDp, int opacity) {
             float d = density > 0f ? density : 1f;
+            LiquidGlassSettings next = GlassMaterialSettings.optics("plus_menu");
             if (this.radius != radius || this.density != d || this.dark != dark
-                    || this.mode != mode || this.blurDp != blurDp || this.opacity != opacity) {
+                    || this.mode != mode || this.blurDp != blurDp || this.opacity != opacity || this.optics != next) {
+                this.optics = next;
                 this.radius = radius;
                 this.density = d;
                 this.dark = dark;
@@ -1703,13 +1718,13 @@ public final class PlusMenuCard {
                                               int regL, int regT) {
             try {
                 RenderEffect effect = null;
-                if (mode == ChatGlassSurface.LIQUID && blurPx > 0f) {
+                if (mode == ChatGlassSurface.LIQUID) {
                     if (colorShader == null) {
                         colorShader = new RuntimeShader(LiquidGlassShaders.COLOR_CONTROLS);
                     }
                     colorShader.setFloatUniform("in_brightness", 0f);
                     colorShader.setFloatUniform("in_contrast", 1f);
-                    colorShader.setFloatUniform("in_saturation", 1.5f);
+                    colorShader.setFloatUniform("in_saturation", optics.saturation);
                     effect = RenderEffect.createRuntimeShaderEffect(colorShader, "child");
                 }
                 if (blurPx > 0f) {
@@ -1723,16 +1738,22 @@ public final class PlusMenuCard {
                             RenderEffect.createRuntimeShaderEffect(unpremultiplyShader, "child"), effect);
                 }
                 if (lensHeight > 0f && lensAmount > 0f && width > 0 && height > 0) {
-                    if (lensShader == null) {
-                        lensShader = new RuntimeShader(LiquidGlassShaders.LENS);
+                    RuntimeShader shader;
+                    if (optics.dispersion > 0f) {
+                        if (dispersionShader == null) dispersionShader = new RuntimeShader(LiquidGlassShaders.LENS_DISPERSION);
+                        shader = dispersionShader;
+                        shader.setFloatUniform("chromaticAberration", optics.dispersion);
+                    } else {
+                        if (lensShader == null) lensShader = new RuntimeShader(LiquidGlassShaders.LENS);
+                        shader = lensShader;
                     }
-                    lensShader.setFloatUniform("size", (float) width, (float) height);
-                    lensShader.setFloatUniform("offset", (float) regL, (float) regT);
-                    lensShader.setFloatUniform("cornerRadii", radius, radius, radius, radius);
-                    lensShader.setFloatUniform("refractionHeight", lensHeight);
-                    lensShader.setFloatUniform("refractionAmount", -lensAmount);
-                    lensShader.setFloatUniform("depthEffect", 0f);
-                    RenderEffect refraction = RenderEffect.createRuntimeShaderEffect(lensShader, "content");
+                    shader.setFloatUniform("size", (float) width, (float) height);
+                    shader.setFloatUniform("offset", (float) regL, (float) regT);
+                    shader.setFloatUniform("cornerRadii", radius, radius, radius, radius);
+                    shader.setFloatUniform("refractionHeight", lensHeight);
+                    shader.setFloatUniform("refractionAmount", -lensAmount);
+                    shader.setFloatUniform("depthEffect", 0f);
+                    RenderEffect refraction = RenderEffect.createRuntimeShaderEffect(shader, "content");
                     effect = effect == null ? refraction : RenderEffect.createChainEffect(refraction, effect);
                 }
                 return effect;
@@ -1747,9 +1768,9 @@ public final class PlusMenuCard {
 
         private boolean drawBlurredBackdrop(Canvas canvas, int width, int height) {
             float blurPx = Math.max(0f, blurDp) * density;
-            float lensHeight = mode == ChatGlassSurface.LIQUID && blurPx > 0f ? 18f * density : 0f;
-            float lensAmount = mode == ChatGlassSurface.LIQUID && blurPx > 0f ? 20f * density : 0f;
-            float pad = Math.max(1f, Math.max(Math.min(blurPx * 1.5f, 36f * density), lensAmount));
+            float lensHeight = mode == ChatGlassSurface.LIQUID ? optics.edgeWidth * density : 0f;
+            float lensAmount = lensHeight > 0f ? 24f * density * optics.refraction : 0f;
+            float pad = Math.max(1f, Math.max(Math.min(blurPx * 1.5f, 36f * density), lensAmount * (1f + optics.dispersion)));
             int regL = (int) Math.floor(-pad);
             int regT = (int) Math.floor(-pad);
             int regR = (int) Math.ceil(width + pad);
@@ -1904,13 +1925,13 @@ public final class PlusMenuCard {
                     highlightPaint.setStrokeWidth(0.9f * density);
                     highlightPaint.setShader(new LinearGradient(
                             0f, rect.top, 0f, rect.top + Math.min(rect.height() * 0.5f, 56f * density),
-                            0x99FFFFFF, 0x22FFFFFF, Shader.TileMode.CLAMP));
+                            highlightColor(0x99FFFFFF), highlightColor(0x22FFFFFF), Shader.TileMode.CLAMP));
                 }
             } else if (mode == ChatGlassSurface.LIQUID) {
                 strokePaint.setStrokeWidth(1.0f * density);
                 strokePaint.setShader(new LinearGradient(
                         0f, rect.top, 0f, rect.bottom,
-                        0x48FFFFFF, 0x16FFFFFF, Shader.TileMode.CLAMP));
+                        highlightColor(0x48FFFFFF), highlightColor(0x16FFFFFF), Shader.TileMode.CLAMP));
             } else if (mode == ChatGlassSurface.FROSTED) {
                 strokePaint.setShader(null);
                 strokePaint.setStrokeWidth(0.85f * density);
@@ -1920,6 +1941,10 @@ public final class PlusMenuCard {
                 strokePaint.setStrokeWidth(0.75f * density);
                 strokePaint.setColor(0x1FFFFFFF);
             }
+        }
+
+        private int highlightColor(int color) {
+            return (color & 0xFFFFFF) | (Math.min(255, Math.round((color >>> 24) * optics.highlight)) << 24);
         }
 
         @Override

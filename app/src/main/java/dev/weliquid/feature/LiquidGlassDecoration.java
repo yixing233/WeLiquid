@@ -56,19 +56,31 @@ final class LiquidGlassDecoration {
 
     void highlight(Canvas canvas, RectF rect, float radius, float density, float alpha,
                    float gravityX, float gravityY, float extraDegrees) {
+        highlight(canvas, rect, radius, density, alpha, gravityX, gravityY, extraDegrees, LiquidGlassSettings.current());
+    }
+
+    void highlight(Canvas canvas, RectF rect, float radius, float density, float alpha,
+                   float gravityX, float gravityY, float extraDegrees, LiquidGlassSettings settings) {
+        highlight(canvas,rect,radius,radius,density,alpha,gravityX,gravityY,extraDegrees,settings);
+    }
+
+    void highlight(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float density, float alpha,
+                   float gravityX, float gravityY, float extraDegrees, LiquidGlassSettings settings) {
+        float strength = settings.highlight;
+        alpha *= strength;
         if (unavailable || alpha <= 0f || !canvas.isHardwareAccelerated()) return;
         try {
             if (bloom == null) bloom = new RuntimeShader(LiquidGlassShaders.BLOOM_DUAL);
             float halfW = rect.width() / 2f, halfH = rect.height() / 2f;
             bloom.setFloatUniform("halfView", halfW, halfH);
             bloom.setFloatUniform("halfViewFloor", (float) Math.floor(halfW), (float) Math.floor(halfH));
-            bloom.setFloatUniform("cornerRadii", radius, radius, radius, radius);
+            bloom.setFloatUniform("cornerRadii", topRadius, topRadius, bottomRadius, bottomRadius);
             bloom.setFloatUniform("strokeWidth", Math.min(density, Math.min(halfW, halfH)));
             bloom.setFloatUniform("innerBlurRadius", density * 2f);
             bloom.setFloatUniform("innerBlurRadiusSq", density * density * 4f);
             bloom.setFloatUniform("highlightAlpha", alpha);
             bloom.setColorUniform("strokeColor", Color.WHITE);
-            bloom.setFloatUniform("strokeAlphaMul", 0.12f);
+            bloom.setFloatUniform("strokeAlphaMul", 0.12f * strength);
             float square = gravityX * gravityX + gravityY * gravityY;
             float x = 0f, y = -1f;
             if (square > 0.01f) { float inverse = 1f / (float) Math.sqrt(square); x = gravityX * inverse; y = gravityY * inverse; }

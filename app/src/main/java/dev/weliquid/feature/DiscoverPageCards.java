@@ -16,6 +16,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -78,12 +79,30 @@ public final class DiscoverPageCards {
     private static final int KIND_FOOTER = 6;
     private static final int KIND_INLINE_HEADER_ITEM = 7;
     private static final int KIND_MULTI_ROW_GROUP = 8;
+    private static final int KIND_SEARCH = 9;
+    private static final int KIND_MEDIA_FOOTER = 10;
+    private static final int KIND_HERO = 11;
+    private static final int KIND_PROFILE = 12;
 
     private static final int CONTACTS_SLOT = 1;
     private static final int DISCOVER_SLOT = 2;
     private static final int ME_SLOT = 3;
     private static final int SETTINGS_SLOT = 4;
     private static final int CONTACTS_LIST_ID = 0x7f090267;
+    // Verified host settings layouts: search header, legal links, section label and click owner.
+    private static final int SETTINGS_SEARCH_ID = 0x7f095d5e;
+    private static final int SETTINGS_LEGAL_LINKS_ID = 0x7f095d57;
+    private static final int SETTINGS_SECTION_ID = 0x7f093633;
+    private static final int SETTINGS_ROW_ID = 0x7f0959b3;
+    // WeChat's Me and contact headers share the status layout.
+    private static final int CONTACT_PROFILE_HEADER_ID = 0x7f0915b1;
+    private static final int CONTACT_PROFILE_DETAILS_ID = 0x7f0915ad;
+    private static final int PROFILE_STATUS_CONTENT_ID = 0x7f093ca4;
+    private static final int PROFILE_STATUS_STRIP_ID = 0x7f093cf0;
+    private static final int PROFILE_STATUS_BUTTON_ID = 0x7f093c88;
+    private static final int ME_NICKNAME_ID = 0x7f094c7b;
+    private static final int[] CONTACT_BACKPLATES = {0x7f0914b5, 0x7f091a0a, PROFILE_STATUS_STRIP_ID};
+    private static final int[] ME_BACKPLATES = {0x7f0935d1, 0x7f0935d3, PROFILE_STATUS_STRIP_ID};
     private static final long SCAN_MS = 350L;
     private static final String LAUNCHER = "com.tencent.mm.ui.LauncherUI";
     private static final String CHATTING = "com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout";
@@ -94,6 +113,27 @@ public final class DiscoverPageCards {
     private static final String WX_RECYCLER = "com.tencent.mm.view.recyclerview.WxRecyclerView";
     private static final String BOUNCE_VIEW = "com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView";
     private static final String MYPAGE_BG_TAG = "wex_mypage_bg_tag";
+    private static final String[] UTILITY_PREFERENCES = {
+            "com.tencent.mm.plugin.account.security.ui.MySafeDeviceListUI",
+            "com.tencent.mm.plugin.account.security.ui.MySafeDeviceDetailUI",
+            "com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI",
+            "com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsByOtherWayUI",
+            "com.tencent.mm.plugin.subapp.ui.pluginapp.InviteFriendsBy3rdUI",
+            "com.tencent.mm.plugin.subapp.ui.openapi.AddAppUI",
+            "com.tencent.mm.plugin.subapp.ui.openapi.ServiceAppUI",
+            "com.tencent.mm.plugin.topstory.ui.home.TopStorySettingUI",
+            "com.tencent.mm.plugin.topstory.ui.home.TopStoryTabSettingAffinityUI",
+            "com.tencent.mm.plugin.topstory.ui.home.TopStorySettingVisibilityDetailUI",
+            "com.tencent.mm.plugin.sns.ui.SnsPermissionUI",
+            "com.tencent.mm.plugin.sns.ui.SnsMsgInteractionMgr",
+            "com.tencent.mm.plugin.sns.ui.SnsAdLBSAuthManagerUI",
+            "com.tencent.mm.plugin.brandservice.ui.ReceiveTemplateMsgMgrUI",
+            "com.tencent.mm.plugin.brandservice.ui.timeline.BizTimeLineSettingUI",
+            "com.tencent.mm.ui.SingleChatInfoUI",
+            "com.tencent.mm.chatroom.ui.ChatroomInfoUI",
+            "com.tencent.mm.plugin.profile.ui.ContactInfoUI",
+            "com.tencent.mm.plugin.profile.ui.ProfileSettingUI"
+    };
     private static final String[] SETTINGS_EXCLUDED_TOKENS = {
             "QRCode", "Preview", "HeadImg", "Avatar", "Camera", "Scan",
             "Font", "TextSize", "SelectBg", "ChattingBackground",
@@ -106,6 +146,8 @@ public final class DiscoverPageCards {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Session> SESSIONS = new WeakHashMap<>();
+    private static final WeakHashMap<Object, Session> EMBEDDED = new WeakHashMap<>();
+    private static boolean embeddedHookAttempted;
     private static final WeakHashMap<ViewGroup, SavedListState> SAVED_LISTS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, Integer> LIST_SLOTS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, ListMeta> LIST_META = new WeakHashMap<>();
@@ -113,7 +155,8 @@ public final class DiscoverPageCards {
     private static final WeakHashMap<View, SavedRowState> SAVED_ROWS = new WeakHashMap<>();
     private static final WeakHashMap<View, SavedSpacerState> SAVED_SPACERS = new WeakHashMap<>();
     private static final WeakHashMap<View, SavedContainerState> SAVED_CONTAINERS = new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, Boolean> WATCHED_LISTS = new WeakHashMap<>();
+    private static final WeakHashMap<View, StaticRowLayout> STATIC_LAYOUTS = new WeakHashMap<>();
+    private static final WeakHashMap<View, ProfileHeaderState> PROFILE_HEADERS = new WeakHashMap<>();
     private static boolean initialized;
 
     private DiscoverPageCards() {
@@ -132,6 +175,7 @@ public final class DiscoverPageCards {
                         return;
                     }
                     Activity activity = (Activity) param.thisObject;
+                    hookEmbeddedPages(activity.getClass().getClassLoader());
                     if (isLauncher(activity) || isSettingsActivity(activity)) {
                         syncActivity(activity, true);
                     }
@@ -178,7 +222,9 @@ public final class DiscoverPageCards {
             boolean discoverEnabled = isEnabled();
             boolean meEnabled = isMeEnabled();
             boolean settingsEnabled = isSettingsEnabled();
-            for (Session session : new ArrayList<>(SESSIONS.values())) {
+            List<Session> sessions = new ArrayList<>(SESSIONS.values());
+            sessions.addAll(EMBEDDED.values());
+            for (Session session : sessions) {
                 if (session.settingsActivity) {
                     if (settingsEnabled) {
                         session.forceScan();
@@ -269,20 +315,81 @@ public final class DiscoverPageCards {
         if (activity == null || !"com.tencent.mm".equals(activity.getPackageName())) {
             return false;
         }
-        boolean isMMPreference = false;
-        for (Class<?> cur = activity.getClass(); cur != null && cur != Activity.class; cur = cur.getSuperclass()) {
+        return isSettingsActivityName(activity.getClass().getName(), isPreferenceType(activity.getClass()));
+    }
+
+    private static boolean isPreferenceType(Class<?> type) {
+        for (Class<?> cur = type; cur != null && cur != Activity.class; cur = cur.getSuperclass()) {
             String superName = cur.getName();
             if (superName.endsWith(".MMPreference") || superName.contains("MMPreference")) {
-                isMMPreference = true;
-                break;
+                return true;
             }
         }
-        return isSettingsActivityName(activity.getClass().getName(), isMMPreference);
+        return false;
+    }
+
+    /** WeChat can host these same preference pages as VAS fragments inside LauncherUI. */
+    private static void hookEmbeddedPages(ClassLoader loader) {
+        if (embeddedHookAttempted) return;
+        embeddedHookAttempted = true;
+        try {
+            Class<?> fragment = Class.forName("com.tencent.mm.ui.vas.VASCommonFragment", false, loader);
+            XC_MethodHook shown = new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.hasThrowable()) return;
+                    try { syncEmbeddedPage(param.thisObject); }
+                    catch (Throwable error) { log("embedded-page error=" + error.getClass().getSimpleName()); }
+                }
+            };
+            XposedBridge.hookAllMethods(fragment, "onViewCreated", shown);
+            XposedBridge.hookAllMethods(fragment, "onResume", shown);
+            XposedBridge.hookAllMethods(fragment, "onDestroyView", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    NativeTopBarCards.releaseEmbedded(param.thisObject);
+                    Session session = EMBEDDED.remove(param.thisObject);
+                    if (session != null) session.dispose();
+                }
+            });
+        } catch (ClassNotFoundException ignored) {
+            // Older hosts expose these pages as Activities.
+        } catch (Throwable error) { log("embedded-hook error=" + error.getClass().getSimpleName()); }
+    }
+
+    private static void syncEmbeddedPage(Object fragment) throws ReflectiveOperationException {
+        Class<?> type = fragment.getClass();
+        Object arguments = type.getMethod("getArguments").invoke(fragment);
+        if (arguments == null) return;
+        Object page = arguments.getClass().getMethod("getSerializable", String.class).invoke(arguments, "VAS_CLASS");
+        if (!(page instanceof Class<?>)) return;
+        Class<?> pageType = (Class<?>) page;
+        if (!isSettingsActivityName(pageType.getName(), isPreferenceType(pageType))) return;
+        Object rawView = type.getMethod("getView").invoke(fragment);
+        Object rawActivity = type.getMethod("getActivity").invoke(fragment);
+        if (!(rawView instanceof View) || !(rawActivity instanceof Activity)) return;
+        View view = (View) rawView;
+        if ("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI".equals(pageType.getName())) {
+            NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view);
+        }
+        Session session = EMBEDDED.get(fragment);
+        if (session == null || session.content() != view) {
+            if (session != null) session.dispose();
+            session = new Session((Activity) rawActivity, true, view);
+            EMBEDDED.put(fragment, session);
+        }
+        session.watch(); session.forceScan();
     }
 
     static boolean isSettingsActivityName(String className, boolean isMMPreference) {
         if (className == null || className.isEmpty()) {
             return false;
+        }
+        if (isMMPreference && Arrays.asList(UTILITY_PREFERENCES).contains(className)) return true;
+        if ("com.tencent.mm.plugin.profile.ui.PermissionSettingUI".equals(className)) return true;
+        if (className.startsWith("com.tencent.mm.plugin.setting.ui.setting.permission.Setting")
+                && className.endsWith("PermissionUI")) return true;
+        if ("com.tencent.mm.plugin.setting.ui.setting.SettingsAboutCamera".equals(className)
+                || "com.tencent.mm.plugin.setting.ui.setting.SettingsTranslateLanguageUI".equals(className)) {
+            return isMMPreference;
         }
         boolean newSettingPkg = className.startsWith("com.tencent.mm.plugin.setting.ui.setting_new.");
         boolean legacySettingPkg = className.startsWith("com.tencent.mm.plugin.setting.ui.setting.");
@@ -468,12 +575,42 @@ public final class DiscoverPageCards {
         return best;
     }
 
+    private static boolean isSettingsColumn(View view) {
+        if (!(view instanceof LinearLayout) || ((LinearLayout) view).getOrientation() != LinearLayout.VERTICAL
+                || !(view.getParent() instanceof View)) return false;
+        for (Class<?> type = view.getParent().getClass(); type != null; type = type.getSuperclass()) {
+            if ("android.widget.ScrollView".equals(type.getName())
+                    || "androidx.core.widget.NestedScrollView".equals(type.getName())) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasSettingsEntries(ViewGroup column) {
+        if (containsEditText(column)) return false;
+        float density = column.getResources().getDisplayMetrics().density;
+        int entries = 0;
+        for (int i = 0; i < column.getChildCount(); i++) {
+            View child = column.getChildAt(i);
+            if (settingsColumnEntry(child, density) && ++entries >= 2) return true;
+        }
+        return false;
+    }
+
+    /** Excludes standalone descriptions/links, hero images and titles from static settings lists. */
+    private static boolean settingsColumnEntry(View child, float density) {
+        return child instanceof ViewGroup && child.getVisibility() == View.VISIBLE
+                && viewHeight(child) >= Math.round(36f * density)
+                && !containsEditText(child) && inspectRowContent(child)[0]
+                && (hasClickableTarget(child) || hasInteractiveControl(child));
+    }
+
     static ViewGroup findSettingsList(View content) {
         if (content == null || content.getWidth() <= 0) {
             return null;
         }
         int minWidth = Math.max(1, Math.round(content.getWidth() * 0.5f));
         ViewGroup best = null;
+        ViewGroup column = null;
         int bestWidth = 0;
         ArrayDeque<View> queue = new ArrayDeque<>();
         queue.add(content);
@@ -502,6 +639,10 @@ public final class DiscoverPageCards {
                 }
                 continue;
             }
+            if (isSettingsColumn(view) && view.getWidth() >= minWidth && hasSettingsEntries((ViewGroup) view)) {
+                column = (ViewGroup) view;
+                continue;
+            }
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
                 int count = group.getChildCount();
@@ -516,11 +657,11 @@ public final class DiscoverPageCards {
         if (best != null && containsEditText(best)) {
             return null;
         }
-        return best;
+        return best != null ? best : column;
     }
 
     static View findSettingsPageRoot(ViewGroup list, View content) {
-        if (list == null) {
+        if (list == null || list == content) {
             return null;
         }
         View directParent = list.getParent() instanceof View && list.getParent() != content
@@ -541,6 +682,10 @@ public final class DiscoverPageCards {
     }
 
     static void applyToList(ViewGroup list, View pageRoot, int slot) {
+        applyToList(list, pageRoot, slot, null);
+    }
+
+    private static void applyToList(ViewGroup list, View pageRoot, int slot, Session session) {
         if (list == null) {
             return;
         }
@@ -552,18 +697,19 @@ public final class DiscoverPageCards {
             restoreList(list);
             return;
         }
-        if (pageRoot != null) {
-            LIST_PAGES.put(list, new WeakReference<>(pageRoot));
-        }
+        if (pageRoot != null) LIST_PAGES.put(list, new WeakReference<>(pageRoot));
+        else LIST_PAGES.remove(list);
 
         View ownedPageRoot = isMe ? null : pageRoot;
         SavedListState saved = SAVED_LISTS.get(list);
         if (saved == null) {
             saved = new SavedListState(list, ownedPageRoot);
             SAVED_LISTS.put(list, saved);
-        } else if (ownedPageRoot != null && (saved.pageRootRef == null || saved.pageRootRef.get() != ownedPageRoot)) {
-            saved.pageRootRef = new WeakReference<>(ownedPageRoot);
-            saved.pageBg = ownedPageRoot.getBackground();
+        } else {
+            saved.bindPage(ownedPageRoot);
+        }
+        if (session != null && (saved.owner == null || saved.owner.get() != session)) {
+            saved.owner = new WeakReference<>(session);
         }
 
         float density = list.getResources().getDisplayMetrics().density;
@@ -572,12 +718,7 @@ public final class DiscoverPageCards {
         }
         boolean dark = SettingsTheme.isDark(list.getContext());
         boolean wallpaper = !isSettings && HomeWallpaperFeature.isEnabled();
-        int canvasColor = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
-
-        applyCanvasBackground(list, canvasColor);
-        if (ownedPageRoot != null && ownedPageRoot != list) {
-            applyCanvasBackground(ownedPageRoot, canvasColor);
-        }
+        saved.canvasColor = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
 
         if (!isMe && !isContacts && !isSettings) {
             int insetH = Math.round(CARD_MARGIN_H_DP * density);
@@ -591,6 +732,10 @@ public final class DiscoverPageCards {
         }
         if (list instanceof ListView) {
             ListView lv = (ListView) list;
+            if (isSettings && (list.getPaddingLeft() != 0 || list.getPaddingRight() != 0)) {
+                // Preference pages such as About already inset the list. Cards own that inset once.
+                list.setPadding(0, list.getPaddingTop(), 0, list.getPaddingBottom());
+            }
             if (lv.getDivider() != null) {
                 lv.setDivider(null);
             }
@@ -606,64 +751,10 @@ public final class DiscoverPageCards {
             list.setVerticalScrollBarEnabled(false);
         }
 
-        watchList(list);
+        // Inspect the bound header before painting over any host-provided status art.
+        boolean previousStatus = saved.profileStatus;
         styleVisibleRows(list);
-    }
-
-    private static void applyCanvasBackground(View view, int color) {
-        Drawable bg = view.getBackground();
-        if (bg instanceof ColorDrawable && ((ColorDrawable) bg).getColor() == color) {
-            return;
-        }
-        view.setBackground(new ColorDrawable(color));
-    }
-
-    private static boolean isListEnabled(ViewGroup list) {
-        Integer slotVal = LIST_SLOTS.get(list);
-        int slot = slotVal == null ? DISCOVER_SLOT : slotVal;
-        return isSlotEnabled(slot);
-    }
-
-    private static void watchList(final ViewGroup list) {
-        if (Boolean.TRUE.equals(WATCHED_LISTS.get(list))) {
-            return;
-        }
-        WATCHED_LISTS.put(list, Boolean.TRUE);
-        list.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-            @Override
-            public void onChildViewAdded(View parent, View child) {
-                if (child != null) {
-                    SavedRowState sr = SAVED_ROWS.get(child);
-                    if (sr != null) {
-                        sr.cleanedWidth = -1;
-                    }
-                }
-                if (isListEnabled(list)) {
-                    styleVisibleRows(list);
-                }
-            }
-
-            @Override
-            public void onChildViewRemoved(View parent, View child) {
-                if (isListEnabled(list)) {
-                    styleVisibleRows(list);
-                }
-            }
-        });
-        list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (isListEnabled(list) && r - l > 0 && b - t > 0) {
-                styleVisibleRows(list);
-            }
-        });
-        ViewTreeObserver vto = list.getViewTreeObserver();
-        if (vto != null && vto.isAlive()) {
-            vto.addOnPreDrawListener(() -> {
-                if (isListEnabled(list)) {
-                    styleVisibleRows(list);
-                }
-                return true;
-            });
-        }
+        if (previousStatus == saved.profileStatus) saved.applyCanvas(list);
     }
 
     static void styleVisibleRows(ViewGroup list) {
@@ -692,7 +783,9 @@ public final class DiscoverPageCards {
 
         if (isSettings) {
             int rowInsetH = Math.round(CARD_MARGIN_H_DP * density);
-            if (list instanceof ListView) {
+            if (isSettingsColumn(list)) {
+                styleSettingsColumn(list, density, dark, rowInsetH);
+            } else if (list instanceof ListView) {
                 styleSettingsListView((ListView) list, density, dark, rowInsetH);
             } else {
                 styleSettingsRecyclerChildren(list, density, dark, rowInsetH);
@@ -741,7 +834,8 @@ public final class DiscoverPageCards {
                 continue;
             }
             if (kind == KIND_HEADER) {
-                restoreChildBindings(child);
+                if (isMe) styleProfileHeader(lv, child, density, dark, wallpaper);
+                else restoreChildBindings(child);
                 continue;
             }
             if (kind == KIND_SPACER) {
@@ -815,12 +909,140 @@ public final class DiscoverPageCards {
                 styleFooterContainer(child);
                 continue;
             }
+            if (kind == KIND_SEARCH || kind == KIND_MEDIA_FOOTER || kind == KIND_HERO) {
+                ensureSavedContainer(child);
+                clearBackgroundToTransparent(child);
+                continue;
+            }
+            if (kind == KIND_PROFILE) {
+                styleProfileHeader(lv, child, density, dark, false);
+                continue;
+            }
             int pos = firstPos + i;
             boolean hasPrev = hasSettingsNeighborItem(meta, adapter, visibleKinds, firstPos, pos, -1);
             boolean hasNext = hasSettingsNeighborItem(meta, adapter, visibleKinds, firstPos, pos, 1);
             int posType = resolvePosType(hasPrev, hasNext);
             int divStartDp = settingsRowDividerStartDp(child, density);
             styleItemRow(child, posType, density, dark, false, rowInsetH, divStartDp);
+        }
+    }
+
+    private static void styleSettingsColumn(ViewGroup list, float density, boolean dark, int inset) {
+        // Both parent-padding and row-margin layouts use the same outer card edges.
+        if (list.getPaddingLeft() != inset || list.getPaddingRight() != inset) {
+            list.setPadding(inset, list.getPaddingTop(), inset, list.getPaddingBottom());
+        }
+        int count = list.getChildCount(), gap = Math.round(4f * density);
+        for (int i = 0; i < count; i++) {
+            View child = list.getChildAt(i);
+            if (!settingsColumnEntry(child, density)) {
+                if (child.getVisibility() == View.VISIBLE && viewHeight(child) <= Math.round(2f * density)
+                        && !inspectRowContent(child)[0]) styleFooterContainer(child);
+                continue;
+            }
+            // Static permission pages use 16dp or 32dp margins; align their card edges with
+            // the shared 12dp layout while keeping title/description geometry untouched.
+            boolean placed = normalizeStaticRow(child, list, inset, density);
+            int ownInset = placed ? 0 : Math.max(0, inset - list.getPaddingLeft()
+                    - Math.min(child.getLeft(), list.getWidth() - child.getLeft() - child.getWidth()));
+            if (isMultiRowSettingsGroup(child, density)) {
+                styleSettingsColumnGroup((ViewGroup) child, density, dark, ownInset);
+                continue;
+            }
+            View previous = settingsColumnNeighbor(list, i, -1, density);
+            View next = settingsColumnNeighbor(list, i, 1, density);
+            boolean before = previous != null && !isMultiRowSettingsGroup(previous, density)
+                    && child.getTop() - previous.getBottom() < gap;
+            boolean after = next != null && !isMultiRowSettingsGroup(next, density)
+                    && next.getTop() - child.getBottom() < gap;
+            styleItemRow(child, resolvePosType(before, after), density, dark, false,
+                    ownInset, settingsRowDividerStartDp(child, density), true);
+        }
+    }
+
+    private static void styleSettingsColumnGroup(ViewGroup group, float density, boolean dark, int inset) {
+        SavedContainerState saved = ensureSavedContainer(group);
+        // Native separator Views keep their physical height. A continuous group fill prevents
+        // those slots showing the page canvas as full-width seams between our inset dividers.
+        int fillColor = dark ? 0xFF1D1E22 : Color.WHITE;
+        float fillRadius = CARD_RADIUS_DP * density;
+        if (saved.groupFill == null) saved.groupFill = new GradientDrawable();
+        if (saved.groupColor != fillColor || saved.groupRadius != fillRadius) {
+            saved.groupFill.setColor(fillColor); saved.groupFill.setCornerRadius(fillRadius);
+            saved.groupColor = fillColor; saved.groupRadius = fillRadius;
+        }
+        List<View> rows = new ArrayList<>();
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            saved.addSubView(child);
+            if (settingsColumnEntry(child, density)) rows.add(child);
+            else if (viewHeight(child) <= Math.round(2f * density) && !inspectRowContent(child)[0]) {
+                // Native hairlines retain their height; expanding one would separate the card's rows.
+                styleFooterContainer(child);
+            } else if (child instanceof TextView) {
+                styleFooterContainer(child);
+            }
+        }
+        int fillTop = rows.isEmpty() ? 0 : rows.get(0).getTop();
+        int fillBottom = rows.isEmpty() ? 0 : Math.max(0, group.getHeight()-rows.get(rows.size()-1).getBottom());
+        if (saved.groupBackdrop == null || saved.groupTop != fillTop || saved.groupBottom != fillBottom) {
+            saved.groupBackdrop = fillTop == 0 && fillBottom == 0 ? saved.groupFill
+                    : new InsetDrawable(saved.groupFill,0,fillTop,0,fillBottom);
+            saved.groupTop=fillTop;saved.groupBottom=fillBottom;
+        }
+        if (group.getBackground() != saved.groupBackdrop) setBackgroundKeepingPadding(group,saved.groupBackdrop);
+        for (int i = 0; i < rows.size(); i++) {
+            View row = rows.get(i);
+            styleItemRow(row, resolvePosType(i > 0, i + 1 < rows.size()), density, dark, false,
+                    inset, settingsRowDividerStartDp(row, density), true);
+        }
+    }
+
+    private static View settingsColumnNeighbor(ViewGroup list, int index, int direction, float density) {
+        for (int i = index + direction; i >= 0 && i < list.getChildCount(); i += direction) {
+            View child = list.getChildAt(i);
+            if (child.getVisibility() == View.GONE) continue;
+            if (settingsColumnEntry(child, density)) return child;
+            // Thin native separators are part of the same group; headings and footers end it.
+            if (viewHeight(child) > Math.round(2f * density)) return null;
+        }
+        return null;
+    }
+
+    private static boolean normalizeStaticRow(View row, ViewGroup list, int inset, float density) {
+        if (!(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return false;
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
+        if (params.width != ViewGroup.LayoutParams.MATCH_PARENT) return false;
+        StaticRowLayout saved = STATIC_LAYOUTS.get(row);
+        if (saved == null) { saved = new StaticRowLayout(params); STATIC_LAYOUTS.put(row, saved); }
+        int side = Math.max(0, inset - list.getPaddingLeft());
+        int right = Math.max(0, inset - list.getPaddingRight());
+        int top = saved.top > 0 && saved.top <= Math.round(32f * density)
+                ? Math.round(CARD_GROUP_GAP_DP * density) : saved.top;
+        boolean changed = params.leftMargin != side || params.rightMargin != right || params.topMargin != top;
+        params.leftMargin = side; params.rightMargin = right; params.topMargin = top;
+        if (saved.relative) {
+            changed |= params.getMarginStart() != side || params.getMarginEnd() != right;
+            params.setMarginStart(side); params.setMarginEnd(right);
+        }
+        if (changed) row.setLayoutParams(params);
+        return true;
+    }
+
+    private static final class StaticRowLayout {
+        final int left, right, top, start, end;
+        final boolean relative;
+        StaticRowLayout(ViewGroup.MarginLayoutParams params) {
+            left = params.leftMargin; right = params.rightMargin; top = params.topMargin;
+            relative = params.isMarginRelative(); start = params.getMarginStart(); end = params.getMarginEnd();
+        }
+        void restore(View view) {
+            if (!(view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+            params.leftMargin = left; params.rightMargin = right; params.topMargin = top;
+            if (relative) { params.setMarginStart(start); params.setMarginEnd(end); }
+            view.setLayoutParams(params);
         }
     }
 
@@ -857,6 +1079,8 @@ public final class DiscoverPageCards {
         if (adapter == null || pos < 0 || pos >= adapter.getCount()) {
             return KIND_SPACER;
         }
+        int special = settingsPreferenceKind(adapter, pos);
+        if (special != KIND_UNKNOWN) return special;
         if (meta != null && pos < meta.kind.length && meta.kind[pos] != KIND_UNKNOWN) {
             return meta.kind[pos];
         }
@@ -884,6 +1108,8 @@ public final class DiscoverPageCards {
         if (child == null || child.getVisibility() == View.GONE) {
             return KIND_EMPTY;
         }
+        int special = settingsPreferenceKind(adapter, pos);
+        if (special != KIND_UNKNOWN) return special;
         if (containsEditText(child)) {
             return KIND_HEADER;
         }
@@ -937,6 +1163,21 @@ public final class DiscoverPageCards {
         return KIND_ITEM;
     }
 
+    private static int settingsPreferenceKind(ListAdapter adapter, int position) {
+        if (adapter == null || position < 0 || position >= adapter.getCount()) return KIND_UNKNOWN;
+        try {
+            Object item = adapter.getItem(position);
+            for (Class<?> type = item == null ? null : item.getClass(); type != null; type = type.getSuperclass()) {
+                String name = type.getName();
+                if ("com.tencent.mm.plugin.subapp.ui.pluginapp.AddFriendSearchPreference".equals(name)) return KIND_SEARCH;
+                if ("com.tencent.mm.plugin.subapp.ui.pluginapp.QRCodeFooterPreference".equals(name)) return KIND_MEDIA_FOOTER;
+                if ("com.tencent.mm.plugin.setting.ui.setting.SettingsAboutMMHeaderPreference".equals(name)) return KIND_HERO;
+                if ("com.tencent.mm.plugin.profile.ui.NormalProfileHeaderPreference".equals(name)) return KIND_PROFILE;
+            }
+        } catch (Throwable ignored) { }
+        return KIND_UNKNOWN;
+    }
+
     private static void styleSettingsRecyclerChildren(ViewGroup list, float density, boolean dark, int rowInsetH) {
         int rawCount = list.getChildCount();
         List<View> sorted = new ArrayList<>(rawCount);
@@ -960,6 +1201,14 @@ public final class DiscoverPageCards {
 
         for (int i = 0; i < n; i++) {
             View child = children[i];
+            if (child.findViewById(SETTINGS_SEARCH_ID) != null) {
+                kinds[i] = KIND_SEARCH;
+                continue;
+            }
+            if (child.findViewById(SETTINGS_LEGAL_LINKS_ID) != null) {
+                kinds[i] = KIND_FOOTER;
+                continue;
+            }
             if (containsEditText(child)) {
                 kinds[i] = KIND_HEADER;
                 continue;
@@ -967,7 +1216,7 @@ public final class DiscoverPageCards {
             View[] inlinePair = splitInlineSettingsHeaderItem(child, density);
             if (inlinePair != null) {
                 kinds[i] = KIND_INLINE_HEADER_ITEM;
-                startsGroup[i] = true;
+                startsGroup[i] = inlinePair[0].getVisibility() == View.VISIBLE;
                 inlineHeaders[i] = inlinePair[0];
                 inlineRows[i] = inlinePair[1];
                 continue;
@@ -1002,6 +1251,10 @@ public final class DiscoverPageCards {
             }
             if (kind == KIND_FOOTER) {
                 styleFooterContainer(child);
+                continue;
+            }
+            if (kind == KIND_SEARCH) {
+                styleSettingsSearchHeader(child, density, dark, rowInsetH);
                 continue;
             }
             if (kind == KIND_MULTI_ROW_GROUP) {
@@ -1073,6 +1326,14 @@ public final class DiscoverPageCards {
             return null;
         }
         ViewGroup group = (ViewGroup) child;
+        View section = group.findViewById(SETTINGS_SECTION_ID);
+        View clickRow = group.findViewById(SETTINGS_ROW_ID);
+        if (section instanceof TextView && section.getParent() == group
+                && clickRow instanceof ViewGroup && clickRow.getParent() == group && clickRow.isClickable()) {
+            // The same host layout is recycled with a visible or GONE section label.
+            // In both cases the inner row, not the RecyclerView wrapper, receives touch state.
+            return new View[]{section, clickRow};
+        }
         int count = group.getChildCount();
         List<View> visible = new ArrayList<>(4);
         for (int i = 0; i < count; i++) {
@@ -1427,6 +1688,10 @@ public final class DiscoverPageCards {
     }
 
     private static void restoreChildBindings(View child) {
+        ProfileHeaderState profile = PROFILE_HEADERS.remove(child);
+        if (profile != null) profile.restore(child);
+        StaticRowLayout layout = STATIC_LAYOUTS.remove(child);
+        if (layout != null) layout.restore(child);
         SavedRowState prevRow = SAVED_ROWS.remove(child);
         if (prevRow != null) {
             prevRow.restore(child);
@@ -1738,6 +2003,24 @@ public final class DiscoverPageCards {
         clearDirectOpaqueChildren(footer, saved);
     }
 
+    private static void styleSettingsSearchHeader(View header, float density, boolean dark, int inset) {
+        SavedContainerState saved = ensureSavedContainer(header);
+        clearBackgroundToTransparent(header);
+        if (!(header instanceof ViewGroup)) return;
+        View search = header.findViewById(SETTINGS_SEARCH_ID);
+        ViewGroup group = (ViewGroup) header;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child == search
+                    || child.findViewById(SETTINGS_SEARCH_ID) != null) continue;
+            if (child instanceof ViewGroup && hasClickableTarget(child)) {
+                saved.addSubView(child);
+                // Other modules may append a settings entry to the search header container.
+                styleItemRow(child, POS_SOLO, density, dark, false, inset, SETTINGS_DIVIDER_START_DP);
+            }
+        }
+    }
+
     private static void styleInlineHeaderItem(View outer, View headerChild, View rowChild,
                                               int posType, float density, boolean dark,
                                               boolean wallpaper, int rowInsetH, int divStartDp) {
@@ -1746,7 +2029,7 @@ public final class DiscoverPageCards {
         outerSaved.addSubView(headerChild);
         outerSaved.addSubView(rowChild);
 
-        styleSectionHeader(headerChild, density, rowInsetH);
+        if (headerChild.getVisibility() == View.VISIBLE) styleSectionHeader(headerChild, density, rowInsetH);
         styleItemRow(rowChild, posType, density, dark, wallpaper, rowInsetH, divStartDp);
     }
 
@@ -1799,7 +2082,17 @@ public final class DiscoverPageCards {
     private static void clearBackgroundToTransparent(View view) {
         Drawable bg = view.getBackground();
         if (!(bg instanceof ColorDrawable) || ((ColorDrawable) bg).getColor() != Color.TRANSPARENT) {
-            view.setBackground(new ColorDrawable(Color.TRANSPARENT));
+            setBackgroundKeepingPadding(view, new ColorDrawable(Color.TRANSPARENT));
+        }
+    }
+
+    private static void setBackgroundKeepingPadding(View view, Drawable background) {
+        int left = view.getPaddingLeft(), top = view.getPaddingTop();
+        int right = view.getPaddingRight(), bottom = view.getPaddingBottom();
+        view.setBackground(background);
+        if (view.getPaddingLeft() != left || view.getPaddingTop() != top
+                || view.getPaddingRight() != right || view.getPaddingBottom() != bottom) {
+            view.setPadding(left, top, right, bottom);
         }
     }
 
@@ -1816,7 +2109,7 @@ public final class DiscoverPageCards {
                     if (!saved.hasClearedBg(c)) {
                         saved.clearedBackgrounds.add(new SavedViewBg(c, bg));
                     }
-                    c.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                    setBackgroundKeepingPadding(c, new ColorDrawable(Color.TRANSPARENT));
                 }
             }
         }
@@ -1888,6 +2181,146 @@ public final class DiscoverPageCards {
             return KIND_SPACER;
         }
         return KIND_ITEM;
+    }
+
+    private static boolean visibleInHeader(View header, View content) {
+        // A recycled header can keep a branch inflated under a hidden parent.
+        while (content != null && content != header) {
+            if (content.getVisibility() != View.VISIBLE) return false;
+            content = content.getParent() instanceof View ? (View) content.getParent() : null;
+        }
+        return content == header;
+    }
+
+    private static boolean hasProfileStatus(ListView list, View header, boolean wasPublished) {
+        View status = header.findViewById(PROFILE_STATUS_CONTENT_ID);
+        if (visibleInHeader(header, status)) return true;
+
+        // PullDownListView can translate the whole list without moving the header within it.
+        float offset = list.getTranslationY();
+        if (list.getChildAt(0) == header) offset = Math.max(offset, header.getTop() - list.getPaddingTop());
+        boolean pulledDown = offset > 0f;
+        if (pulledDown && wasPublished) return true;
+        if (!pulledDown && !wasPublished) return false;
+
+        // Me has an explicit empty strip. Contacts can hide the entire status layout when
+        // there is no status, so only retain their cover during the pull and the return fade.
+        boolean isMe = Integer.valueOf(ME_SLOT).equals(LIST_SLOTS.get(list));
+        if (!isMe) {
+            View details = header.findViewById(CONTACT_PROFILE_DETAILS_ID);
+            boolean fading = details != null && (details.getVisibility() == View.INVISIBLE || details.getAlpha() < 1f);
+            if (wasPublished) return fading;
+            // A recycled, hidden status is also present on ordinary contacts. Only infer an
+            // already expanded cover on first binding, before an inactive card was observed.
+            if (status == null || PROFILE_HEADERS.containsKey(header)) return false;
+            if (!fading && (header.getHeight() <= 0 || offset < header.getHeight())) return false;
+        }
+        return !visibleInHeader(header, header.findViewById(PROFILE_STATUS_STRIP_ID));
+    }
+
+    private static void styleProfileHeader(ListView list, View header, float density, boolean dark, boolean wallpaper) {
+        SavedListState state = SAVED_LISTS.get(list);
+        boolean published = hasProfileStatus(list, header, state != null && state.profileStatus);
+        if (state != null && state.profileStatus != published) {
+            // The list can rebind between the session's periodic scans.
+            state.profileStatus = published;
+            state.applyCanvas(list);
+        }
+        if (published) {
+            ProfileHeaderState previous = PROFILE_HEADERS.remove(header);
+            if (previous != null) previous.restore(header);
+            return;
+        }
+        ProfileHeaderState saved = PROFILE_HEADERS.get(header);
+        if (saved == null) {
+            saved = new ProfileHeaderState();
+            PROFILE_HEADERS.put(header, saved);
+        }
+        if (header.getBackground() != saved.written) saved.original = header.getBackground();
+        boolean contact = header.getId() == CONTACT_PROFILE_HEADER_ID;
+        View avatar = header.findViewById(contact ? 0x7f0915a6 : 0x7f0906e8);
+        int top = 0;
+        if (avatar != null && avatar.getHeight() > 0) {
+            for (View current = avatar; current != header && current != null;
+                 current = current.getParent() instanceof View ? (View)current.getParent() : null) top += current.getTop();
+            top = Math.max(0, top - Math.round(16f * density));
+        }
+        int inset = Math.round(CARD_MARGIN_H_DP * density);
+        int bottom = contact ? Math.round(CARD_GROUP_GAP_DP * density) : 0;
+        int color = dark ? (wallpaper ? 0xD91D1E22 : 0xFF1D1E22) : (wallpaper ? 0xE6FFFFFF : Color.WHITE);
+        int canvas = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
+        if (saved.written == null || saved.top != top || saved.bottom != bottom || saved.inset != inset || saved.color != color || saved.canvas != canvas) {
+            GradientDrawable fill = new GradientDrawable();fill.setColor(color);fill.setCornerRadius(CARD_RADIUS_DP * density);
+            saved.written = new LayerDrawable(new Drawable[]{new ColorDrawable(canvas),new InsetDrawable(fill,inset,top,inset,bottom)});
+            saved.top=top;saved.bottom=bottom;saved.inset=inset;saved.color=color;saved.canvas=canvas;
+        }
+        if (header.getBackground()!=saved.written) setBackgroundKeepingPadding(header,saved.written);
+        View details = header.findViewById(contact ? CONTACT_PROFILE_DETAILS_ID : 0x7f0935df);
+        if (details != null) {
+            ProfilePadding padding = saved.padding(details);
+            int left = inset + Math.round(16f*density);
+            if (!contact) {
+                View strip = header.findViewById(PROFILE_STATUS_STRIP_ID);
+                View button = header.findViewById(PROFILE_STATUS_BUTTON_ID);
+                View nickname = header.findViewById(ME_NICKNAME_ID);
+                if (strip != null && button != null && nickname != null && button.getWidth()>0 && nickname.getWidth()>0) {
+                    ProfilePadding stripPadding = saved.padding(strip);
+                    if (stripPadding.alignedLeft == Integer.MIN_VALUE) {
+                        int nameLeft = relativeLeftToAncestor(nickname,header) + left - details.getPaddingLeft();
+                        stripPadding.alignedLeft = Math.max(0,strip.getPaddingLeft()+nameLeft-relativeLeftToAncestor(button,header));
+                    }
+                    stripPadding.apply(strip,stripPadding.alignedLeft,stripPadding.right);
+                }
+            }
+            padding.apply(details,left,padding.right+inset);
+        }
+        // Native profile backplates and the status strip; keep the status buttons' own drawables.
+        int[] backplates = contact ? CONTACT_BACKPLATES : ME_BACKPLATES;
+        for (int id : backplates) {
+            View background = header.findViewById(id);
+            if (background == null) continue;
+            Drawable current = background.getBackground();
+            if (current == null || current instanceof ColorDrawable && ((ColorDrawable) current).getColor() == Color.TRANSPARENT) continue;
+            PageChrome chrome = saved.backplates.get(background);
+            if (chrome == null) {
+                chrome = new PageChrome();
+                saved.backplates.put(background, chrome);
+            }
+            chrome.apply(background, Color.TRANSPARENT);
+        }
+    }
+
+    private static final class ProfileHeaderState {
+        final WeakHashMap<View,PageChrome> backplates = new WeakHashMap<>();
+        final WeakHashMap<View,ProfilePadding> paddings = new WeakHashMap<>();
+        Drawable original, written;
+        int top,bottom,inset,color,canvas;
+        ProfilePadding padding(View view) {
+            ProfilePadding value=paddings.get(view);
+            if(value==null){value=new ProfilePadding(view);paddings.put(view,value);}
+            return value;
+        }
+        void restore(View view) {
+            if (view.getBackground() == written) setBackgroundKeepingPadding(view, original);
+            for (java.util.Map.Entry<View,PageChrome> entry : backplates.entrySet()) entry.getValue().restore(entry.getKey());
+            for(java.util.Map.Entry<View,ProfilePadding> entry:paddings.entrySet()) entry.getValue().restore(entry.getKey());
+        }
+    }
+
+    private static final class ProfilePadding {
+        final int left,right;
+        int appliedLeft, appliedRight;
+        int alignedLeft = Integer.MIN_VALUE;
+        ProfilePadding(View view){left=view.getPaddingLeft();right=view.getPaddingRight();}
+        void apply(View view,int wantedLeft,int wantedRight){
+            appliedLeft = wantedLeft;
+            appliedRight = wantedRight;
+            if(view.getPaddingLeft()!=wantedLeft || view.getPaddingRight()!=wantedRight)
+                view.setPadding(wantedLeft,view.getPaddingTop(),wantedRight,view.getPaddingBottom());
+        }
+        void restore(View view){
+            if (view.getPaddingLeft() == appliedLeft && view.getPaddingRight() == appliedRight) apply(view,left,right);
+        }
     }
 
     private static boolean isProfileHeaderAdapterItem(ListAdapter adapter, int pos) {
@@ -2072,6 +2505,11 @@ public final class DiscoverPageCards {
 
     private static void styleItemRow(View row, int posType, float density, boolean dark,
                                      boolean wallpaper, int insetH, int divStartDp) {
+        styleItemRow(row, posType, density, dark, wallpaper, insetH, divStartDp, false);
+    }
+
+    private static void styleItemRow(View row, int posType, float density, boolean dark,
+                                     boolean wallpaper, int insetH, int divStartDp, boolean staticList) {
         SavedSpacerState prevSpacer = SAVED_SPACERS.remove(row);
         if (prevSpacer != null) {
             prevSpacer.restore(row);
@@ -2091,9 +2529,25 @@ public final class DiscoverPageCards {
             row.setMinimumHeight(minH);
         }
 
-        if (insetH > 0) {
-            int wantedL = saved.padL + insetH;
-            int wantedR = saved.padR + insetH;
+        if (staticList && saved.staticContentInset < 0) {
+            int leading = Math.round(16f * density);
+            ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(row);
+            for (int visited = 0; !queue.isEmpty() && visited < 48; visited++) {
+                View child = queue.removeFirst();
+                if (child.getVisibility() != View.VISIBLE) continue;
+                if (child instanceof TextView || child instanceof ImageView) {
+                    if (child.getWidth() > 0) leading = Math.min(leading, relativeLeftToAncestor(child, row));
+                } else if (child instanceof ViewGroup) {
+                    ViewGroup group = (ViewGroup) child;
+                    for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+                }
+            }
+            saved.staticContentInset = Math.max(0, Math.round(16f * density) - leading);
+        }
+        int contentInset = staticList ? saved.staticContentInset : 0;
+        if (insetH + contentInset > 0) {
+            int wantedL = saved.padL + insetH + contentInset;
+            int wantedR = saved.padR + insetH + contentInset;
             if (row.getPaddingLeft() != wantedL || row.getPaddingRight() != wantedR
                     || row.getPaddingTop() != saved.padT || row.getPaddingBottom() != saved.padB) {
                 row.setPadding(wantedL, saved.padT, wantedR, saved.padB);
@@ -2123,14 +2577,14 @@ public final class DiscoverPageCards {
         if (card == null) {
             card = new CardRowDrawable();
             card.configure(posType, radius, density, dark, wallpaper, insetH, divStartDp);
-            row.setBackground(wrapRipple(card, posType, radius, dark, insetH));
+            setBackgroundKeepingPadding(row, wrapRipple(card, posType, radius, dark, insetH));
         } else {
             boolean posChanged = card.posType != posType || Math.abs(card.radius - radius) > 0.5f
                     || card.dark != dark || card.wallpaper != wallpaper
                     || card.insetH != insetH || card.divStartDp != divStartDp;
             card.configure(posType, radius, density, dark, wallpaper, insetH, divStartDp);
             if (posChanged || !(bg instanceof CardRippleDrawable)) {
-                row.setBackground(wrapRipple(card, posType, radius, dark, insetH));
+                setBackgroundKeepingPadding(row, wrapRipple(card, posType, radius, dark, insetH));
             }
         }
 
@@ -2190,7 +2644,7 @@ public final class DiscoverPageCards {
                             if (!saved.hasClearedBg(node)) {
                                 saved.clearedBackgrounds.add(new SavedViewBg(node, bg));
                             }
-                            node.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                            setBackgroundKeepingPadding(node, new ColorDrawable(Color.TRANSPARENT));
                         }
                     }
                 }
@@ -2247,6 +2701,9 @@ public final class DiscoverPageCards {
             return;
         }
         SavedListState saved = SAVED_LISTS.remove(list);
+        LIST_SLOTS.remove(list);
+        LIST_PAGES.remove(list);
+        LIST_META.remove(list);
         if (saved != null) {
             saved.restore(list);
         }
@@ -2269,12 +2726,81 @@ public final class DiscoverPageCards {
     private static final class Session implements ViewTreeObserver.OnPreDrawListener {
         private final WeakReference<Activity> activityRef;
         private final boolean settingsActivity;
+        private final WeakReference<View> embeddedContent;
         private ViewTreeObserver observer;
         private long nextScan;
+        private final WeakHashMap<View, PageChrome> pageChrome = new WeakHashMap<>();
+        private Integer originalStatusColor, writtenStatusColor;
+
+        private void stylePageChrome(ViewGroup list) {
+            View root = content();
+            if (root == null || (embeddedContent != null && list == root)) return;
+            if (embeddedContent != null) {
+                // The host can move the list to another page between scans.
+                ViewParent ancestor = list.getParent();
+                while (ancestor instanceof View && ancestor != root) ancestor = ((View) ancestor).getParent();
+                if (ancestor != root) return;
+            }
+            int color = SettingsTheme.isDark(list.getContext()) ? 0xFF0F1012 : 0xFFF2F3F5;
+            Activity activity = activityRef.get();
+            Window window = embeddedContent == null && activity != null ? activity.getWindow() : null;
+            View decor = window == null ? null : window.getDecorView();
+            View listPage = findSettingsPageRoot(list, root);
+            for (View view = list.getParent() instanceof View ? (View) list.getParent() : null;
+                 view != null && view != decor; view = view.getParent() instanceof View ? (View) view.getParent() : null) {
+                if (view != listPage) {
+                    PageChrome chrome = pageChrome.get(view);
+                    if (chrome == null) { chrome = new PageChrome(); pageChrome.put(view, chrome); }
+                    chrome.apply(view, color);
+                }
+                if (embeddedContent != null && view == root) break;
+            }
+            if (decor != null) {
+                if (activity.isInMultiWindowMode() || decor.getClipToOutline()) {
+                    PageChrome chrome = pageChrome.remove(decor);
+                    if (chrome != null) chrome.restore(decor);
+                } else {
+                    PageChrome chrome = pageChrome.get(decor);
+                    if (chrome == null) { chrome = new PageChrome(); pageChrome.put(decor, chrome); }
+                    chrome.apply(decor, color);
+                }
+                // Transparent status bars sample the page canvas; opaque native bars use the same color.
+                int current = window.getStatusBarColor();
+                if (current == Color.TRANSPARENT) {
+                    originalStatusColor = writtenStatusColor = null;
+                } else {
+                    if (writtenStatusColor == null || current != writtenStatusColor) originalStatusColor = current;
+                    if (current != color) window.setStatusBarColor(color);
+                    writtenStatusColor = color;
+                }
+            }
+        }
+
+        private void restorePageChrome() {
+            for (java.util.Map.Entry<View, PageChrome> entry : pageChrome.entrySet()) entry.getValue().restore(entry.getKey());
+            pageChrome.clear();
+            Activity activity = activityRef.get();
+            if (originalStatusColor != null && writtenStatusColor != null && activity != null
+                    && activity.getWindow() != null && activity.getWindow().getStatusBarColor() == writtenStatusColor) {
+                activity.getWindow().setStatusBarColor(originalStatusColor);
+            }
+            originalStatusColor = writtenStatusColor = null;
+        }
 
         Session(Activity activity, boolean settingsActivity) {
+            this(activity, settingsActivity, null);
+        }
+
+        Session(Activity activity, boolean settingsActivity, View content) {
             this.activityRef = new WeakReference<>(activity);
             this.settingsActivity = settingsActivity;
+            this.embeddedContent = content == null ? null : new WeakReference<>(content);
+        }
+
+        private View content() {
+            Activity activity = activityRef.get();
+            return embeddedContent != null ? embeddedContent.get()
+                    : activity == null ? null : activity.findViewById(android.R.id.content);
         }
 
         void watch() {
@@ -2306,33 +2832,11 @@ public final class DiscoverPageCards {
         }
 
         void restore() {
-            Activity activity = activityRef.get();
-            View content = activity == null ? null : activity.findViewById(android.R.id.content);
-            if (settingsActivity) {
-                ViewGroup settingsLv = content == null ? null : findSettingsList(content);
-                if (settingsLv != null) {
-                    restoreList(settingsLv);
-                }
-                return;
-            }
-            View pager = content == null ? null : NavigationBarFeature.pager();
-            if (pager == null && content != null) {
-                pager = findHomePager(content);
-            }
-            View contactsPg = pageAtSlot(pager, CONTACTS_SLOT);
-            ViewGroup contactsLv = contactsPg == null ? null : findListInPage(contactsPg, true);
-            if (contactsLv != null) {
-                restoreList(contactsLv);
-            }
-            View discoverPg = pageAtSlot(pager, DISCOVER_SLOT);
-            ViewGroup discoverLv = discoverPg == null ? null : findListInPage(discoverPg, false);
-            if (discoverLv != null) {
-                restoreList(discoverLv);
-            }
-            View mePg = pageAtSlot(pager, ME_SLOT);
-            ViewGroup meLv = mePg == null ? null : findListInPage(mePg, false);
-            if (meLv != null) {
-                restoreList(meLv);
+            restorePageChrome();
+            // Hidden and detached lists may no longer be discoverable from the current root.
+            for (ViewGroup list : new ArrayList<>(SAVED_LISTS.keySet())) {
+                SavedListState saved = SAVED_LISTS.get(list);
+                if (saved != null && saved.owner != null && saved.owner.get() == this) restoreList(list);
             }
         }
 
@@ -2341,6 +2845,7 @@ public final class DiscoverPageCards {
                 observer.removeOnPreDrawListener(this);
             }
             observer = null;
+            restore();
         }
 
         private void scanNow() {
@@ -2348,7 +2853,7 @@ public final class DiscoverPageCards {
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 return;
             }
-            View content = activity.findViewById(android.R.id.content);
+            View content = content();
             if (content == null || content.getWidth() <= 0) {
                 return;
             }
@@ -2356,7 +2861,7 @@ public final class DiscoverPageCards {
                 ViewGroup settingsList = findSettingsList(content);
                 if (settingsList != null) {
                     if (isSettingsEnabled()) {
-                        applyToList(settingsList, findSettingsPageRoot(settingsList, content), SETTINGS_SLOT);
+                        applyToList(settingsList, findSettingsPageRoot(settingsList, content), SETTINGS_SLOT, this);
                     } else {
                         restoreList(settingsList);
                     }
@@ -2377,7 +2882,7 @@ public final class DiscoverPageCards {
             ViewGroup contactsLv = contactsPg == null ? null : findListInPage(contactsPg, true);
             if (contactsLv != null) {
                 if (contactsEnabled) {
-                    applyToList(contactsLv, contactsPg, CONTACTS_SLOT);
+                    applyToList(contactsLv, contactsPg, CONTACTS_SLOT, this);
                 } else {
                     restoreList(contactsLv);
                 }
@@ -2386,7 +2891,7 @@ public final class DiscoverPageCards {
             ViewGroup discoverLv = discoverPg == null ? null : findListInPage(discoverPg, false);
             if (discoverLv != null) {
                 if (discoverEnabled) {
-                    applyToList(discoverLv, discoverPg, DISCOVER_SLOT);
+                    applyToList(discoverLv, discoverPg, DISCOVER_SLOT, this);
                 } else {
                     restoreList(discoverLv);
                 }
@@ -2395,7 +2900,7 @@ public final class DiscoverPageCards {
             ViewGroup meLv = mePg == null ? null : findListInPage(mePg, false);
             if (meLv != null) {
                 if (meEnabled) {
-                    applyToList(meLv, mePg, ME_SLOT);
+                    applyToList(meLv, mePg, ME_SLOT, this);
                 } else {
                     restoreList(meLv);
                 }
@@ -2404,6 +2909,7 @@ public final class DiscoverPageCards {
 
         @Override
         public boolean onPreDraw() {
+            if (observer == null) return true;
             boolean enabled = settingsActivity
                     ? isSettingsEnabled()
                     : (isContactsEnabled() || isEnabled() || isMeEnabled());
@@ -2419,6 +2925,34 @@ public final class DiscoverPageCards {
         }
     }
 
+    private static final class PageChrome {
+        Drawable original;
+        ColorDrawable fill;
+        int appliedColor;
+
+        private boolean ownsBackground(View view) {
+            // View.setBackgroundColor can update a ColorDrawable in place.
+            return fill != null && view.getBackground() == fill && fill.getColor() == appliedColor;
+        }
+
+        void apply(View view, int color) {
+            if (!ownsBackground(view)) {
+                original = view.getBackground();
+                fill = new ColorDrawable(color);
+                setBackgroundKeepingPadding(view, fill);
+            } else if (appliedColor != color) {
+                fill.setColor(color);
+            }
+            appliedColor = color;
+        }
+
+        void restore(View view) {
+            if (ownsBackground(view)) setBackgroundKeepingPadding(view, original);
+            fill = null;
+            original = null;
+        }
+    }
+
     private static final class ListMeta {
         byte[] kind;
 
@@ -2431,20 +2965,27 @@ public final class DiscoverPageCards {
         }
     }
 
-    private static final class SavedListState {
+    private static final class SavedListState implements View.OnAttachStateChangeListener,
+            ViewTreeObserver.OnPreDrawListener, View.OnLayoutChangeListener {
+        final WeakReference<ViewGroup> listRef;
+        WeakReference<ViewTreeObserver> tree;
         final boolean isListView;
         final int padL;
         final int padR;
         final Drawable divider;
         final int dividerHeight;
         final Drawable selector;
-        final Drawable bg;
+        final PageChrome listCanvas = new PageChrome();
+        final PageChrome pageCanvas = new PageChrome();
         final boolean clipToPadding;
         final boolean scrollBarEnabled;
         WeakReference<View> pageRootRef;
-        Drawable pageBg;
+        WeakReference<Session> owner;
+        int canvasColor;
+        boolean profileStatus;
 
         SavedListState(ViewGroup list, View pageRoot) {
+            listRef = new WeakReference<>(list);
             this.isListView = list instanceof ListView;
             this.padL = list.getPaddingLeft();
             this.padR = list.getPaddingRight();
@@ -2458,14 +2999,77 @@ public final class DiscoverPageCards {
                 this.dividerHeight = 0;
                 this.selector = null;
             }
-            this.bg = list.getBackground();
             this.clipToPadding = list.getClipToPadding();
             this.scrollBarEnabled = list.isVerticalScrollBarEnabled();
-            this.pageRootRef = pageRoot == null ? null : new WeakReference<>(pageRoot);
-            this.pageBg = pageRoot == null ? null : pageRoot.getBackground();
+            bindPage(pageRoot);
+            list.addOnAttachStateChangeListener(this);
+            list.addOnLayoutChangeListener(this);
+            if (list.isAttachedToWindow()) onViewAttachedToWindow(list);
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {
+            ViewTreeObserver next = view.getViewTreeObserver();
+            if (tree != null && tree.get() == next) return;
+            stopDrawing();
+            next.addOnPreDrawListener(this);
+            tree = new WeakReference<>(next);
+        }
+
+        private void stopDrawing() {
+            ViewTreeObserver observer = tree == null ? null : tree.get();
+            if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+            tree = null;
+        }
+
+        @Override public void onViewDetachedFromWindow(View view) {
+            stopDrawing();
+        }
+
+        @Override public boolean onPreDraw() {
+            ViewGroup list = listRef.get();
+            if (list != null && tree != null && SAVED_LISTS.get(list) == this) styleVisibleRows(list);
+            return true;
+        }
+
+        @Override public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                                             int oldLeft, int oldTop, int oldRight, int oldBottom) {
+            if (tree != null && right > left && bottom > top && SAVED_LISTS.get(view) == this) {
+                styleVisibleRows((ViewGroup) view);
+            }
+        }
+
+        void bindPage(View pageRoot) {
+            View previous = pageRootRef == null ? null : pageRootRef.get();
+            if (previous == pageRoot) return;
+            if (previous != null) pageCanvas.restore(previous);
+            pageRootRef = pageRoot == null ? null : new WeakReference<>(pageRoot);
+        }
+
+        void applyCanvas(ViewGroup list) {
+            // Both profile screens can show the status behind a transparent header and list.
+            Session session = owner == null ? null : owner.get();
+            if (session != null && !session.settingsActivity) session = null;
+            if (profileStatus) {
+                restoreCanvas(list);
+                if (session != null) session.restorePageChrome();
+                return;
+            }
+            listCanvas.apply(list, canvasColor);
+            View pageRoot = pageRootRef == null ? null : pageRootRef.get();
+            if (pageRoot != null && pageRoot != list) pageCanvas.apply(pageRoot, canvasColor);
+            if (session != null) session.stylePageChrome(list);
+        }
+
+        void restoreCanvas(ViewGroup list) {
+            listCanvas.restore(list);
+            View pageRoot = pageRootRef == null ? null : pageRootRef.get();
+            if (pageRoot != null && pageRoot != list) pageCanvas.restore(pageRoot);
         }
 
         void restore(ViewGroup list) {
+            list.removeOnAttachStateChangeListener(this);
+            list.removeOnLayoutChangeListener(this);
+            stopDrawing();
             list.setPadding(padL, list.getPaddingTop(), padR, list.getPaddingBottom());
             if (isListView && list instanceof ListView) {
                 ListView lv = (ListView) list;
@@ -2473,13 +3077,9 @@ public final class DiscoverPageCards {
                 lv.setDividerHeight(dividerHeight);
                 lv.setSelector(selector);
             }
-            list.setBackground(bg);
+            restoreCanvas(list);
             list.setClipToPadding(clipToPadding);
             list.setVerticalScrollBarEnabled(scrollBarEnabled);
-            View pageRoot = pageRootRef == null ? null : pageRootRef.get();
-            if (pageRoot != null && pageRoot != list) {
-                pageRoot.setBackground(pageBg);
-            }
         }
     }
 
@@ -2491,6 +3091,11 @@ public final class DiscoverPageCards {
         final int padB;
         final List<SavedViewBg> clearedBackgrounds = new ArrayList<>();
         final List<View> subViews = new ArrayList<>();
+        GradientDrawable groupFill;
+        Drawable groupBackdrop;
+        int groupTop,groupBottom;
+        int groupColor;
+        float groupRadius = -1f;
 
         SavedContainerState(View view) {
             this.bg = view.getBackground();
@@ -2545,7 +3150,7 @@ public final class DiscoverPageCards {
         }
     }
 
-    private static final class SavedRowState {
+    private static final class SavedRowState implements View.OnAttachStateChangeListener {
         final Drawable bg;
         final int minHeight;
         final int padL;
@@ -2554,10 +3159,12 @@ public final class DiscoverPageCards {
         final int padB;
         final boolean clipToOutline;
         int cleanedWidth = -1;
+        int staticContentInset = -1;
         final List<SavedViewBg> clearedBackgrounds = new ArrayList<>();
         final List<SavedViewVis> hiddenDividers = new ArrayList<>();
 
         SavedRowState(View row) {
+            row.addOnAttachStateChangeListener(this);
             this.bg = row.getBackground();
             this.minHeight = row.getMinimumHeight();
             this.padL = row.getPaddingLeft();
@@ -2566,6 +3173,10 @@ public final class DiscoverPageCards {
             this.padB = row.getPaddingBottom();
             this.clipToOutline = row.getClipToOutline();
         }
+
+        // Recheck recycled rows without taking over the host's single hierarchy listener.
+        @Override public void onViewAttachedToWindow(View view) { cleanedWidth = -1; }
+        @Override public void onViewDetachedFromWindow(View view) { }
 
         boolean hasClearedBg(View node) {
             for (int i = 0; i < clearedBackgrounds.size(); i++) {
@@ -2586,6 +3197,7 @@ public final class DiscoverPageCards {
         }
 
         void restore(View row) {
+            row.removeOnAttachStateChangeListener(this);
             row.setBackground(bg);
             row.setMinimumHeight(minHeight);
             row.setPadding(padL, padT, padR, padB);

@@ -156,21 +156,54 @@ private fun percent() = { v: Int -> "$v%" }
 private fun onOff(state: SettingsState, key: String) = if (state.flag(key)) "开" else "关"
 
 private val glassModes = listOf("0" to "普通表面", "1" to "毛玻璃", "2" to "液态玻璃")
-private val materialLink = Setting.Link(MATERIAL_PAGE, "卡片材质")
+private fun componentMaterialLink(component: String, title: String = "玻璃材质参数") =
+    Setting.Link("glass_component_$component", title)
+
+private val glassComponents = listOf(
+    "navigation" to "首页底栏与指示器",
+    "home_top" to "首页顶栏",
+    "moments_top" to "朋友圈顶栏",
+    "native_top" to "通用页面顶栏",
+    "conversation_tabs" to "会话分组",
+    "plus_menu" to "首页加号菜单",
+    "chat_header" to "聊天顶栏",
+    "chat_footer" to "聊天输入栏",
+    "chat_panels" to "表情与更多面板",
+    "chat_voice" to "语音输入面板",
+    "chat_multiselect" to "消息多选操作栏",
+    "chat_toolbar" to "输入区快捷工具",
+    "message_menu" to "消息长按菜单",
+    "conversation_menu" to "会话长按菜单",
+    "message_cards" to "链接与文件卡片",
+    "message_voice" to "语音消息",
+)
 
 internal const val MATERIAL_PAGE = "material"
 
 internal fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
-    PageGroup("首页", listOf(topBarPage(), bottomBarPage(), discoverCardsPage(), groupingPage(), sidePanelPage(), markReadPage())),
-    PageGroup("聊天", listOf(chatHeaderPage(state), chatToolbarPage(), chatFooterPage(), bubblePage(state))),
-    PageGroup("外观", listOf(materialPage(state), backgroundPage(), avatarCornerPage())),
+    PageGroup("首页", listOf(topBarPage(), bottomBarPage(), discoverCardsPage(), groupingPage(), conversationMenuPage(), sidePanelPage(), markReadPage())),
+    PageGroup("聊天", listOf(chatHeaderPage(state), chatToolbarPage(), chatFooterPage(state), bubblePage(state), messageAppearancePage())),
+    PageGroup("外观", listOf(materialPage(state), componentMaterialsPage(), backgroundPage(), avatarCornerPage())),
     PageGroup("隐私与诊断", listOf(networkPage(), diagnosticsPage())),
 )
 
 internal fun SettingsState.pageOf(id: String): SettingsPage? =
     settingsGroups(this).firstNotNullOfOrNull { group -> group.pages.firstOrNull { it.id == id } }
+        ?: glassComponents.firstOrNull { "glass_component_${it.first}" == id }
+            ?.let { componentMaterialPage(this, it.first, it.second) }
 
 // ---------------------------------------------------------------- 首页
+
+private fun conversationMenuPage() = SettingsPage(
+    id = "home_conversation_menu",
+    title = "会话长按菜单",
+    summary = "玻璃卡片与阴影",
+    master = Setting.Flag("home_conversation_menu_glass_enabled", "会话菜单玻璃卡片"),
+    sections = listOf(Section(null, null, listOf(
+        Setting.Flag("home_conversation_menu_shadow_enabled", "玻璃卡片阴影"),
+        componentMaterialLink("conversation_menu"),
+    ))),
+)
 
 private fun topBarPage() = SettingsPage(
     id = "top_bar",
@@ -196,7 +229,9 @@ private fun topBarPage() = SettingsPage(
                     "top_cards_progressive_blur", "顶部渐进模糊",
                     "状态栏和卡片后方的内容越靠上越模糊，向下渐变清晰（需开启「内容延伸到顶栏下方」，Android 13+）",
                 ),
-                materialLink,
+                componentMaterialLink("home_top"),
+                componentMaterialLink("native_top", "通用页面顶栏材质"),
+                componentMaterialLink("plus_menu", "加号菜单材质"),
             ),
             master = Setting.Flag("top_floating_cards", "启用悬浮卡片"),
         ),
@@ -208,7 +243,7 @@ private fun topBarPage() = SettingsPage(
                     "top_moments_progressive_blur", "顶部渐进模糊",
                     "状态栏与按钮后方渐变模糊，向下逐渐清晰；保留相机点击和长按操作",
                 ),
-                materialLink,
+                componentMaterialLink("moments_top"),
             ),
             master = Setting.Flag("top_moments_cards", "启用朋友圈悬浮按钮"),
         ),
@@ -253,7 +288,7 @@ private fun bottomBarPage() = SettingsPage(
                 Setting.Flag("nav_bar_use_wechat_icons", "使用微信原生图标"),
                 Setting.Flag("nav_bar_hide_labels", "隐藏标签文字"),
                 Setting.Flag("nav_bar_show_finder_badge", "显示发现角标"),
-                materialLink,
+                componentMaterialLink("navigation"),
             ),
         ),
         Section(
@@ -273,21 +308,22 @@ private fun groupingPage() = SettingsPage(
     title = "会话分组",
     summary = "在会话列表上方显示可编辑的分组",
     master = Setting.Flag("conversation_filter_enabled", "会话分组"),
+    sections = listOf(Section(null, rows = listOf(componentMaterialLink("conversation_tabs")))),
 )
 
 private fun discoverCardsPage() = SettingsPage(
     id = "discover_cards",
     title = "页面分组卡片",
-    summary = "将通讯录、发现、「我」与设置页分组优化为圆角卡片样式",
+    summary = "将通讯录、发现、「我」、设置子页与常用功能列表优化为圆角分组卡片",
     sections = listOf(
         Section(
             "页面范围",
-            "通讯录按字母分组展示，「我」页保持顶部资料与状态区原样，设置页自动适配分组卡片",
+            "适配设置子页、用户资料、聊天信息及常用功能列表。",
             listOf(
                 Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
                 Setting.Flag("discover_cards_enabled", "发现页卡片"),
                 Setting.Flag("me_cards_enabled", "「我」页卡片"),
-                Setting.Flag("settings_cards_enabled", "设置页卡片"),
+                Setting.Flag("settings_cards_enabled", "设置与功能列表卡片"),
             ),
         ),
     ),
@@ -312,6 +348,41 @@ private fun markReadPage() = SettingsPage(
 
 // ---------------------------------------------------------------- 聊天
 
+private fun messageAppearancePage() = SettingsPage(
+    id = "chat_message_appearance",
+    title = "消息样式",
+    summary = "连续消息、头像、图片与消息卡片",
+    sections = listOf(
+        Section("连续消息", null, listOf(
+            Setting.Flag("chat_message_grouping_enabled", "连续消息分组样式", "首尾包裹，组内圆角与间距收紧"),
+            Setting.Range("chat_message_group_gap_dp", "组内消息间距", 2, 12, dp()),
+        )),
+        Section("头像", null, listOf(
+            Setting.Flag("chat_avatar_grouping_enabled", "连续消息合并头像", "同一发送者仅最后一条显示头像"),
+            Setting.Flag("chat_avatar_bottom_align_enabled", "头像与气泡底边对齐"),
+        )),
+        Section("长按菜单", null, listOf(
+            Setting.Flag("chat_message_menu_glass_enabled", "消息菜单玻璃卡片"),
+            componentMaterialLink("message_menu"),
+        )),
+        Section("图片与分享卡片", null, listOf(
+            Setting.Flag("chat_message_images_rounded", "图片消息圆角", "统一图片边缘，保留原图清晰度"),
+            Setting.Flag("chat_message_cards_enabled", "链接与文件卡片", "统一圆角、背景和按下反馈"),
+            Setting.Range("chat_message_cards_corner_dp", "消息卡片圆角", 0, 40, dp()),
+            componentMaterialLink("message_cards", "链接与文件卡片材质"),
+        )),
+        Section("语音消息", null, listOf(
+            Setting.Flag("chat_message_voice_enabled", "语音消息样式", "统一圆角、玻璃背景与按下反馈"),
+            Setting.Range("chat_message_voice_corner_dp", "语音消息圆角", 0, 40, dp()),
+            componentMaterialLink("message_voice", "语音消息材质"),
+        )),
+        Section("表情包消息", null, listOf(
+            Setting.Flag("chat_message_stickers_enabled", "表情包样式", "保留透明背景，统一圆角与按压反馈"),
+            Setting.Range("chat_message_stickers_corner_dp", "表情包圆角", 0, 40, dp()),
+        )),
+    ),
+)
+
 private fun chatHeaderPage(state: SettingsState): SettingsPage {
     val separated = state.value("floating_chat_header_layout_style") == "SEPARATED"
     return SettingsPage(
@@ -329,7 +400,7 @@ private fun chatHeaderPage(state: SettingsState): SettingsPage {
                         "布局",
                         listOf("INTEGRATED" to "整体式", "SEPARATED" to "分体式"),
                     ),
-                    materialLink,
+                    componentMaterialLink("chat_header"),
                 ),
             ),
             Section(
@@ -359,61 +430,89 @@ private fun chatToolbarPage() = SettingsPage(
     title = "聊天工具栏",
     summary = "输入框上方的快捷工具条，可逐项启用并调整顺序",
     master = Setting.Flag("chat_toolbar_enabled", "启用聊天工具栏"),
-    sections = listOf(Section("工具", "长按工具栏图标也可拖动换位", listOf(Setting.Tools("chat_toolbar_enabled_items")))),
-)
-
-private fun chatFooterPage() = SettingsPage(
-    id = "chat_footer",
-    title = "悬浮聊天输入栏",
-    summary = "底部间距在导航栏或键盘安全区域之上计算",
-    master = Setting.Flag("floating_chat_footer_enabled", "启用悬浮输入栏"),
     sections = listOf(
-        Section(
-            "间距",
-            null,
-            listOf(
-                Setting.Range("floating_chat_footer_bottom_gap", "底部间距", 0, 24, dp()),
-                Setting.Range("floating_chat_footer_side_margin", "左右间距", 0, 32, dp()),
-            ),
-        ),
-        Section(
-            "外形",
-            null,
-            listOf(
-                Setting.Range("floating_chat_footer_corner_radius", "圆角", 0, 32, dp()),
-                Setting.Range("floating_chat_footer_elevation", "阴影高度", 0, 16, dp()),
-                materialLink,
-            ),
-        ),
-        Section(
-            "面板",
-            "表情、更多等面板的位置与高度",
-            listOf(
-                Setting.Flag("floating_chat_footer_panel_above", "面板显示在输入栏上方"),
-                Setting.Range("floating_chat_footer_more_height_dp", "更多面板高度", 220, 360, dp()),
-            ),
-        ),
+        Section(null, rows = listOf(componentMaterialLink("chat_toolbar"))),
+        Section("工具", "长按工具栏图标也可拖动换位", listOf(Setting.Tools("chat_toolbar_enabled_items"))),
     ),
 )
+
+private fun chatFooterPage(state: SettingsState): SettingsPage {
+    val separated = state.value("floating_chat_footer_layout_style") == "SEPARATED"
+    return SettingsPage(
+        id = "chat_footer",
+        title = "悬浮聊天输入栏",
+        summary = "底部间距在导航栏或键盘安全区域之上计算",
+        master = Setting.Flag("floating_chat_footer_enabled", "启用悬浮输入栏"),
+        sections = listOf(
+            Section(
+                "样式",
+                null,
+                listOf(
+                    Setting.Pick(
+                        "floating_chat_footer_layout_style",
+                        "布局",
+                        listOf("INTEGRATED" to "整体式", "SEPARATED" to "分体式"),
+                    ),
+                    componentMaterialLink("chat_footer"),
+                    componentMaterialLink("chat_multiselect", "消息多选操作栏材质"),
+                ),
+            ),
+            Section(
+                "间距",
+                null,
+                buildList {
+                    add(Setting.Range("floating_chat_footer_bottom_gap", "底部间距", 0, 24, dp()))
+                    add(Setting.Range("floating_chat_footer_side_margin", "左右间距", 0, 32, dp()))
+                    if (separated) add(Setting.Range("floating_chat_footer_component_gap", "分体组件间距", 0, 24, dp()))
+                },
+            ),
+            Section(
+                "外形",
+                null,
+                listOf(
+                    Setting.Range("floating_chat_footer_corner_radius", "圆角", 0, 32, dp()),
+                    Setting.Range("floating_chat_footer_elevation", "阴影高度", 0, 16, dp()),
+                ),
+            ),
+            Section(
+                "面板",
+                "表情、更多等面板的位置与高度",
+                listOf(
+                    Setting.Flag("floating_chat_footer_panel_above", "面板显示在输入栏上方"),
+                    Setting.Range("floating_chat_footer_more_height_dp", "更多面板高度", 220, 360, dp()),
+                    componentMaterialLink("chat_panels", "表情与更多面板材质"),
+                    componentMaterialLink("chat_voice", "语音输入面板材质"),
+                ),
+            ),
+        ),
+    )
+}
 
 private fun bubblePage(state: SettingsState): SettingsPage {
     val mode = state.number("bubble_mode", 0)
     return SettingsPage(
         id = "bubble",
         title = "自定义气泡",
-        summary = "毛玻璃 / 自定义图片（.9 图自动拉伸）/ 透明",
+        summary = "液态玻璃 / 毛玻璃 / 自定义图片 / 透明",
         master = Setting.Flag("bubble_enabled", "启用自定义气泡"),
         sections = buildList {
-            add(Section("模式", null, listOf(Setting.Pick("bubble_mode", "气泡模式", listOf("0" to "毛玻璃", "1" to "自定义图片", "2" to "透明气泡")))))
-            if (mode == 0) {
+            add(Section("材质", null, listOf(Setting.Pick("bubble_mode", "气泡材质", listOf("3" to "液态玻璃", "0" to "毛玻璃", "1" to "自定义图片", "2" to "透明气泡")))))
+            if (mode == 0 || mode == 3) {
                 add(
                     Section(
-                        "毛玻璃",
-                        "纯色背景模糊不明显；找不到聊天背景时使用渐变降级",
-                        listOf(
-                            Setting.Range("bubble_glass_blur_dp", "模糊强度", 0, 32, dp()),
-                            Setting.Range("bubble_glass_tint", "染色浓度", 0, 200, format = { v -> "$v / 200" }),
-                        ),
+                        if (mode == 3) "液态玻璃" else "毛玻璃",
+                        if (mode == 3) "实时折射聊天背景，随气泡位置更新。"
+                        else "实时模糊聊天背景，随气泡位置更新；纯色背景效果较轻。",
+                        buildList {
+                            add(Setting.Flag("bubble_glass_follow_global", "跟随全局玻璃参数"))
+                            if (state.value("bubble_glass_follow_global") != "false") {
+                                add(Setting.Link(MATERIAL_PAGE, "全局玻璃参数"))
+                            } else {
+                                add(Setting.Range("bubble_glass_blur_dp", "背景模糊", 0, 40, dp()))
+                                add(Setting.Range("bubble_glass_tint", "表面不透明度", 0, 255, format = { v -> "${Math.round(v * 100f / 255f)}%" }))
+                                if (mode == 3) addAll(glassOptics("bubble_glass_"))
+                            }
+                        },
                     ),
                 )
             }
@@ -437,6 +536,52 @@ private fun bubblePage(state: SettingsState): SettingsPage {
 
 // ---------------------------------------------------------------- 外观
 
+private fun componentMaterialsPage() = SettingsPage(
+    id = "component_materials",
+    title = "组件玻璃材质",
+    summary = "各组件独立调节，默认跟随全局",
+    sections = listOf(Section(null, rows = buildList {
+        glassComponents.forEach { (id, title) -> add(componentMaterialLink(id, title)) }
+        add(Setting.Link("bubble", "消息气泡"))
+    })),
+)
+
+private fun componentMaterialPage(state: SettingsState, component: String, title: String): SettingsPage {
+    val prefix = "glass_component_${component}_"
+    val followsGlobal = state.value(prefix + "follow_global") != "false"
+    val mode = state.number(prefix + "mode", 2)
+    return SettingsPage(
+        id = "glass_component_$component",
+        title = title,
+        summary = if (followsGlobal) "使用全局材质参数" else "仅调整此组件的材质",
+        sections = buildList {
+            add(Section(null, rows = listOf(Setting.Flag(prefix + "follow_global", "跟随全局材质"))))
+            if (followsGlobal) {
+                add(Section(null, rows = listOf(Setting.Link(MATERIAL_PAGE, "全局玻璃参数"))))
+            } else {
+                add(Section(null, rows = listOf(Setting.Pick(prefix + "mode", "表面效果", glassModes))))
+                if (mode != 0) {
+                    add(Section("玻璃", rows = listOf(
+                        Setting.Range(prefix + "blur", "背景模糊", 0, 40, dp(), fallback = { if (mode == 1) 25 else 8 }),
+                        Setting.Range(prefix + "opacity", "表面不透明度", 0, 100, percent(), fallback = {
+                            if (mode == 1) 65 else if (it.number(prefix + "blur", 8) > 0) 40 else 0
+                        }),
+                    )))
+                }
+                if (mode == 2) add(Section("玻璃特性", rows = glassOptics(prefix)))
+            }
+        },
+    )
+}
+
+private fun glassOptics(prefix: String) = listOf(
+    Setting.Range(prefix + "refraction", "折射强度", 0, 200, percent(), fallback = { 100 }),
+    Setting.Range(prefix + "edge_width", "折射边缘宽度", 0, 48, dp(), fallback = { 24 }),
+    Setting.Range(prefix + "dispersion", "色散强度", 0, 100, percent(), fallback = { 0 }),
+    Setting.Range(prefix + "highlight", "边缘高光", 0, 200, percent(), fallback = { 100 }),
+    Setting.Range(prefix + "saturation", "背景饱和度", 0, 200, percent(), fallback = { 150 }),
+)
+
 /** Matches LiquidGlassLayer.tintAlpha's defaults: liquid 40% (0% without blur), frosted 65%. */
 internal fun defaultSurfaceOpacity(state: SettingsState): Int = when (state.value("nav_bar_glass_mode")) {
     "1" -> 65
@@ -452,13 +597,14 @@ private fun materialPage(state: SettingsState): SettingsPage {
     return SettingsPage(
         id = MATERIAL_PAGE,
         title = "卡片材质",
-        summary = "首页底栏、会话分组、聊天顶栏与输入栏共用",
+        summary = "跟随全局的组件共用此处参数",
         status = { s ->
             val mode = glassModes.firstOrNull { it.first == s.value("nav_bar_glass_mode") }?.second ?: "普通表面"
             if (s.value("nav_bar_glass_mode") == "0") mode
             else "$mode · 模糊 ${s.number("nav_bar_blur_radius", 0)} dp · 不透明度 ${surfaceOpacity(s)}%"
         },
         sections = buildList {
+            add(Section(null, rows = listOf(Setting.Link("component_materials", "组件独立材质"))))
             add(Section(null, null, listOf(Setting.Pick("nav_bar_glass_mode", "表面效果", glassModes))))
             if (glass) {
                 add(
@@ -476,6 +622,30 @@ private fun materialPage(state: SettingsState): SettingsPage {
                 )
             } else {
                 add(Section(null, null, listOf(Setting.Note("普通表面为实色卡片，不使用模糊与不透明度。"))))
+            }
+            if (state.value("nav_bar_glass_mode") == "2" ||
+                (state.value("bubble_mode") == "3" && state.value("bubble_glass_follow_global") != "false")) {
+                add(
+                    Section(
+                        "折射与色散",
+                        "折射让边缘背景产生弯曲；边缘越宽，弯曲范围越大。色散为边缘增加彩色分光，设为 0 可关闭。",
+                        listOf(
+                            Setting.Range("nav_bar_glass_refraction", "折射强度", 0, 200, percent(), fallback = { 100 }),
+                            Setting.Range("nav_bar_glass_edge_width", "折射边缘宽度", 0, 48, dp(), fallback = { 24 }),
+                            Setting.Range("nav_bar_glass_dispersion", "色散强度", 0, 100, percent(), fallback = { 0 }),
+                        ),
+                    ),
+                )
+                add(
+                    Section(
+                        "光泽与色彩",
+                        "高光控制玻璃边缘的亮度；饱和度 100% 为原色，低于 100% 更素净，高于 100% 更鲜艳。松开滑块后立即应用到共用材质的卡片。",
+                        listOf(
+                            Setting.Range("nav_bar_glass_highlight", "边缘高光", 0, 200, percent(), fallback = { 100 }),
+                            Setting.Range("nav_bar_glass_saturation", "背景饱和度", 0, 200, percent(), fallback = { 150 }),
+                        ),
+                    ),
+                )
             }
         },
     )

@@ -380,8 +380,8 @@ final class FloatingChatMultiSelectBar {
         final int side = FloatingChatFooterFeature.sideMarginDp();
         final int gap = FloatingChatFooterFeature.bottomGapDp();
         final int elevation = FloatingChatFooterFeature.elevationDp();
-        final int glass = ChatGlassSurface.mode();
-        final int glassBlur = ChatGlassSurface.blurRadiusDp(glass);
+        final int glass = ChatGlassSurface.mode("chat_multiselect");
+        final int glassBlur = ChatGlassSurface.blurRadiusDp("chat_multiselect", glass);
     }
 
     private static final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
@@ -1103,9 +1103,10 @@ final class FloatingChatMultiSelectBar {
         private float density = 1f;
         private boolean dark;
         private int mode = ChatGlassSurface.PLAIN, blur, elevation;
+        private long materialRevision = -1;
 
         ButtonsDrawable(View consumer) {
-            this.glass = new ChatGlassSurface(consumer);
+            this.glass = new ChatGlassSurface(consumer).material("chat_multiselect");
             this.stroke.setStyle(Paint.Style.STROKE);
         }
 
@@ -1116,8 +1117,9 @@ final class FloatingChatMultiSelectBar {
             if (nextViews != null) this.views.addAll(nextViews);
             boolean same = this.density == density && this.dark == dark && this.mode == mode
                     && this.blur == blur && this.elevation == elevation
-                    && buttonsEqual(this.buttons, nextButtons);
+                    && buttonsEqual(this.buttons, nextButtons) && materialRevision == GlassMaterialSettings.revision();
             if (same) return false;
+            materialRevision = GlassMaterialSettings.revision();
             this.density = density;
             this.dark = dark;
             this.mode = mode;

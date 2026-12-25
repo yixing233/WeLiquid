@@ -2,6 +2,7 @@ package dev.weliquid.feature;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
 import android.view.View;
@@ -92,6 +93,19 @@ public final class ChatHeaderToolbarChecks {
             }
         }
 
+        if ("pre-fix-history".equals(variant)) {
+            init(); Handler.drain();
+            try {
+                historyPreloadAnchor();
+                throw new IllegalStateException("uncorrected history anchor unexpectedly passed");
+            } catch (AssertionError expected) {
+                check(expected.getMessage().equals("history prepend preserves the same row's screen top and gesture delta"),
+                        "RED replay failed at the intended history anchor assertion");
+                System.out.println("RED confirmed: history prepend counts the floating header inset twice");
+                return;
+            }
+        }
+
         // Trees already attached before feature init: neither constructor nor attach
         // callback observed them. Embedded Launcher has a separate home actionbar.
         LauncherUI lateActivity = new LauncherUI();
@@ -117,6 +131,19 @@ public final class ChatHeaderToolbarChecks {
         check(home.getElevation() == 1f && ((ViewGroup.MarginLayoutParams)home.getLayoutParams()).leftMargin == 1, "home actionbar outside chat island untouched");
         check(countToolbar(late.footer) == 1 && late.input.getChildCount() == 2, "real toolbar shell inserted above native input row");
         check(chipCount(late.footer) == 15, "real toolbar builds existing 15 tool chips without redesign");
+        toolbarGlassTracksHorizontalScroll(late.footer);
+        Rect statusRefit = new Rect();
+        statusRefit.left = 11; statusRefit.top = 134; statusRefit.right = 17; statusRefit.bottom = 23;
+        if ("present".equals(variant)) {
+            for (int i = 0; i < 2; i++) {
+                XposedBridge.invoke(late.layout, "fitSystemWindows", new Class<?>[]{Rect.class}, statusRefit);
+                check(late.layout.getPaddingTop() == 0,
+                        "the late status-bar refit is corrected before the next message-list layout");
+                check(late.layout.getPaddingLeft() == 11 && late.layout.getPaddingRight() == 17
+                                && late.layout.getPaddingBottom() == 23 && statusRefit.top == 134,
+                        "chat top ownership preserves the other native insets and the input rect");
+            }
+        }
         if (!"present".equals(variant)) {
             check(XposedBridge.logs.stream().anyMatch(s -> s.contains("stage=init-grid unavailable=LinkageError")), "posted optional grid hook Throwable is caught");
             check(countToolbar(late.footer) == 1, "grid hook failure cannot block baseline toolbar");
@@ -124,7 +151,13 @@ public final class ChatHeaderToolbarChecks {
         for (int i=0;i<5;i++) { resume(lateActivity); FloatingChatHeaderFeature.refresh(); ChatToolbarFeature.refresh(); }
         Handler.drain();
         check(countToolbar(late.footer) == 1 && late.footer.attachListeners.size() == 1 && late.layout.attachListeners.size() == 1, "repeat resume/refresh no duplicate observers or insertion");
+        int glassStops = ChatGlassSurface.stops;
         stop(lateActivity);
+        if ("present".equals(variant)) {
+            XposedBridge.invoke(late.layout, "fitSystemWindows", new Class<?>[]{Rect.class}, statusRefit);
+            check(late.layout.getPaddingTop() == 134, "a released chat layout receives the native top inset");
+        }
+        check(ChatGlassSurface.stops > glassStops, "detaching the toolbar stops its backdrop sampler");
         check(late.title.getElevation() == 0f && ((ViewGroup.MarginLayoutParams)late.title.getLayoutParams()).leftMargin == 2, "disable restores header margins and drawing ownership");
         check(countToolbar(late.footer) == 0 && late.footer.getViewTreeObserver().globals.isEmpty(), "disable removes toolbar and global watcher");
 
@@ -137,6 +170,7 @@ public final class ChatHeaderToolbarChecks {
         notificationEntry(true);
         toolbarNoisyPanels();
         pinnedCardGeometry();
+        historyPreloadAnchor();
         if ("present".equals(variant)) panelSnapshotEntry();
         check(Handler.pending() == 0, "no leaked discovery/mount/load tasks");
         check(XposedBridge.logs.stream().anyMatch(s -> s.contains("stage=mount-child")),
@@ -650,6 +684,7 @@ public final class ChatHeaderToolbarChecks {
         {
             LauncherUI activity=new LauncherUI();
             ViewGroup decor=root(activity);decor.attach();
+            decor.setClipToOutline(true);
             ActionBarContainer header=new ActionBarContainer(activity);
             androidx.appcompat.widget.Toolbar toolbar=new androidx.appcompat.widget.Toolbar(activity);
             RelativeLayout parts=new RelativeLayout(activity);
@@ -664,7 +699,11 @@ public final class ChatHeaderToolbarChecks {
             FloatingHeaderStyle.CardState integrated=FloatingHeaderStyle.applyCard(header,null,24,4);
             FloatingHeaderStyle.SeparatedState state=FloatingHeaderStyle.applySeparated(header,null,24,8,4,null);
             check(state!=null&&!tall.getClipChildren()&&!tall.getClipToOutline(),"height121 ancestor does not clip shadow at top3 or to outline");
+            check(decor.getClipToOutline() && decor.getClipChildren() && decor.getClipToPadding(),
+                    "separated header preserves the window's rounded clipping");
+            decor.setClipToOutline(false);
             FloatingHeaderStyle.restoreSeparated(state);FloatingHeaderStyle.restore(integrated);
+            check(!decor.getClipToOutline(), "release preserves a later system window clipping change");
             check(header.getBackground()==null&&header.getOutlineProvider()==null&&tall.getClipChildren()&&tall.getClipToOutline(),
                     "integrated to separated to disable restores original visuals and tall-ancestor clip");
             decor.removeView(tall);decor.detach();
@@ -1238,6 +1277,17 @@ public final class ChatHeaderToolbarChecks {
         LinearLayout real = input(activity), decoy = input(activity); decoy.setVisibility(View.GONE);
         footer.addView(real); footer.addView(decoy);
         check(finder.invoke(null, footer) == real, "fallback rejects a hidden later editor column");
+        LinearLayout voiceColumn = new LinearLayout(activity);
+        voiceColumn.setOrientation(LinearLayout.VERTICAL);
+        ViewGroup voiceEditor = new com.tencent.mm.pluginsdk.ui.VoiceInputScrollView(activity);
+        voiceEditor.addView(new android.widget.EditText(activity));
+        voiceColumn.addView(voiceEditor); footer.addView(voiceColumn);
+        real.setVisibility(View.INVISIBLE);
+        check(finder.invoke(null, footer) == null,
+                "voice transcript never becomes the toolbar host when the normal composer is covered");
+        real.setVisibility(View.VISIBLE);
+        check(finder.invoke(null, footer) == real,
+                "closing voice input retains the original toolbar column");
         stop(activity);
     }
 
@@ -1268,6 +1318,8 @@ public final class ChatHeaderToolbarChecks {
         scrim.setBackground(scrimColor);
         wrapper.addView(scrim, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ViewGroup items = new ViewGroup(activity); items.setId(0x7f095a10); panel.addView(items);
+        View rear = new View(activity); rear.setId(0x7f096d78);
+        ColorDrawable rearFill = new ColorDrawable(0xffffffff); rear.setBackground(rearFill); panel.addView(rear);
         // One pinned entry: a container with WeChat's own white card around a leaf that draws itself.
         ViewGroup entry = new ViewGroup(activity); ColorDrawable entryCard = new ColorDrawable(0xFFFFFFFF);
         entry.setBackground(entryCard); items.addView(entry);
@@ -1287,6 +1339,39 @@ public final class ChatHeaderToolbarChecks {
                 "nested tip chrome clears without touching host item backgrounds");
         check(entry.getBackground() == null,
                 "pinned entry card loses its white fill so the glass shows through (old GlassPatch.onCardApplied)");
+        check(rear.getBackground() == null, "native decorative strip cleared");
+        panel.layout(0,0,376,64); items.layout(8,0,368,52); rear.layout(16,34,360,50);
+        chat.layout.getViewTreeObserver().draw();
+        check(panel.getBackground() instanceof ChatGlassSurface && entry.getBackground() instanceof ChatGlassSurface,
+                "folded deck uses two independent glass surfaces");
+        android.widget.FrameLayout fold = new android.widget.FrameLayout(activity);
+        fold.setId(0x7f090bea);
+        panel.addView(fold, new ViewGroup.LayoutParams(40,16));
+        View second = new ViewGroup(activity);
+        android.animation.ValueAnimator.enabled = true;
+        items.addView(second); rear.setVisibility(View.GONE);
+        chat.layout.getViewTreeObserver().draw();
+        check(panel.getBackground() == null && entry.getBackground() instanceof ChatGlassSurface
+                && second.getBackground() instanceof ChatGlassSurface && entry.getBackground() != second.getBackground(),
+                "expanded pins each have their own glass surface");
+        check(((ChatGlassSurface) entry.getBackground()).insets[3] == 3
+                && ((ChatGlassSurface) second.getBackground()).insets[1] == 3, "adjacent pins leave a six dp gap");
+        check(fold.getLayoutParams().height == 44 && fold.getChildCount() == 1 &&
+                "收起置顶".contentEquals(((android.widget.TextView)fold.getChildAt(0)).getText()), "visible collapse action");
+
+        android.animation.ValueAnimator animation = android.animation.ValueAnimator.last;
+        check(animation.duration == 240 && second.getTranslationY() < entry.getTranslationY(), "second row unfolds from behind first");
+        animation.frame(1f);
+        check(second.getTranslationY() == 0f && entry.getTranslationY() == 0f, "expanded entries settle at native hit positions");
+        items.removeView(second); rear.setVisibility(View.VISIBLE);
+        chat.layout.getViewTreeObserver().draw();
+        check(fold.getChildCount() == 0 && fold.getLayoutParams().height == 16, "collapse restores host button");
+        check(android.animation.ValueAnimator.last.duration == 180 && second.getBackground() == null,
+                "fold returns to deck and releases removed row");
+        android.animation.ValueAnimator.last.frame(1f);
+        android.animation.ValueAnimator.enabled = false;
+        rear.setVisibility(View.GONE);
+        chat.layout.getViewTreeObserver().draw();
         check(scrim.getVisibility() == View.GONE && scrim.getAlpha() == 0f && scrim.getBackground() == null,
                 "expand scrim no longer stretches the pinned card to the screen bottom");
         check(panel.getVisibility() == View.VISIBLE && item.getVisibility() == View.VISIBLE,
@@ -1326,8 +1411,64 @@ public final class ChatHeaderToolbarChecks {
                 "disable restores the pinned entry card");
         check(scrim.getBackground() == scrimColor && scrim.getAlpha() == 1f && scrim.getVisibility() == View.GONE,
                 "disable restores the scrim fill but leaves showing it to the host's next expand");
+        check(rear.getBackground() == rearFill, "original stack decoration restored");
         check(((ViewGroup.MarginLayoutParams)tips.getLayoutParams()).topMargin == 2,
                 "disable restores original pinned-card margin");
+    }
+
+    private static void historyPreloadAnchor() throws Throwable {
+        flags(true, false);
+        LauncherUI activity = new LauncherUI(); root(activity).attach();
+        Tree chat = tree(activity, false, false);
+        com.tencent.mm.ui.chatting.view.MMChattingListView messages =
+                new com.tencent.mm.ui.chatting.view.MMChattingListView(activity);
+        com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView list =
+                new com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView(activity);
+        chat.layout.addView(messages); messages.addView(list); messages.target = list;
+        XposedBridge.invoke(activity, "onResume", new Class<?>[0]); Handler.drain();
+        chat.layout.getViewTreeObserver().draw();
+        int inset = list.getPaddingTop();
+        check(inset > 0, "history fixture owns a floating header inset");
+        check(preloadTop(messages) == Integer.MIN_VALUE, "unset history anchor retains its sentinel");
+
+        // Host prepends 48 older messages, then restores the same visible row (13 -> 61).
+        // The gesture has already moved it 7px before the host snapshots its absolute top.
+        messages.savedTop = 268 + 7;
+        int offset = preloadTop(messages);
+        XposedBridge.invoke(list, "setSelectionFromTop", new Class<?>[]{int.class,int.class}, 13 + 48, offset);
+        check(list.selectedPosition == 61 && list.selectedTop == 275,
+                "history prepend preserves the same row's screen top and gesture delta");
+        check(preloadTop(messages) == offset && messages.savedTop == 275,
+                "repeated anchor reads do not accumulate correction or rewrite the host snapshot");
+        messages.savedTop = -462;
+        list.setSelectionFromTop(60, preloadTop(messages));
+        check(list.selectedTop == -462, "partially clipped history anchors retain negative coordinates");
+        XposedBridge.invoke(list, "setSelectionFromTop", new Class<?>[]{int.class,int.class}, 17, 0);
+        check(list.selectedPosition == 17 && list.selectedTop == inset,
+                "initial last-message selection keeps its original padding-relative offset");
+        XposedBridge.invoke(list, "setSelectionFromTop", new Class<?>[]{int.class,int.class}, 8, 35);
+        check(list.selectedPosition == 8 && list.selectedTop == inset + 35,
+                "explicit message navigation retains its requested offset");
+
+        messages.savedTop = 275;
+        list.setPadding(0,20,0,0);
+        check(preloadTop(messages) == 275, "host padding replacement suspends inset correction");
+        chat.layout.getViewTreeObserver().draw();
+        check(list.getPaddingTop() == 20 + inset && preloadTop(messages) == 275 - inset,
+                "history correction removes only the module inset and preserves native padding");
+        messages.target = new com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView(activity);
+        check(preloadTop(messages) == 275, "a different host list never uses another recycler's inset");
+        messages.target = list;
+        chat.layout.setVisibility(View.GONE);
+        check(preloadTop(messages) == 275, "hidden chats do not adjust history anchors");
+        chat.layout.setVisibility(View.VISIBLE);
+        stop(activity);
+        check(list.getPaddingTop() == 20 && preloadTop(messages) == 275,
+                "disabled floating header leaves the native anchor unchanged");
+    }
+
+    private static int preloadTop(com.tencent.mm.ui.chatting.view.MMChattingListView messages) throws Throwable {
+        return (Integer) XposedBridge.invoke(messages, "getPreloadFirstVisitViewTop", new Class<?>[0]);
     }
 
     private static Integer clampedForTest() {
@@ -1858,6 +1999,39 @@ public final class ChatHeaderToolbarChecks {
     }
     private static int countToolbar(View root){int count=TOOLBAR.equals(root.getTag())?1:0;if(root instanceof ViewGroup)for(View v:((ViewGroup)root).children)count+=countToolbar(v);return count;}
     private static int chipCount(View footer){ViewGroup shell=(ViewGroup)footer.findViewWithTag(TOOLBAR);ViewGroup scroll=(ViewGroup)shell.getChildAt(0);return ((ViewGroup)scroll.getChildAt(0)).getChildCount();}
+
+    private static void toolbarGlassTracksHorizontalScroll(View footer) throws Exception {
+        ViewGroup shell = (ViewGroup) footer.findViewWithTag(TOOLBAR);
+        android.widget.HorizontalScrollView scroll = (android.widget.HorizontalScrollView) shell.getChildAt(0);
+        ViewGroup row = (ViewGroup) scroll.getChildAt(0);
+        shell.layout(0, 0, 116, 42);
+        scroll.layout(4, 0, 112, 38);
+        row.layout(0, 0, row.getChildCount() * 56, 38);
+        for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).layout(i * 56, 3, i * 56 + 50, 35);
+
+        java.lang.reflect.Method draw = shell.getClass().getDeclaredMethod("dispatchDraw", android.graphics.Canvas.class);
+        draw.setAccessible(true);
+        android.graphics.Canvas initial = new android.graphics.Canvas();
+        draw.invoke(shell, initial);
+        check(initial.roundRects.size() == 2 && initial.roundRects.get(0).left == 4
+                        && initial.roundRects.get(1).left == 60,
+                "each visible shortcut draws one rounded surface at its button bounds");
+        shell.setTranslationX(shell.getRootView().getWidth() - 50);
+        android.graphics.Canvas entering = new android.graphics.Canvas();
+        draw.invoke(shell, entering);
+        check(entering.roundRects.size() == 2 && entering.roundRects.get(0).left == 4
+                        && entering.roundRects.get(1).left == 60,
+                "entry translation records the complete local toolbar for later display-list replay");
+        shell.setTranslationX(0);
+        int before = shell.invalidations;
+        scroll.scrollTo(60, 0);
+        android.graphics.Canvas shifted = new android.graphics.Canvas();
+        draw.invoke(shell, shifted);
+        check(shell.invalidations > before && shifted.roundRects.size() == 2
+                        && shifted.roundRects.get(0).left == 0 && shifted.roundRects.get(1).left == 56,
+                "scrolling redraws the visible chips at their new positions and skips offscreen chips");
+        scroll.scrollTo(0, 0);
+    }
     private static int callbackCount(){int count=0;for(List<?> list:XposedBridge.hooks.values())count+=list.size();return count;}
     private static ViewGroup root(Activity a){return (ViewGroup)a.getWindow().getDecorView();}
     private static ViewGroup.MarginLayoutParams margin(int l,int t,int r,int b){ViewGroup.MarginLayoutParams p=new ViewGroup.MarginLayoutParams(-1,-2);p.setMargins(l,t,r,b);return p;}

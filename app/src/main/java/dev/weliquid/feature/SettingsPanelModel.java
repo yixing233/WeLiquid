@@ -93,6 +93,23 @@ final class SettingsPanelModel {
             return String.valueOf(readInt("nav_bar_glass_mode", mode, 0, 2));
         });
         number("nav_bar_blur_radius", 8, 0, 40, SettingsPanelModel::refreshGlassSurfaces);
+        glassNumber(LiquidGlassSettings.REFRACTION, 200);
+        glassNumber(LiquidGlassSettings.EDGE_WIDTH, 48);
+        glassNumber(LiquidGlassSettings.DISPERSION, 100);
+        glassNumber(LiquidGlassSettings.HIGHLIGHT, 200);
+        glassNumber(LiquidGlassSettings.SATURATION, 200);
+        for (String component : GlassMaterialSettings.COMPONENTS) {
+            String prefix = GlassMaterialSettings.prefix(component);
+            flag(prefix + "follow_global", true, SettingsPanelModel::refreshGlassSurfaces);
+            number(prefix + "mode", 2, 0, 2, SettingsPanelModel::refreshGlassSurfaces);
+            glassNumber(prefix + "blur", 40);
+            glassNumber(prefix + "opacity", 100);
+            glassNumber(prefix + "refraction", 200);
+            glassNumber(prefix + "edge_width", 48);
+            glassNumber(prefix + "dispersion", 100);
+            glassNumber(prefix + "highlight", 200);
+            glassNumber(prefix + "saturation", 200);
+        }
         // 表面不透明度：留空 = 按材质默认（液态玻璃 40%、毛玻璃 65%），面板据此显示「默认」并可恢复。
         values.putString(NavigationBarFeature.KEY_OPACITY, surfaceOpacity());
         writers.put(NavigationBarFeature.KEY_OPACITY, requested -> {
@@ -125,26 +142,49 @@ final class SettingsPanelModel {
         flag("chat_toolbar_enabled", false, ChatToolbarFeature::refresh);
         text("chat_toolbar_enabled_items", "");
         flag("floating_chat_footer_enabled", false, FloatingChatFooterFeature::refresh);
+        choice("floating_chat_footer_layout_style", "INTEGRATED", FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_bottom_gap", 8, 0, 24, FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_side_margin", 12, 0, 32, FloatingChatFooterFeature::refresh);
+        number("floating_chat_footer_component_gap", 8, 0, 24, FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_corner_radius", 24, 0, 32, FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_elevation", 4, 0, 16, FloatingChatFooterFeature::refresh);
         flag("floating_chat_footer_panel_above", true, FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_more_height_dp", 220, 220, 360, FloatingChatFooterFeature::refresh);
 
+        flag(ChatAvatarGrouping.KEY_GROUPING, true, ChatAvatarGrouping::refresh);
+        flag(ChatMessageGrouping.KEY_ENABLED, true, ChatAvatarGrouping::refresh);
+        number(ChatMessageGrouping.KEY_GAP, 4, 2, 12, ChatAvatarGrouping::refresh);
+        flag(ChatAvatarGrouping.KEY_BOTTOM_ALIGN, true, ChatAvatarGrouping::refresh);
+        flag(ChatMessageCards.KEY_IMAGES, true, ChatMessageCards::refresh);
+        flag(ChatMessageCards.KEY_CARDS, true, ChatMessageCards::refresh);
+        number(ChatMessageCards.KEY_CORNER, 12, 0, 40, ChatMessageCards::refresh);
+        flag(ChatMessageCards.KEY_VOICE, true, ChatMessageCards::refresh);
+        number(ChatMessageCards.KEY_VOICE_CORNER, 12, 0, 40, ChatMessageCards::refresh);
+        flag(ChatMessageCards.KEY_STICKERS, true, ChatMessageCards::refresh);
+        number(ChatMessageCards.KEY_STICKER_CORNER, 12, 0, 40, ChatMessageCards::refresh);
+        flag(MessageMenuCard.KEY_CHAT_GLASS, true, MessageMenuCard::refresh);
+        flag(MessageMenuCard.KEY_HOME_GLASS, true, MessageMenuCard::refresh);
+        flag(MessageMenuCard.KEY_HOME_SHADOW, true, MessageMenuCard::refresh);
+
         // ---------- 气泡 ----------
         flag("bubble_enabled", false, BubbleApply::refresh);
         values.putString("bubble_mode", String.valueOf(BubbleSettings.mode()));
         writers.put("bubble_mode", requested -> {
-            int mode = clamp(requested, 0, 2);
+            int mode = clamp(requested, 0, 3);
             SettingsChanges.saveString("bubble_mode", String.valueOf(mode));
             BubbleApply.refresh();
             return String.valueOf(BubbleSettings.mode());
         });
         values.putString("bubble_glass_blur_dp", String.valueOf(BubbleSettings.blurDp()));
-        bubbleNumber("bubble_glass_blur_dp", 0, 32);
+        bubbleNumber("bubble_glass_blur_dp", 0, 40);
         values.putString("bubble_glass_tint", String.valueOf(BubbleSettings.tintAlpha()));
-        bubbleNumber("bubble_glass_tint", 0, 200);
+        bubbleNumber("bubble_glass_tint", 0, 255);
+        flag(LiquidGlassSettings.BUBBLE_FOLLOWS_GLOBAL, true, SettingsPanelModel::refreshBubbleGlass);
+        glassNumber("bubble_glass_refraction", 200, SettingsPanelModel::refreshBubbleGlass);
+        glassNumber("bubble_glass_edge_width", 48, SettingsPanelModel::refreshBubbleGlass);
+        glassNumber("bubble_glass_dispersion", 100, SettingsPanelModel::refreshBubbleGlass);
+        glassNumber("bubble_glass_highlight", 200, SettingsPanelModel::refreshBubbleGlass);
+        glassNumber("bubble_glass_saturation", 200, SettingsPanelModel::refreshBubbleGlass);
         values.putString("bubble_corner_radius_dp", String.valueOf(BubbleSettings.cornerDp()));
         bubbleNumber("bubble_corner_radius_dp", 0, 40);
         values.putString("bubble_bg_alpha", String.valueOf(BubbleSettings.imageAlpha()));
@@ -216,15 +256,27 @@ final class SettingsPanelModel {
     // ---------- helpers ----------
 
     private static void refreshGlassSurfaces() {
+        LiquidGlassSettings.refresh();
+        GlassMaterialSettings.refresh();
         NavigationBarFeature.refresh();
         FloatingChatHeaderFeature.refresh();
         FloatingChatFooterFeature.refresh();
+        ChatToolbarFeature.refresh();
         // The conversation group tabs card shares this material; a host refresh re-dresses it.
         ConversationGroupingFeature.refreshHostLabels();
         // So do the home top bar cards.
         HomeTopBarCards.refresh();
         MomentsTopBarCards.refresh();
         NativeTopBarCards.refresh();
+        MessageMenuCard.refresh();
+        PlusMenuCard.refresh();
+        ChatMessageCards.refresh();
+        if (BubbleSettings.enabled() && BubbleSettings.isGlass(BubbleSettings.mode()) && LiquidGlassSettings.bubbleFollowsGlobal()) BubbleApply.refresh();
+    }
+
+    private static void refreshBubbleGlass() {
+        LiquidGlassSettings.refreshBubble();
+        BubbleApply.refresh();
     }
 
     /** Stored opacity percent, or "" when the material default applies. */
@@ -256,11 +308,45 @@ final class SettingsPanelModel {
         });
     }
 
-    private void choice(String key, String def) { text(key, def); }
+    private void choice(String key, String def) { choice(key, def, null); }
+
+    private void choice(String key, String def, Runnable after) {
+        values.putString(key, SettingsChanges.getString(WexStore.INSTANCE, key, def));
+        writers.put(key, requested -> {
+            String next = requested == null ? "" : requested;
+            if (!SettingsChanges.saveString(key, next)) SettingsShell.toast(activity, "保存未确认，请重试");
+            String actual = SettingsChanges.getString(WexStore.INSTANCE, key, def);
+            if (after != null) after.run();
+            return actual;
+        });
+    }
 
     private void image(String key) { actions.put("pick:" + key, () -> new PickCallback(activity).pick(key)); }
 
     private void number(String key, int def, int min, int max) { number(key, def, min, max, null); }
+
+    /** Blank retains the material default and enables the slider's restore-default action. */
+    private void glassNumber(String key, int max) {
+        glassNumber(key, max, SettingsPanelModel::refreshGlassSurfaces);
+    }
+
+    private void glassNumber(String key, int max, Runnable refresh) {
+        values.putString(key, glassValue(key, max));
+        writers.put(key, requested -> {
+            String value = requested == null || requested.trim().isEmpty() ? ""
+                    : String.valueOf(clamp(requested, 0, max));
+            boolean saved = SettingsChanges.saveString(key, value);
+            String actual = glassValue(key, max);
+            if (!saved && !actual.equals(value)) SettingsShell.toast(activity, "保存未确认，请重试");
+            refresh.run();
+            return actual;
+        });
+    }
+
+    private static String glassValue(String key, int max) {
+        int value = BubbleSettings.readInt(key, -1, -1, max);
+        return value < 0 ? "" : String.valueOf(value);
+    }
 
     private void number(String key, int def, int min, int max, Runnable after) {
         int initial = BubbleSettings.readInt(key, def, min, max);

@@ -30,7 +30,6 @@ import dev.weliquid.WexStore;
 import dev.weliquid.feature.BubbleFeature;
 import dev.weliquid.feature.ChatToolbarFeature;
 import dev.weliquid.feature.ConversationFilterFeature;
-import dev.weliquid.feature.DexKitAutoAdapt;
 import dev.weliquid.feature.FeatureBootstrap;
 import dev.weliquid.feature.ImagePicker;
 import dev.weliquid.feature.PlusMenuExtra;
@@ -196,7 +195,6 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
         initFeature("ChatToolbarFeature", () -> ChatToolbarFeature.INSTANCE.init(lpparam));
         initFeature("ConversationFilterFeature", () -> ConversationFilterFeature.INSTANCE.init(lpparam));
         initFeature("TabBackgroundFeature", () -> TabBackgroundFeature.INSTANCE.init(lpparam));
-        initFeature("DexKitAutoAdapt", () -> DexKitAutoAdapt.INSTANCE.init(lpparam));
     }
 
     private interface FeatureInit {

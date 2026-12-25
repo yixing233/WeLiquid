@@ -26,7 +26,12 @@ def static_checks():
     assert 'flag("floating_chat_header_enabled", true, FloatingChatHeaderFeature::refresh)' in model
     assert "floating_chat_header_enabled" in read("app/src/main/java/dev/weliquid/feature/FloatingChatHeaderFeature.java")
     assert 'flag("floating_chat_footer_enabled", false, FloatingChatFooterFeature::refresh)' in model
-    assert "floating_chat_footer_enabled" in read("app/src/main/java/dev/weliquid/feature/FloatingChatFooterFeature.java")
+    assert 'choice("floating_chat_footer_layout_style", "INTEGRATED", FloatingChatFooterFeature::refresh)' in model
+    assert 'number("floating_chat_footer_component_gap", 8, 0, 24, FloatingChatFooterFeature::refresh)' in model
+    assert '"floating_chat_footer_layout_style"' in spec and '"分体式"' in spec and '"floating_chat_footer_component_gap"' in spec
+    footer = read("app/src/main/java/dev/weliquid/feature/FloatingChatFooterFeature.java")
+    assert "FloatingFooterSeparatedStyle" in footer
+    assert "floating_chat_footer_enabled" in footer
     # 头像圆角：bootstrap 初始化、面板模型读写、M3 设置页、即时生效免重启
     assert "AvatarCornerFeature.init(" in read("app/src/main/java/dev/weliquid/feature/FeatureBootstrap.java")
     assert "AvatarCornerFeature.KEY_ENABLED" in model and "AvatarCornerFeature.KEY_PERCENT" in model
@@ -128,7 +133,7 @@ def static_checks():
     glass = read("app/src/main/java/dev/weliquid/feature/BubbleGlass.java")
     bubble_feat = read("app/src/main/java/dev/weliquid/feature/BubbleFeature.java")
     assert "BubbleApply.onBackground(param.thisObject);" in bubble_feat
-    assert "BubbleGlass.capture(view, BubbleSettings.blurDp())" in bubbles
+    assert "new BubbleLiveGlass(view, mode == 3" in bubbles and "BubbleSettings.isGlass(mode)" in bubbles
     assert "mode == 2" in bubbles and "mode == 1" in bubbles
     assert "APPLYING.remove()" in bubbles and "generation.accepts" in bubbles
     assert "work.cancel(true)" in bubbles and "setBackground(view, original)" in bubbles
@@ -137,8 +142,9 @@ def static_checks():
     assert "BubbleBlur.blur(" in glass and "drawable.draw(canvas)" in glass
     assert "source.draw(" not in glass and "root.draw(" not in glass and "bubble.draw(" not in glass
     assert "setRenderEffect" not in glass and "FileOutputStream" not in glass
-    assert "BubbleGlass.isCurrent(view, sourceStamp)" in bubbles and "sourceStamp = sample.source" in bubbles
-    assert "MAIN.removeCallbacks(inspectSource)" in bubbles and "sourceCheckQueued" in bubbles
+    assert "glass.update()" in bubbles and "((BubbleLiveGlass) applied).dispose()" in bubbles
+    assert "glass.setOutgoing(ChatMessageDirection.isOutgoing(view))" in bubbles
+    assert "BubbleGlass.capture(" not in bubbles and "BubbleGlass.blur(" not in bubbles
     restore = bubbles[bubbles.index("void stop(boolean restore)"):bubbles.index("public void onViewAttachedToWindow")]
     assert "if (restore && view != null)" in restore
     assert "getMinimumWidth()" not in restore and "getElevation()" not in restore
@@ -162,6 +168,10 @@ def static_checks():
     assert "StripState.capture" in footer and "panel.setVisibility(visibility)" in footer
     assert 'flag("floating_chat_header_enabled", true, FloatingChatHeaderFeature::refresh)' in model
     assert 'flag("floating_chat_footer_enabled", false, FloatingChatFooterFeature::refresh)' in model
+    assert 'choice("floating_chat_footer_layout_style", "INTEGRATED", FloatingChatFooterFeature::refresh)' in model
+    assert 'number("floating_chat_footer_component_gap", 8, 0, 24, FloatingChatFooterFeature::refresh)' in model
+    assert '"floating_chat_footer_layout_style"' in spec and '"分体式"' in spec and '"floating_chat_footer_component_gap"' in spec
+    assert "FloatingFooterSeparatedStyle" in footer
     settings_checks(shell)
     filter_checks()
     sidebar_checks()
@@ -444,7 +454,9 @@ def runtime_checks(jdk):
         run([sys.executable, "-I", ROOT / "scripts/tests/material3_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/discover_page_cards_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/plus_menu_card_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", ROOT / "scripts/tests/message_menu_card_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/avatar_corner_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", ROOT / "scripts/tests/chat_avatar_grouping_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/wallpaper_checks.py", "--jdk", jdk])
 
 

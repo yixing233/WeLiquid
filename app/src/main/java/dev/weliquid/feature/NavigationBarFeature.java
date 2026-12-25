@@ -42,7 +42,9 @@ public final class NavigationBarFeature {
         final boolean enabled = flag(KEY_ENABLED, false);
         final boolean floating = flag(KEY_FLOATING, true);
         final boolean autoHide = flag(KEY_AUTO_HIDE, false);
-        final int effect = BubbleSettings.readInt(KEY_EFFECT, flag(KEY_BACKDROP, true) ? 2 : 0, 0, 2);
+        final GlassMaterialSettings material = GlassMaterialSettings.override("navigation");
+        final LiquidGlassSettings optics = GlassMaterialSettings.optics("navigation");
+        final int effect = material == null ? BubbleSettings.readInt(KEY_EFFECT, flag(KEY_BACKDROP, true) ? 2 : 0, 0, 2) : material.mode;
         final boolean backdrop = effect != 0;
         final boolean liquid = effect == 2;
         final boolean animate = flag(KEY_ANIMATE, true);
@@ -50,8 +52,8 @@ public final class NavigationBarFeature {
         final boolean nativeIcons = flag(KEY_NATIVE_ICONS, false);
         final boolean hideLabels = flag(KEY_HIDE_LABELS, false);
         final boolean gravityHighlight = flag(KEY_GRAVITY, false);
-        final int blur = BubbleSettings.readInt(KEY_BLUR, effect == 1 ? 25 : 8, 0, 40);
-        final int opacity = BubbleSettings.readInt(KEY_OPACITY, LiquidGlassLayer.AUTO_OPACITY, LiquidGlassLayer.AUTO_OPACITY, 100);
+        final int blur = material == null ? BubbleSettings.readInt(KEY_BLUR, effect == 1 ? 25 : 8, 0, 40) : material.blur;
+        final int opacity = material == null ? BubbleSettings.readInt(KEY_OPACITY, LiquidGlassLayer.AUTO_OPACITY, LiquidGlassLayer.AUTO_OPACITY, 100) : material.opacity;
         final int scale = BubbleSettings.readInt(KEY_SCALE, 100, 50, 150);
     }
 

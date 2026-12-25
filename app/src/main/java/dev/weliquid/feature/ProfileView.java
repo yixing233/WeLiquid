@@ -222,7 +222,7 @@ public final class ProfileView {
                 ImageView gear = new ImageView(activity);
                 gear.setImageDrawable(LucideIcons.drawableDp("wex_setting_icon.png", 22, SettingsTheme.sub(activity)));
                 gear.setScaleType(ImageView.ScaleType.CENTER);
-                gear.setContentDescription("Mdl 设置");
+                gear.setContentDescription("WeLiquid 设置");
                 gear.setFocusable(true);
                 gear.setOnClickListener(view -> {
                     Activity target = owner.get();

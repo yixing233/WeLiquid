@@ -264,13 +264,16 @@ private fun pageIcon(id: String): ImageVector? = when (id) {
     "bottom_bar" -> LucideIcons.PanelBottom
     "discover_cards" -> LucideIcons.LayoutGrid
     "conversation_filter" -> LucideIcons.Folders
+    "home_conversation_menu" -> LucideIcons.SquareMenu
     "home_side_panel" -> LucideIcons.PanelLeft
     "mark_all_read" -> LucideIcons.CheckCheck
     "chat_header" -> LucideIcons.AppWindow
     "chat_toolbar" -> LucideIcons.Toolbox
     "chat_footer" -> LucideIcons.Keyboard
     "bubble" -> LucideIcons.MessageCircle
+    "chat_message_appearance" -> LucideIcons.Palette
     MATERIAL_PAGE -> LucideIcons.Layers
+    "component_materials" -> LucideIcons.SlidersHorizontal
     "background" -> LucideIcons.Wallpaper
     "avatar_corner" -> LucideIcons.CircleUser
     "network" -> LucideIcons.Globe
@@ -345,6 +348,9 @@ private fun DetailPage(page: SettingsPage, state: SettingsState, actions: RowAct
                 page.summary,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
@@ -387,6 +393,9 @@ private fun SectionCard(section: Section, parentOn: Boolean, state: SettingsStat
                     section.summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 )
             }
@@ -407,7 +416,13 @@ private fun SectionCard(section: Section, parentOn: Boolean, state: SettingsStat
 @Composable
 private fun SettingRow(row: Setting, enabled: Boolean, state: SettingsState, actions: RowActions) {
     when (row) {
-        is Setting.Flag -> WeLiquidSwitchRow(row.title, state.flag(row.key), row.summary, enabled) { actions.flag(row, it) }
+        is Setting.Flag -> WeLiquidSwitchRow(row.title, state.flag(row.key), row.summary, enabled,
+            leading = when (row.key) {
+                "chat_message_voice_enabled" -> ({ PageIcon(LucideIcons.Mic) })
+                "chat_message_stickers_enabled" -> ({ PageIcon(LucideIcons.Smile) })
+                else -> null
+            },
+        ) { actions.flag(row, it) }
         is Setting.Range -> RangeRow(row, state.number(row.key, row.fallback?.invoke(state) ?: row.min), state, enabled)
         is Setting.Pick -> PickRow(row, state.value(row.key), enabled) { state.write(row.key, it) }
         is Setting.Text -> TextRow(row, state.value(row.key), enabled) { actions.edit(row) }
@@ -448,6 +463,7 @@ private fun LinkRow(row: Setting.Link, state: SettingsState) {
         summary = target.status?.invoke(state) ?: target.summary,
         modifier = Modifier.clickable { state.open(row.target) },
         trailing = chevronTrailing,
+        leading = if (row.target == "glass_component_message_voice") ({ PageIcon(LucideIcons.Mic) }) else null,
     )
 }
 
@@ -542,6 +558,9 @@ private fun ButtonRow(row: Setting.Button, enabled: Boolean, onClick: () -> Unit
                 row.summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }

@@ -66,9 +66,9 @@ final class ConversationGroupCard {
 
     /** (Re)applies the current material; called on mount and on every host refresh. */
     static void apply(View card) {
-        int mode = ChatGlassSurface.mode();
+        int mode = ChatGlassSurface.mode("conversation_tabs");
         STATES.put(card, FloatingHeaderStyle.applyCard(card, STATES.get(card), CORNER_DP, ELEVATION_DP,
-                mode, ChatGlassSurface.blurRadiusDp(mode)));
+                mode, ChatGlassSurface.blurRadiusDp("conversation_tabs", mode), "conversation_tabs"));
     }
 
     /** Stops the glass sampler; the card is discarded with its host. */

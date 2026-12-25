@@ -53,6 +53,11 @@ final class FloatingHeaderStyle {
     /** Same card fit, optionally carrying the home-bar liquid glass instead of a solid fill. */
     static CardState applyCard(View view, CardState state, int cornerDp, int elevationDp,
                                int glassMode, int glassBlurDp) {
+        return applyCard(view, state, cornerDp, elevationDp, glassMode, glassBlurDp, "chat_header");
+    }
+
+    static CardState applyCard(View view, CardState state, int cornerDp, int elevationDp,
+                               int glassMode, int glassBlurDp, String component) {
         final float density = view.getResources().getDisplayMetrics().density;
         final float radius = cornerDp * density;
         if (state == null || state.view != view) {
@@ -76,10 +81,10 @@ final class FloatingHeaderStyle {
         if (glassMode != ChatGlassSurface.PLAIN) {
             // The header keeps its own outline clip and elevation; only the fill changes.
             if (current instanceof ChatGlassSurface) {
-                ((ChatGlassSurface) current).configure(color, radius, density,
+                ((ChatGlassSurface) current).material(component).configure(color, radius, density,
                         SettingsTheme.isDark(view.getContext()), glassMode, glassBlurDp);
             } else {
-                ChatGlassSurface surface = new ChatGlassSurface(view);
+                ChatGlassSurface surface = new ChatGlassSurface(view).material(component);
                 surface.configure(color, radius, density, SettingsTheme.isDark(view.getContext()),
                         glassMode, glassBlurDp);
                 view.setBackground(surface);
@@ -148,8 +153,9 @@ final class FloatingHeaderStyle {
             // A host card wrapper above the pills paints its own rectangular elevation
             // shadow even after the header itself is neutralized. Strip only nearby
             // wrappers (never the message surface) and restore them on exit.
+            View windowRoot = h.getRootView();
             View current = h.getParent() instanceof View ? (View) h.getParent() : null;
-            for (int level = 0; current != null && level < 4 && current != r; level++) {
+            for (int level = 0; current != null && current != windowRoot && level < 4 && current != r; level++) {
                 boolean card = current.getElevation() > 0f || opaque(current.getBackground());
                 if (card && current.getHeight() <= Math.max(1, h.getHeight()) * 3) {
                     ancestors.add(new Visual(current));
@@ -227,7 +233,9 @@ final class FloatingHeaderStyle {
                     }
                 }
             }
-            for (View current = root; current != null && current != stopAt && clips.size() < 64;
+            // The window owns its outline, including when it changes into freeform mode.
+            View windowRoot = root.getRootView();
+            for (View current = root; current != null && current != windowRoot && current != stopAt && clips.size() < 64;
                     current = current.getParent() instanceof View ? (View) current.getParent() : null) {
                 if (!(current instanceof ViewGroup)) continue;
                 ViewGroup group = (ViewGroup) current;
@@ -1367,7 +1375,7 @@ final class FloatingHeaderStyle {
 
     private static final class SeparatedDecoration extends View {
         final RelativeLayout root; final android.graphics.Paint stroke=new android.graphics.Paint(1);
-        final ChatGlassSurface glass=new ChatGlassSurface(this);
+        final ChatGlassSurface glass=new ChatGlassSurface(this).material("chat_header");
         final ChatGlassSurface bandBackdrop=new ChatGlassSurface(this);
         final ProgressiveTopBlur band=new ProgressiveTopBlur();
         final LiquidGlassDecoration leftShadow=new LiquidGlassDecoration(), titleShadow=new LiquidGlassDecoration();
@@ -1429,7 +1437,7 @@ final class FloatingHeaderStyle {
                 if(!title.isEmpty())title.offset(offsetX,offsetY);
                 for (android.graphics.RectF button : rightButtons) button.offset(offsetX,offsetY);
                 int color=sampleColor(root);boolean dark=SettingsTheme.isDark(root.getContext());
-                int material = ChatGlassSurface.mode(), blur = ChatGlassSurface.blurRadiusDp(material);
+                int material = ChatGlassSurface.mode("chat_header"), blur = ChatGlassSurface.blurRadiusDp("chat_header", material);
                 int top = -Math.max(0, Math.min(bandTopReach, Math.round(128f * d)));
                 int bottom = top + Math.round((root.getHeight() - top) * ProgressiveTopBlur.HEIGHT_FACTOR);
                 band.draw(canvas, bandBackdrop.sharedSampler(), bandLeft, bandWidth, offsetY + top, offsetY + bottom, d, dark, 1f);

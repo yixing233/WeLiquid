@@ -9,6 +9,7 @@ import android.graphics.Insets;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderNode;
@@ -428,6 +429,7 @@ final class NavigationBarViews {
         final RenderNode lens = new RenderNode("WeLiquid-liquid-indicator-frame");
         final NavigationScrollState scroll = new NavigationScrollState();
         final RectF surface = new RectF(), indicator = new RectF();
+        final Rect indicatorSource = new Rect();
         final List<TabTarget> targets = new ArrayList<>();
         final int[] counts = {-1, -1, -1, -1};
         final boolean[] dots = new boolean[4];
@@ -645,7 +647,7 @@ final class NavigationBarViews {
             float radius = floating ? surface.height() / 2f : 0f;
             if (floating) decoration.dropShadow(canvas, surface, radius, scaledDensity, dark);
             boolean sampled = baseGlass.drawBase(canvas, sampler, surface, radius, px(session.config.blur),
-                    liquid, dark, scaledDensity, session.config.backdrop, session.config.opacity);
+                    liquid, dark, scaledDensity, session.config.backdrop, session.config.opacity, session.config.optics);
             if (session.config.backdrop && !sampled && !fallbackLogged) {
                 fallbackLogged = true;
                 NavigationBarFeature.log("当前背景不可采样，使用中性表面（不含实时模糊）");
@@ -660,7 +662,7 @@ final class NavigationBarViews {
                 }
             }
             if (liquid && sampled) {
-                decoration.highlight(canvas, surface, radius, scaledDensity, 0.75f, gravity.x, gravity.y, -45f);
+                decoration.highlight(canvas, surface, radius, scaledDensity, 0.75f, gravity.x, gravity.y, -45f, session.config.optics);
             }
         }
 
@@ -683,26 +685,38 @@ final class NavigationBarViews {
             boolean lensReady = false;
             if (liquid && canvas.isHardwareAccelerated()) {
                 try {
-                    combined.setPosition(0, 0, getWidth(), getHeight());
-                    RecordingCanvas recording = combined.beginRecording(getWidth(), getHeight());
-                    try {
-                        baseGlass.drawSnapshot(recording);
-                        for (TabTarget target : targets) {
-                            int save = recording.save(); recording.translate(target.getLeft(), target.getTop());
-                            target.drawContent(recording, true); recording.restoreToCount(save);
-                        }
-                    } finally { combined.endRecording(); }
-                    // Commit the refracted foreground only after the actual indicator draw succeeded.
-                    lens.setPosition(0, 0, getWidth(), getHeight());
-                    RecordingCanvas foreground = lens.beginRecording(getWidth(), getHeight());
-                    try {
-                        lensReady = indicatorGlass.drawIndicator(foreground, combined, indicator, radius, progress,
-                                dark, scaledDensity, true, session.config.blur == 0, 0xFF07C160);
-                        if (lensReady) {
-                            decoration.highlight(foreground, indicator, radius, scaledDensity, progress, gravity.x, gravity.y, 90f);
-                            decoration.innerShadow(foreground, indicator, radius, scaledDensity, progress);
-                        }
-                    } finally { lens.endRecording(); }
+                    float reach = LiquidGlassLayer.indicatorSamplePadding(progress, scaledDensity, session.config.optics);
+                    indicatorSource.set(Math.min(0, (int) Math.floor(indicator.left - reach)),
+                            Math.min(0, (int) Math.floor(indicator.top - reach)),
+                            Math.max(getWidth(), (int) Math.ceil(indicator.right + reach)),
+                            Math.max(getHeight(), (int) Math.ceil(indicator.bottom + reach)));
+                    if (sampler.prepare(canvas, indicatorSource)) {
+                        combined.setPosition(indicatorSource.left, indicatorSource.top, indicatorSource.right, indicatorSource.bottom);
+                        RecordingCanvas recording = combined.beginRecording(indicatorSource.width(), indicatorSource.height());
+                        try {
+                            recording.translate(-indicatorSource.left, -indicatorSource.top);
+                            // The expanded lens extends outside the base capsule. Fill that region
+                            // with the real page before adding the clipped bar material and its icons.
+                            sampler.draw(recording);
+                            baseGlass.drawSnapshot(recording);
+                            for (TabTarget target : targets) {
+                                int save = recording.save(); recording.translate(target.getLeft(), target.getTop());
+                                target.drawContent(recording, true); recording.restoreToCount(save);
+                            }
+                        } finally { combined.endRecording(); }
+                        // Commit the refracted foreground only after the actual indicator draw succeeded.
+                        lens.setPosition(indicatorSource.left, indicatorSource.top, indicatorSource.right, indicatorSource.bottom);
+                        RecordingCanvas foreground = lens.beginRecording(indicatorSource.width(), indicatorSource.height());
+                        try {
+                            foreground.translate(-indicatorSource.left, -indicatorSource.top);
+                            lensReady = indicatorGlass.drawIndicator(foreground, combined, indicator, radius, progress,
+                                    dark, scaledDensity, true, session.config.blur == 0, 0xFF07C160, session.config.optics);
+                            if (lensReady) {
+                                decoration.highlight(foreground, indicator, radius, scaledDensity, progress, gravity.x, gravity.y, 90f, session.config.optics);
+                                decoration.innerShadow(foreground, indicator, radius, scaledDensity, progress);
+                            }
+                        } finally { lens.endRecording(); }
+                    }
                 } catch (Throwable error) {
                     combined.discardDisplayList(); lens.discardDisplayList(); lensReady = false;
                 }
@@ -712,14 +726,14 @@ final class NavigationBarViews {
                 for (TabTarget target : targets) target.invalidate();
             }
             if (!lensReady) indicatorGlass.drawIndicator(canvas, null, indicator, radius, progress,
-                    dark, scaledDensity, false, false, 0xFF07C160);
+                    dark, scaledDensity, false, false, 0xFF07C160, session.config.optics);
             super.dispatchDraw(canvas);
             if (lensReady) {
                 try { canvas.drawRenderNode(lens); }
                 catch (Throwable error) {
                     lens.discardDisplayList(); liquidContent = false;
                     indicatorGlass.drawIndicator(canvas, null, indicator, radius, progress,
-                            dark, scaledDensity, false, false, 0xFF07C160);
+                            dark, scaledDensity, false, false, 0xFF07C160, session.config.optics);
                     for (TabTarget target : targets) target.invalidate();
                     super.dispatchDraw(canvas);
                 }

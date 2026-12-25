@@ -737,12 +737,18 @@ public final class ChatGlassSurface {
     static int mode() { return mode; }
     static int blurRadiusDp(int m) { return blurDp; }
     static int opacity() { return opacity; }
+    static int mode(String component) { return mode(); }
+    static int blurRadiusDp(String component,int m) { return blurRadiusDp(m); }
+    static int opacity(String component) { return opacity(); }
 }''',
+"dev/weliquid/feature/LiquidGlassSettings.java": '''package dev.weliquid.feature;class LiquidGlassSettings {float refraction=1,edgeWidth=24,dispersion=0,highlight=1,saturation=1.5f;}''',
+"dev/weliquid/feature/GlassMaterialSettings.java": '''package dev.weliquid.feature;class GlassMaterialSettings {static LiquidGlassSettings value=new LiquidGlassSettings();static LiquidGlassSettings optics(String component){return value;}}''',
 "dev/weliquid/feature/LiquidGlassShaders.java": r'''package dev.weliquid.feature;
 final class LiquidGlassShaders {
     static final String COLOR_CONTROLS = "color";
     static final String UNPREMULTIPLY = "unpremultiply";
     static final String LENS = "lens";
+    static final String LENS_DISPERSION = "dispersion";
 }''',
 "dev/weliquid/feature/PlusMenuExtra.java": r'''package dev.weliquid.feature;
 import android.view.ViewGroup;

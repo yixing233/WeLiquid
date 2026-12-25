@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 SOURCES = {
+"android/graphics/drawable/LayerDrawable.java": '''package android.graphics.drawable;public class LayerDrawable extends Drawable {public final Drawable[] layers;public LayerDrawable(Drawable[] layers){this.layers=layers;}}''',
 "android/os/Looper.java": r'''package android.os;
 public class Looper {
     static final Looper MAIN = new Looper();
@@ -72,6 +73,8 @@ public class ContextWrapper extends Context {
 "android/view/Window.java": r'''package android.view;
 public class Window {
     private final View decorView;
+    private int statusColor=0xFFFFFFFF;
+    public int getStatusBarColor(){return statusColor;}public void setStatusBarColor(int color){statusColor=color;}
     public Window(View decor) { decorView = decor; }
     public View getDecorView() { return decorView; }
 }''',
@@ -83,9 +86,11 @@ import android.view.Window;
 public class Activity extends ContextWrapper {
     private final Window window;
     private View contentView;
+    public boolean multiWindow;
+    public boolean isInMultiWindowMode() { return multiWindow; }
     public Activity() {
         super(new Context());
-        View decor = new View(this);
+        View decor = new android.view.ViewGroup(this);
         decor.layout(0, 0, 1080, 2400);
         this.window = new Window(decor);
     }
@@ -200,9 +205,10 @@ public class Drawable {
 }''',
 "android/graphics/drawable/ColorDrawable.java": r'''package android.graphics.drawable;
 public class ColorDrawable extends Drawable {
-    private final int color;
+    private int color;
     public ColorDrawable(int color) { this.color = color; }
     public int getColor() { return color; }
+    public void setColor(int color) { this.color=color; }
 }''',
 "android/graphics/drawable/GradientDrawable.java": r'''package android.graphics.drawable;
 public class GradientDrawable extends Drawable {
@@ -210,6 +216,7 @@ public class GradientDrawable extends Drawable {
     public float[] radii;
     public void setColor(int c) { color = c; }
     public void setCornerRadii(float[] r) { radii = r == null ? null : r.clone(); }
+    public void setCornerRadius(float value) { radii = new float[]{value,value,value,value,value,value,value,value}; }
 }''',
 "android/graphics/drawable/InsetDrawable.java": r'''package android.graphics.drawable;
 public class InsetDrawable extends Drawable {
@@ -250,6 +257,20 @@ import android.graphics.drawable.Drawable;
 import java.util.*;
 public class View {
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
+    public interface OnAttachStateChangeListener {
+        void onViewAttachedToWindow(View view);
+        void onViewDetachedFromWindow(View view);
+    }
+    private final List<OnAttachStateChangeListener> attachListeners = new ArrayList<>();
+    public void addOnAttachStateChangeListener(OnAttachStateChangeListener l) { attachListeners.add(l); }
+    public void removeOnAttachStateChangeListener(OnAttachStateChangeListener l) { attachListeners.remove(l); }
+    public void setAttached(boolean attached) {
+        attachedToWindow = attached;
+        for (OnAttachStateChangeListener listener : new ArrayList<>(attachListeners)) {
+            if (attached) listener.onViewAttachedToWindow(this);
+            else listener.onViewDetachedFromWindow(this);
+        }
+    }
     public interface OnLayoutChangeListener {
         void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob);
     }
@@ -257,6 +278,7 @@ public class View {
     public ViewParent parent;
     private ViewGroup.LayoutParams params;
     private int id, l, t, r, b, pl, pt, pr, pb, minHeight, visibility = VISIBLE;
+    private float translationY, alpha = 1f;
     private Object tag;
     private Drawable bg;
     private ViewOutlineProvider outlineProvider;
@@ -277,6 +299,17 @@ public class View {
     }
     public void setId(int id) { this.id = id; }
     public int getId() { return id; }
+    public View findViewById(int query) {
+        if (id == query) return this;
+        if (this instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) this;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = group.getChildAt(i).findViewById(query);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
     public ViewGroup.LayoutParams getLayoutParams() { return params; }
     public void setLayoutParams(ViewGroup.LayoutParams p) { params = p; }
     public void layout(int l, int t, int r, int b) {
@@ -288,6 +321,10 @@ public class View {
     }
     public int getLeft() { return l; }
     public int getTop() { return t; }
+    public float getTranslationY() { return translationY; }
+    public void setTranslationY(float value) { translationY = value; }
+    public float getAlpha() { return alpha; }
+    public void setAlpha(float value) { alpha = value; }
     public int getBottom() { return b; }
     public int getWidth() { return r - l; }
     public int getHeight() { return b - t; }
@@ -317,6 +354,7 @@ public class View {
     public boolean isVerticalScrollBarEnabled() { return verticalScrollBarEnabled; }
     public ViewTreeObserver getViewTreeObserver() { return observer; }
     public void addOnLayoutChangeListener(OnLayoutChangeListener l) { layoutListeners.add(l); }
+    public void removeOnLayoutChangeListener(OnLayoutChangeListener l) { layoutListeners.remove(l); }
 }''',
 "android/view/ViewGroup.java": r'''package android.view;
 import android.content.Context;
@@ -330,6 +368,15 @@ public class ViewGroup extends View implements ViewParent {
         public static final int MATCH_PARENT = -1, WRAP_CONTENT = -2;
         public int width, height;
         public LayoutParams(int w, int h) { width = w; height = h; }
+    }
+    public static class MarginLayoutParams extends LayoutParams {
+        public int leftMargin,rightMargin,topMargin,bottomMargin;
+        private int start=Integer.MIN_VALUE,end=Integer.MIN_VALUE;
+        public MarginLayoutParams(int w,int h){super(w,h);}
+        public boolean isMarginRelative(){return start!=Integer.MIN_VALUE||end!=Integer.MIN_VALUE;}
+        public int getMarginStart(){return start==Integer.MIN_VALUE?leftMargin:start;}
+        public int getMarginEnd(){return end==Integer.MIN_VALUE?rightMargin:end;}
+        public void setMarginStart(int value){start=value;}public void setMarginEnd(int value){end=value;}
     }
     private final List<View> children = new ArrayList<>();
     private boolean clipToPadding = true;
@@ -376,6 +423,10 @@ public class LinearLayout extends ViewGroup {
     public void setOrientation(int o) { orientation = o; }
     public int getOrientation() { return orientation; }
 }''',
+"android/widget/ScrollView.java": r'''package android.widget;
+public class ScrollView extends android.view.ViewGroup {public ScrollView(android.content.Context c){super(c);}}''',
+"androidx/core/widget/NestedScrollView.java": r'''package androidx.core.widget;
+public class NestedScrollView extends android.view.ViewGroup {public NestedScrollView(android.content.Context c){super(c);}}''',
 "com/tencent/mm/view/recyclerview/WxRecyclerView.java": r'''package com.tencent.mm.view.recyclerview;
 import android.content.Context;
 import android.view.ViewGroup;
@@ -464,7 +515,32 @@ public class XC_MethodHook {
 import java.lang.reflect.*;
 public class XposedBridge {
     public static void log(String s) {}
-    public static void hookAllMethods(Class<?> cls, String name, XC_MethodHook cb) {}
+    public static final java.util.Map<String,XC_MethodHook> hooks=new java.util.HashMap<>();
+    public static void hookAllMethods(Class<?> cls, String name, XC_MethodHook cb) {hooks.put(cls.getName()+"#"+name,cb);}
+    public static void event(Object owner,String name,boolean before)throws Throwable {
+        XC_MethodHook cb=hooks.get(owner.getClass().getName()+"#"+name);
+        if(cb==null)throw new AssertionError("missing hook "+name);
+        XC_MethodHook.MethodHookParam p=new XC_MethodHook.MethodHookParam();p.thisObject=owner;
+        if(before)cb.beforeHookedMethod(p);else cb.afterHookedMethod(p);
+    }
+}''',
+"com/tencent/mm/ui/base/preference/MMPreference.java": r'''package com.tencent.mm.ui.base.preference;
+public class MMPreference extends android.app.Activity {}''',
+"com/tencent/mm/plugin/subapp/ui/pluginapp/AddMoreFriendsUI.java": r'''package com.tencent.mm.plugin.subapp.ui.pluginapp;
+public class AddMoreFriendsUI extends com.tencent.mm.ui.base.preference.MMPreference {}''',
+"com/tencent/mm/plugin/subapp/ui/pluginapp/AddFriendSearchPreference.java": r'''package com.tencent.mm.plugin.subapp.ui.pluginapp;
+public class AddFriendSearchPreference {}''',
+"com/tencent/mm/plugin/subapp/ui/pluginapp/QRCodeFooterPreference.java": r'''package com.tencent.mm.plugin.subapp.ui.pluginapp;
+public class QRCodeFooterPreference {}''',
+"com/tencent/mm/plugin/setting/ui/setting/SettingsAboutMMHeaderPreference.java": r'''package com.tencent.mm.plugin.setting.ui.setting;
+public class SettingsAboutMMHeaderPreference {}''',
+"com/tencent/mm/ui/vas/VASCommonFragment.java": r'''package com.tencent.mm.ui.vas;
+public class VASCommonFragment {
+    public android.app.Activity activity;public android.view.View view;public Class<?> page;
+    public android.app.Activity getActivity(){return activity;}public android.view.View getView(){return view;}
+    public Arguments getArguments(){return new Arguments(page);}
+    public static class Arguments {private final Class<?> page;public Arguments(Class<?> p){page=p;}
+        public java.io.Serializable getSerializable(String key){return page;}}
 }''',
 "dev/weliquid/WexStore.java": r'''package dev.weliquid;
 import java.util.*;
@@ -473,6 +549,12 @@ public class WexStore {
     public final Map<String, Boolean> flags = new HashMap<>();
     public boolean getBool(String key, boolean def) { return flags.getOrDefault(key, def); }
     public void putBool(String key, boolean v) { flags.put(key, v); }
+}''',
+"dev/weliquid/feature/NativeTopBarCards.java": r'''package dev.weliquid.feature;
+public final class NativeTopBarCards {
+    public static Object owner;public static android.view.View root;
+    public static void syncEmbedded(Object o,android.app.Activity a,android.view.View r){owner=o;root=r;}
+    public static void releaseEmbedded(Object o){if(owner==o){owner=null;root=null;}}
 }''',
 "dev/weliquid/feature/SettingsTheme.java": r'''package dev.weliquid.feature;
 import android.content.Context;

@@ -162,7 +162,7 @@ object DesktopUi {
     private const val XPOSED_AUTHORITY = "dev.weliquid.XposedService"
     private const val XPOSED_PROP = "META-INF/xposed/module.prop"
     private val documents = linkedMapOf(
-        "README.md" to DocMeta("项目说明", "功能概览、模块架构与使用方式", LucideIcons.BookOpen),
+        "README.md" to DocMeta("项目说明", "功能概览与使用方式", LucideIcons.BookOpen),
         NOTICES_FILE to DocMeta("致谢", "上游项目、液态玻璃与开源组件署名", LucideIcons.Heart),
         "LICENSE.txt" to DocMeta("GPL-3.0 许可", "GNU General Public License v3.0 全文", LucideIcons.Scale),
     )
@@ -421,7 +421,7 @@ object DesktopUi {
                 WeLiquidCard(modifier = Modifier.fillMaxWidth()) {
                     WeLiquidListRow(
                         title = "微信内设置",
-                        summary = "首页右上角「+」→「Mdl 设置」或右滑侧栏",
+                        summary = "微信首页「+」→「WeLiquid」",
                         modifier = Modifier.clickable(enabled = wechat != null) {
                             error = openWechat(activity)
                         },
@@ -926,7 +926,7 @@ object DesktopUi {
                         author = "Ql1121",
                         license = "GPL-3.0",
                         summary = "本项目基础工程与核心模块架构来源",
-                        detail = "提供模块主入口（HookEntry）、存储与辅助接口、日历/音乐/图片卡片及 MainActivity 与 FeatureSettingsActivity 宿主外壳（现行界面已重构为 Material 3 Compose）。",
+                        detail = "本项目基于 Wex 起步，沿用并改编了模块入口、配置存储、辅助接口及日历、音乐、图片卡片等实现。桌面入口与设置界面由本项目使用 Compose 重构。",
                         icon = LucideIcons.GitBranch,
                         links = listOf(CreditLink("GitHub 仓库", "https://github.com/Ql1121/Wex")),
                     ),
@@ -965,8 +965,8 @@ object DesktopUi {
                         name = "AndroidLiquidGlass",
                         author = "Kyant (Kyant0)",
                         license = "Apache-2.0",
-                        summary = "Backdrop 液态玻璃折射、色散与材质渲染核心",
-                        detail = "提供 Backdrop 运行时（com.kyant.backdrop）以及圆角矩形折射、七点色散 AGSL 着色器实现。",
+                        summary = "液态玻璃折射与色散算法来源",
+                        detail = "圆角矩形折射与七点色散着色器参考此项目，经 WeKit 引入并适配。当前背景采样、折射与模糊由本项目的 Java 渲染实现承载。",
                         icon = LucideIcons.Sparkles,
                         links = listOf(CreditLink("GitHub 仓库", "https://github.com/Kyant0/AndroidLiquidGlass")),
                     ),
@@ -994,7 +994,7 @@ object DesktopUi {
             ),
             CreditGroup(
                 title = "图标与底层组件",
-                summary = "矢量图标体系、动态适配与运行时框架",
+                summary = "图标来源、宿主定位与运行时框架",
                 tone = CreditTone.SECONDARY,
                 items = listOf(
                     CreditEntry(
@@ -1002,8 +1002,8 @@ object DesktopUi {
                         name = "Lucide Icons",
                         author = "Lucide · Feather Contributors",
                         license = "ISC / MIT",
-                        summary = "全模块统一的线性矢量图标体系",
-                        detail = "基于 lucide-static 1.77.0 生成 74 个 Compose ImageVector 及 View 侧图标，统一用于桌面入口、致谢页、「Mdl 设置」、侧栏、底栏与工具栏。",
+                        summary = "桌面、设置与导航的线性图标",
+                        detail = "基于 lucide-static 1.77.0 生成本地矢量图标，用于桌面入口、微信内设置、侧栏、顶栏与底栏等界面。",
                         icon = LucideIcons.Shapes,
                         links = listOf(
                             CreditLink("官方网站", "https://lucide.dev"),
@@ -1011,12 +1011,22 @@ object DesktopUi {
                         ),
                     ),
                     CreditEntry(
+                        id = "material-symbols",
+                        name = "Material Symbols Rounded",
+                        author = "Google LLC",
+                        license = "Apache-2.0",
+                        summary = "聊天快捷工具栏的实心图标",
+                        detail = "聊天输入区域上方的快捷工具使用 Rounded 系列填充图标，由 ChatToolbarIcons 保留 SVG 路径并通过 Canvas 绘制。",
+                        icon = LucideIcons.Palette,
+                        links = listOf(CreditLink("GitHub 仓库", "https://github.com/google/material-design-icons")),
+                    ),
+                    CreditEntry(
                         id = "dexkit",
                         name = "DexKit",
                         author = "LuckyPray",
                         license = "Apache-2.0",
-                        summary = "跨微信版本的高性能字节码与类定位引擎",
-                        detail = "通过 Java API 与 Native SO 运行时支撑 DexKitAutoAdapt，在不同版本微信中自动定位混淆方法与类。",
+                        summary = "微信宿主类与方法的定位引擎",
+                        detail = "由 HostTargetResolver 按需调用，依据字节码特征定位模块功能所需的微信类与方法。",
                         icon = LucideIcons.Cpu,
                         links = listOf(CreditLink("GitHub 仓库", "https://github.com/LuckyPray/DexKit")),
                     ),
@@ -1141,7 +1151,7 @@ object DesktopUi {
             }
             item(key = "credits-legal") {
                 Column(Modifier.fillMaxWidth()) {
-                    WeLiquidSectionHeader("声明与合规")
+                    WeLiquidSectionHeader("许可与反馈")
                     WeLiquidCard(modifier = Modifier.fillMaxWidth()) {
                         WeLiquidListRow(
                             title = "完整第三方声明原文",
@@ -1210,7 +1220,7 @@ object DesktopUi {
             }
             item(key = "credits-disclaimer") {
                 Text(
-                    "本项目不含任何来自微信（腾讯）的源代码，亦不包含上述第三方项目的商标；所有宿主增强均在运行时通过 Xposed Hook 实现。",
+                    "各项目的作者、许可文本与具体使用范围详见完整第三方声明。",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 6.dp),
@@ -1269,7 +1279,7 @@ object DesktopUi {
                     }
                 }
                 Text(
-                    "WeLiquid基于优秀的开源生态构建而成。以下按核心上游、视觉设计与底层组件分类列出致谢项目；点击任意条目可展开使用范围与仓库地址。",
+                    "感谢为 WeLiquid 提供代码、设计与基础组件的开源项目。点击条目可查看使用范围和项目地址。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurface,
                 )
@@ -1369,6 +1379,8 @@ object DesktopUi {
                         entry.summary,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(

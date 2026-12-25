@@ -397,12 +397,14 @@ public final class BackdropRecoveryChecks {
         Fixture f = new Fixture(); LiquidGlassLayer layer = new LiquidGlassLayer();
         check(base(layer, f, new Canvas(), 0f, 1f, true), "blur-zero initial sample");
         RenderNode glass = glassNode();
-        check(glass.renderEffect == null && glass.successfulEffectSets == 1, "blur zero installs a null effect successfully");
+        check(lensUniform(glass.renderEffect, "refractionHeight") == 24f && glass.successfulEffectSets == 1,
+                "clear glass installs refraction independently of blur");
+        RenderEffect clearEffect = glass.renderEffect;
         long revision = f.sampler.revision();
         Canvas unavailable = new Canvas(); unavailable.hardwareAccelerated = false;
         check(!base(layer, f, unavailable, 14f, 1f, true), "blur 14 request while sample unavailable falls back");
         fallback(unavailable);
-        check(glass.beginCalls == 1 && glass.successfulEffectSets == 1 && glass.renderEffect == null,
+        check(glass.beginCalls == 1 && glass.successfulEffectSets == 1 && glass.renderEffect == clearEffect,
                 "unavailable draw cannot commit requested blur as successfully installed params");
         check(base(layer, f, new Canvas(), 14f, 1f, true), "restored sample uses requested nonzero blur");
         check(f.source.drawCalls == 1 && f.sampler.revision() == revision, "restoration uses same capture/revision");
@@ -439,12 +441,14 @@ public final class BackdropRecoveryChecks {
         check(base(layer, f, new Canvas(), 8f, 2f, true), "source density change also recaptures");
         check(f.source.drawCalls == 2 && f.sampler.revision() == 2L && glass.beginCalls == 3, "source density revision forces rerecord independently");
         check(glass.successfulEffectSets == 2, "same successful effect params remain reusable after source-only recapture");
-        check(base(layer, f, new Canvas(), 0f, 2f, true) && glass.renderEffect == null, "returning to blur zero clears old effect");
+        check(base(layer, f, new Canvas(), 0f, 2f, true) && !containsBlur(glass.renderEffect, 8f)
+                && lensUniform(glass.renderEffect, "refractionHeight") == 48f,
+                "returning to blur zero removes blur while retaining clear refraction");
     }
 
     private static void effectFailureRecovery() {
         Fixture f = new Fixture(); LiquidGlassLayer layer = new LiquidGlassLayer();
-        check(base(layer, f, new Canvas(), 0f, 1f, true), "initial null effect before creation failure");
+        check(base(layer, f, new Canvas(), 0f, 1f, true), "initial clear effect before creation failure");
         RenderNode glass = glassNode(); RenderEffect.failBlurCreations = 1;
         Canvas creationFailure = new Canvas();
         check(!base(layer, f, creationFailure, 11f, 1f, true), "effect creation exception is contained");

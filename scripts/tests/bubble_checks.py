@@ -16,6 +16,7 @@ FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 # Boundary doubles, not a copy of the production marker parser or padding logic.
 FAKES = {
+"dev/weliquid/feature/GlassMaterialSettings.java": '''package dev.weliquid.feature;class GlassMaterialSettings {static int bubbleBlurDp(){return BubbleSettings.blurDp();}static int bubbleTintAlpha(){return BubbleSettings.tintAlpha();}}''',
 "android/graphics/Bitmap.java": r'''package android.graphics;
 import java.awt.image.BufferedImage;
 public class Bitmap {
@@ -127,10 +128,12 @@ public class SystemClock {public static long uptimeMillis(){return 1000;}}
 "android/view/ViewTreeObserver.java": r'''package android.view;
 public class ViewTreeObserver {public interface OnPreDrawListener{boolean onPreDraw();}public boolean isAlive(){return true;}public void addOnPreDrawListener(OnPreDrawListener l){}public void removeOnPreDrawListener(OnPreDrawListener l){}}
 ''',
+"android/view/ViewParent.java": "package android.view; public interface ViewParent {}",
 "android/view/View.java": r'''package android.view;
 import android.graphics.Rect;import android.graphics.drawable.Drawable;import android.content.res.Resources;
-public class View {
+public class View implements ViewParent {
  public interface OnAttachStateChangeListener{void onViewAttachedToWindow(View v);void onViewDetachedFromWindow(View v);}
+ public View parent;public ViewParent getParent(){return parent;}
  public Drawable background;public int l=4,t=5,r=6,b=7,width=100,height=60,x,y;public View root=this;public boolean attached=true;public final Resources resources=new Resources();
  public Drawable getBackground(){return background;}public void setBackground(Drawable d){background=d;Rect p=new Rect();if(d!=null&&d.getPadding(p))setPadding(p.left,p.top,p.right,p.bottom);}
  public void setPadding(int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;}
@@ -155,10 +158,24 @@ public final class BubbleGlass {
  public static Bitmap blur(Sample s){return null;}public static Drawable drawable(Bitmap b,Sample s,float c,int a,boolean dark,float density){GradientDrawable d=new GradientDrawable();d.setCornerRadius(c);return d;}
 }
 ''',
+"dev/weliquid/feature/BubbleLiveGlass.java": r'''package dev.weliquid.feature;
+public final class BubbleLiveGlass extends android.graphics.drawable.Drawable {
+ public boolean disposed; public int updates;
+ public boolean self;
+ public BubbleLiveGlass(android.view.View v,boolean l,float c,float b,int t,boolean d,float density,boolean self){this.self=self;}
+ public void setOutgoing(boolean outgoing){self=outgoing;}
+ public void update(){updates++;}public void dispose(){disposed=true;}
+}
+''',
 }
 
 
 def main():
+    SOURCES = FAKES
+    SOURCES["android/graphics/Path.java"] = SOURCES["android/graphics/Path.java"].replace("public float radius;", "public float radius;public static float[] radii;public void addRoundRect(RectF r,float[] values,Direction d){radii=values.clone();radius=values[0];}")
+    SOURCES["android/graphics/drawable/GradientDrawable.java"] = SOURCES["android/graphics/drawable/GradientDrawable.java"].replace("public class GradientDrawable extends Drawable {", "public class GradientDrawable extends Drawable {public float[] radii;public void setCornerRadii(float[] values){radii=values.clone();}")
+    SOURCES["dev/weliquid/feature/BubbleGlass.java"] = SOURCES["dev/weliquid/feature/BubbleGlass.java"].replace("public static Drawable drawable(", "public static Drawable drawable(Bitmap b,Sample s,float top,float bottom,int a,boolean dark,float density){GradientDrawable d=new GradientDrawable();d.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});return d;}public static Drawable drawable(")
+    SOURCES["dev/weliquid/feature/ChatMessageGrouping.java"] = '''package dev.weliquid.feature;final class ChatMessageGrouping {static int value;static int position(android.view.View view){return value;}static float top(int p,float r,float d){return (p&1)==0?r:Math.min(r,4f*d);}static float bottom(int p,float r,float d){return (p&2)==0?r:Math.min(r,4f*d);}static void radii(float[] out,float t,float b){out[0]=out[1]=out[2]=out[3]=t;out[4]=out[5]=out[6]=out[7]=b;}}'''
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", required=True, type=Path)
     parser.add_argument("--out", type=Path, help="New isolated output directory; retained for RED/GREEN evidence")
@@ -187,7 +204,7 @@ def main():
             path = fake / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
-        names = ["BubbleApply", "BubbleSettings", "BubbleGeneration", "BubbleSourceStamp", "BubbleRegion", "BubbleBlur"]
+        names = ["BubbleApply", "BubbleSettings", "BubbleGeneration", "BubbleSourceStamp", "BubbleRegion", "BubbleBlur", "ChatMessageDirection"]
         if (FEATURE / "BubbleNinePatch.java").is_file():
             names.append("BubbleNinePatch")
         production = [FEATURE / (name + ".java") for name in names]

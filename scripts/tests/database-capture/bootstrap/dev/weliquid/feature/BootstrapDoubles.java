@@ -12,7 +12,7 @@ final class BootstrapDoubles {
     static final List<String> ORDER = List.of("resolver", "host-profile", "profile", "system-bars", "database",
             "text-status", "conversation-storage", "conversation-list", "background", "home-wallpaper",
             "navigation", "side-panel", "header", "footer", "home-top-cards", "moments-top-cards",
-            "native-top-cards", "avatar-corner", "plus-menu-card", "discover-page-cards");
+            "native-top-cards", "avatar-corner", "chat-avatar-grouping", "plus-menu-card", "message-menu-card", "discover-page-cards");
     static final List<String> calls = new ArrayList<>();
     static final Map<String, Throwable> failures = new LinkedHashMap<>();
     static final Map<String, Object[]> arguments = new LinkedHashMap<>();
@@ -86,8 +86,14 @@ final class NativeTopBarCards {
 final class AvatarCornerFeature {
     static void init(ClassLoader loader) { BootstrapDoubles.call("avatar-corner", loader); }
 }
+final class ChatAvatarGrouping {
+    static void init(ClassLoader loader) { BootstrapDoubles.call("chat-avatar-grouping", loader); }
+}
 final class PlusMenuCard {
     static void init() { BootstrapDoubles.call("plus-menu-card"); }
+}
+final class MessageMenuCard {
+    static void init() { BootstrapDoubles.call("message-menu-card"); }
 }
 final class DiscoverPageCards {
     static void init() { BootstrapDoubles.call("discover-page-cards"); }

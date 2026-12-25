@@ -13,7 +13,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewTreeObserver;
 
@@ -34,7 +33,7 @@ import dev.weliquid.WexStore;
  * 来源：挂载点（`MMNeat7extView` / `AnimImageView`）、九宫格 `npTc` 序列化与
  * HSV 压暗 0.8 生成按压态的做法参照 WeKit 的
  * `features/items/beautify/CustomMessageBubbles.kt`（GPL-3.0）；
- * 本文件改用 Java 实现，并新增毛玻璃取样与异步模糊调度。
+ * 本文件改用 Java 实现；图片异步解码，玻璃在当前帧绘制背景。
  */
 public final class BubbleApply {
 
@@ -42,13 +41,7 @@ public final class BubbleApply {
     private static final WeakHashMap<View, State> STATES = new WeakHashMap<View, State>();
     private static final ThreadLocal<Boolean> APPLYING = new ThreadLocal<Boolean>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    /**
-     * 模糊工作线程池。
-     *
-     * 单线程在滚动时会被「取消-重排」反复打断，有效吞吐很低；
-     * 改用 2 个线程：一个跑当前帧，另一个可接替即将到来的下一帧。
-     * 核心线程可超时回收，静止后不常驻。
-     */
+    /** Image decoding runs off the UI thread; live glass does not enqueue work. */
     private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(2, 2, 10L, TimeUnit.SECONDS,
             new LinkedBlockingQueue<Runnable>(16), new java.util.concurrent.ThreadFactory() {
                 @Override
@@ -72,11 +65,6 @@ public final class BubbleApply {
         @Override public void run(){delegate.run();}
         void dropped(){State current=state.get();if(current!=null)MAIN.post(current::retryDropped);}
     }
-
-    private static boolean fallbackLogged;
-
-    /** 位置停止变化多久后认为「已静止」，此后才做背景取样校验。 */
-    private static final long IDLE_AFTER_MS = 300L;
 
     static {
         WORK.allowCoreThreadTimeOut(true);
@@ -125,7 +113,7 @@ public final class BubbleApply {
         }
     }
 
-    /** 兼容原 Smali Runnable；三种模式都在 Java 内处理。 */
+    /** 兼容原 Smali Runnable；气泡模式在 Java 内处理。 */
     public static boolean apply(View view) {
         onBackground(view);
         return true;
@@ -138,7 +126,6 @@ public final class BubbleApply {
                 for (State state : new ArrayList<State>(STATES.values())) {
                     state.changed();
                 }
-                fallbackLogged = false;
                 if (!BubbleSettings.enabled()) {
                     try {
                         WORK.execute(new Runnable() {
@@ -160,13 +147,9 @@ public final class BubbleApply {
         final BubbleGeneration generation = new BubbleGeneration();
         Drawable original;
         Drawable applied;
-        BubbleSourceStamp sourceStamp;
         ViewTreeObserver observer;
         Future<?> work;
         long token;
-        long lastSourceCheck;
-        /** 最近一次位置/尺寸变化的时间，用于判断滚动是否已停止。 */
-        long lastActivity;
         /** 异步结果回来时若位置已过期，置脏由下一帧 onPreDraw 立刻接手。 */
         boolean dirty;
         int mode;
@@ -175,31 +158,12 @@ public final class BubbleApply {
         int x;
         int y;
         int attempts;
+        int groupPosition;
         boolean queued;
-        boolean sourceCheckQueued;
         final int[] location = new int[2];
         int paddingLeft, paddingTop, paddingRight, paddingBottom;
         int appliedPaddingLeft, appliedPaddingTop, appliedPaddingRight, appliedPaddingBottom;
         boolean ownsPadding;
-        final Runnable inspectSource = new Runnable() {
-            @Override
-            public void run() {
-                sourceCheckQueued = false;
-                View view = ref.get();
-                if (view == null || !BubbleSettings.enabled() || !view.isAttachedToWindow()) {
-                    stop(true);
-                    return;
-                }
-                if (queued || mode != 0 || BubbleSettings.mode() != 0) {
-                    return;
-                }
-                lastSourceCheck = SystemClock.uptimeMillis();
-                if (!BubbleGlass.isCurrent(view, sourceStamp)) {
-                    attempts = 0;
-                    queue(0L);
-                }
-            }
-        };
 
         State(View view) {
             ref = new WeakReference<View>(view);
@@ -237,8 +201,6 @@ public final class BubbleApply {
                 work = null;
             }
             MAIN.removeCallbacks(this);
-            MAIN.removeCallbacks(inspectSource);
-            sourceCheckQueued = false;
             mode = BubbleSettings.mode();
             token = generation.next(BubbleSettings.enabled(), mode);
             queued = true;
@@ -249,9 +211,6 @@ public final class BubbleApply {
         void stop(boolean restore) {
             generation.cancel();
             MAIN.removeCallbacks(this);
-            MAIN.removeCallbacks(inspectSource);
-            sourceCheckQueued = false;
-            sourceStamp = null;
             queued = false;
             if (work != null) {
                 work.cancel(true);
@@ -276,6 +235,7 @@ public final class BubbleApply {
                 // Host replacement owns its current padding; never restore stale values over it.
                 ownsPadding = false;
             }
+            if (applied instanceof BubbleLiveGlass) ((BubbleLiveGlass) applied).dispose();
             applied = null;
         }
 
@@ -311,24 +271,21 @@ public final class BubbleApply {
                 stop(true);
                 return true;
             }
-            view.getLocationInWindow(location);
-            boolean moved = x != location[0] || y != location[1];
+            if (applied instanceof BubbleLiveGlass && view.getBackground() == applied
+                    && mode == BubbleSettings.mode()) {
+                BubbleLiveGlass glass = (BubbleLiveGlass) applied;
+                if (mode == 3) glass.setOutgoing(ChatMessageDirection.isOutgoing(view));
+                glass.update();
+                return true;
+            }
             boolean resized = width != view.getWidth() || height != view.getHeight();
-            long now = SystemClock.uptimeMillis();
-            if (resized || (mode == 0 && moved) || dirty) {
+            if (resized || mode != BubbleSettings.mode() || groupPosition != ChatMessageGrouping.position(view) || dirty) {
                 // 位置/尺寸变化，或异步结果因过期被置脏：立刻重排。
                 // 同一帧内多次 onPreDraw 由 queued 合并，不会重复提交。
                 if (!queued) {
                     attempts = 0;
                     queue(0L);
                 }
-                lastActivity = now;
-            } else if (now - lastActivity < IDLE_AFTER_MS) {
-                // 刚发生过滚动：保持活跃，不安排背景校验，避免和重算抢主线程。
-            } else if (!queued && mode == 0 && !sourceCheckQueued) {
-                // 静止后才校验背景是否变化（滚动中背景不会变，无需检查）。
-                sourceCheckQueued = true;
-                MAIN.postDelayed(inspectSource, 0L);
             }
             return true;
         }
@@ -358,15 +315,23 @@ public final class BubbleApply {
             final int expectedMode = mode;
             final float density = view.getResources().getDisplayMetrics().density;
             final float corner = BubbleSettings.cornerDp() * density;
+            groupPosition=ChatMessageGrouping.position(view);
+            final float topCorner=ChatMessageGrouping.top(groupPosition,corner,density);
+            final float bottomCorner=ChatMessageGrouping.bottom(groupPosition,corner,density);
             final boolean dark = (view.getResources().getConfiguration().uiMode & 0x30) == 0x20;
-            final int tint = BubbleSettings.tintAlpha();
-            sourceStamp = mode == 0 ? BubbleGlass.sourceStamp(view) : null;
-            lastSourceCheck = SystemClock.uptimeMillis();
+            final int tint = GlassMaterialSettings.bubbleTintAlpha();
             try {
+                if (BubbleSettings.isGlass(mode)) {
+                    deliver(expected, expectedMode, new BubbleLiveGlass(view, mode == 3, corner,
+                            GlassMaterialSettings.bubbleBlurDp() * density, tint, dark, density,
+                            mode == 3 && ChatMessageDirection.isOutgoing(view)));
+                    return;
+                }
                 if (mode == 2) {
                     GradientDrawable transparent = new GradientDrawable();
                     transparent.setColor(Color.TRANSPARENT);
-                    transparent.setCornerRadius(corner);
+                    float[] radii=new float[8];ChatMessageGrouping.radii(radii,topCorner,bottomCorner);
+                    transparent.setCornerRadii(radii);
                     transparent.setStroke(Math.max(1, Math.round(1.2f * density)), 0x66FFFFFF);
                     deliver(expected, expectedMode, transparent);
                     return;
@@ -388,7 +353,7 @@ public final class BubbleApply {
                             public void run() {
                                 try {
                                     final Drawable image = imageDrawable(resources, file, targetWidth,
-                                            targetHeight, corner, alpha);
+                                            targetHeight, topCorner, bottomCorner, alpha);
                                     MAIN.post(new Runnable() {
                                         @Override
                                         public void run() {
@@ -402,40 +367,12 @@ public final class BubbleApply {
                         }));
                         return;
                     }
-                    deliver(expected, expectedMode, BubbleGlass.drawable(null, null, corner, tint, dark, density));
+                    deliver(expected, expectedMode, BubbleGlass.drawable(null, null, topCorner, bottomCorner, tint, dark, density));
                     return;
                 }
-                final BubbleGlass.Sample sample = BubbleGlass.capture(view, BubbleSettings.blurDp());
-                if (sample == null) {
-                    if (!fallbackLogged) {
-                        fallbackLogged = true;
-                        log("未识别到可采样聊天背景，使用渐变降级（不含真实模糊）");
-                    }
-                    deliver(expected, expectedMode, BubbleGlass.drawable(null, null, corner, tint, dark, density));
-                    return;
-                }
-                sourceStamp = sample.source;
-                work = WORK.submit(new BubbleWork(this, new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            Bitmap bitmap = BubbleGlass.blur(sample);
-                            final Drawable glass = BubbleGlass.drawable(bitmap, sample, corner, tint, dark, density);
-                            MAIN.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    deliver(expected, expectedMode, glass);
-                                }
-                            });
-                        } catch (java.util.concurrent.CancellationException ignore) {
-                        } catch (Throwable t) {
-                            failure(expected, expectedMode, corner, tint, dark, density);
-                        }
-                    }
-                }));
             } catch (Throwable t) {
                 log("气泡渲染降级 " + t.getClass().getSimpleName());
-                deliver(expected, expectedMode, BubbleGlass.drawable(null, null, corner, tint, dark, density));
+                deliver(expected, expectedMode, BubbleGlass.drawable(null, null, topCorner, bottomCorner, tint, dark, density));
             }
         }
 
@@ -448,7 +385,9 @@ public final class BubbleApply {
                         return;
                     }
                     log("气泡背景处理失败，使用渐变降级");
-                    deliver(expected, expectedMode, BubbleGlass.drawable(null, null, corner, tint, dark, density));
+                    View view=ref.get();int position=view==null?0:ChatMessageGrouping.position(view);
+                    deliver(expected, expectedMode, BubbleGlass.drawable(null, null, ChatMessageGrouping.top(position,corner,density),
+                            ChatMessageGrouping.bottom(position,corner,density), tint, dark, density));
                 }
             });
         }
@@ -458,12 +397,12 @@ public final class BubbleApply {
             if (background == null || view == null || !BubbleSettings.enabled()
                     || BubbleSettings.mode() != expectedMode
                     || !generation.accepts(expected, expectedMode, view.isAttachedToWindow())) {
+                if (background instanceof BubbleLiveGlass) ((BubbleLiveGlass) background).dispose();
                 return;
             }
             view.getLocationInWindow(location);
-            if (view.getWidth() != width || view.getHeight() != height
-                    || (expectedMode == 0 && (location[0] != x || location[1] != y
-                    || !BubbleGlass.isCurrent(view, sourceStamp)))) {
+            if (view.getWidth() != width || view.getHeight() != height || groupPosition != ChatMessageGrouping.position(view)) {
+                if (background instanceof BubbleLiveGlass) ((BubbleLiveGlass) background).dispose();
                 // 结果算完时气泡已移动：置脏。下一帧 onPreDraw 会立刻重新排队，
                 // 不再额外等 120ms，避免滚动期间固定多出约一个 120ms 的滞后。
                 dirty = true;
@@ -498,6 +437,7 @@ public final class BubbleApply {
                     setBackground(view, background);
                     restorePadding(view);
                 }
+                if (applied instanceof BubbleLiveGlass && applied != background) ((BubbleLiveGlass) applied).dispose();
                 applied = background;
                 work = null;
             } catch (Throwable t) {
@@ -528,6 +468,11 @@ public final class BubbleApply {
 
     private static Drawable imageDrawable(android.content.res.Resources resources, String path,
                                            int width, int height, float radius, int alpha) {
+        return imageDrawable(resources,path,width,height,radius,radius,alpha);
+    }
+
+    private static Drawable imageDrawable(android.content.res.Resources resources, String path,
+                                           int width, int height, float topRadius, float bottomRadius, int alpha) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(path, bounds);
@@ -589,7 +534,8 @@ public final class BubbleApply {
         Bitmap output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(output);
         Path clip = new Path();
-        clip.addRoundRect(new RectF(0, 0, w, h), radius / scale, radius / scale, Path.Direction.CW);
+        float[] radii=new float[8];ChatMessageGrouping.radii(radii,topRadius/scale,bottomRadius/scale);
+        clip.addRoundRect(new RectF(0, 0, w, h), radii, Path.Direction.CW);
         canvas.clipPath(clip);
         float cover = Math.max((float) w / bitmap.getWidth(), (float) h / bitmap.getHeight());
         float scaledW = bitmap.getWidth() * cover;

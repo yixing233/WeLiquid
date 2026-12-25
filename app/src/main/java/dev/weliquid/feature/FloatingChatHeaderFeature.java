@@ -6,6 +6,7 @@ import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.animation.ValueAnimator;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -13,6 +14,9 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.widget.RelativeLayout;
+import android.widget.TextView;
+import android.widget.FrameLayout;
+import android.graphics.drawable.GradientDrawable;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -87,6 +91,7 @@ public final class FloatingChatHeaderFeature {
         try { FloatingHeaderStyle.TitleSource.install(XposedHelpers.findClass("com.tencent.mm.ui.base.NoMeasuredTextView", loader)); }
         catch (Throwable error) { unavailable("title-source", error); }
         hookTipsPadding(loader);
+        hookHistoryAnchor(loader);
         hookActivity(Activity.class);
         for (String name : new String[]{LAUNCHER_ACTIVITY, CHAT_ACTIVITY}) {
             try { hookActivity(XposedHelpers.findClass(name, loader)); }
@@ -108,7 +113,23 @@ public final class FloatingChatHeaderFeature {
             });
         } catch (Throwable error) { unavailable("footer-attach", error); }
         // Optional across host versions; never blocks baseline/lifecycle registration.
-        optionalHook(layout, "fitSystemWindows", changed, Rect.class);
+        optionalHook(layout, "fitSystemWindows", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                if (param.hasThrowable() || !(param.thisObject instanceof View)) return;
+                try {
+                    View view = (View) param.thisObject;
+                    State current = state(view);
+                    // WeChat can reapply the status-bar inset as the entry transition ends.
+                    // Clear it here while the floating header owns the top edge, before the
+                    // layout pass can place the message list at the transient padded position.
+                    if (config.enabled && current != null && current.topEdge != null
+                            && view.isAttachedToWindow() && view.isShown() && view.getPaddingTop() != 0) {
+                        view.setPadding(view.getPaddingLeft(), 0, view.getPaddingRight(), view.getPaddingBottom());
+                    }
+                    observeHostDeferred(view);
+                } catch (Throwable error) { unavailable("host-fit", error); }
+            }
+        }, Rect.class);
         log("stage=baseline registered enabled=" + config.enabled);
         probeEnable();
     }
@@ -118,11 +139,11 @@ public final class FloatingChatHeaderFeature {
             Class<?> tips = XposedHelpers.findClass(TIPS, loader);
             optionalHook(tips, "setListViewPaddingTop", new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
-                    State state = tipsState(param.thisObject);
+                    State state = ancestorState(param.thisObject);
                     if (state != null) state.releaseListInset();
                 }
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    State state = tipsState(param.thisObject);
+                    State state = ancestorState(param.thisObject);
                     if (state != null) {
                         // A native write is new ownership even when its number equals our last write.
                         state.listWrittenTop = Integer.MIN_VALUE;
@@ -140,7 +161,33 @@ public final class FloatingChatHeaderFeature {
         } catch (Throwable error) { unavailable("tips-padding", error); }
     }
 
-    private static State tipsState(Object group) {
+    private static void hookHistoryAnchor(ClassLoader loader) {
+        try {
+            Class<?> host = XposedHelpers.findClass(LIST_HOST, loader);
+            java.lang.reflect.Method listView = inherited(host, "getListView");
+            optionalHook(host, "getPreloadFirstVisitViewTop", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (!config.enabled || param.hasThrowable() || !(param.getResult() instanceof Integer)) return;
+                    int top = (Integer) param.getResult();
+                    if (top == Integer.MIN_VALUE) return;
+                    try {
+                        State state = ancestorState(param.thisObject);
+                        if (state == null || state.recycler == null || state.listExtra <= 0
+                                || !state.recycler.isAttachedToWindow() || !state.recycler.isShown()
+                                || state.recycler.getPaddingTop() != state.listWrittenTop
+                                || listView.invoke(param.thisObject) != state.recycler) return;
+                        // History preload saves child.getTop(), then passes it directly to
+                        // scrollToPositionWithOffset(), which adds the list's padding again.
+                        // Remove only our inset from this saved anchor; entry and explicit
+                        // message navigation use their own offsets and never read this getter.
+                        param.setResult(top - state.listExtra);
+                    } catch (Throwable error) { unavailable("history-anchor", error); }
+                }
+            });
+        } catch (Throwable error) { unavailable("history-anchor", error); }
+    }
+
+    private static State ancestorState(Object group) {
         if (!(group instanceof View) || Looper.myLooper() != Looper.getMainLooper()) return null;
         View view = (View) group;
         for (View current = view; current != null;
@@ -371,7 +418,7 @@ public final class FloatingChatHeaderFeature {
         final boolean enabled = enabled(), separated = separatedStyle();
         final int corner = cornerRadiusDp(), side = sideMarginDp(), top = topGapDp();
         final int extra = extraGapDp(), elevation = elevationDp(), component = componentGapDp();
-        final int glass = ChatGlassSurface.mode(), glassBlur = ChatGlassSurface.blurRadiusDp(glass);
+        final int glass = ChatGlassSurface.mode("chat_header"), glassBlur = ChatGlassSurface.blurRadiusDp("chat_header", glass);
     }
 
     private static final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
@@ -387,6 +434,8 @@ public final class FloatingChatHeaderFeature {
         final WeakHashMap<View, FloatingHeaderStyle.CardState> extraStyles = new WeakHashMap<>();
         final WeakHashMap<View, Margin> extraMargins = new WeakHashMap<>();
         final WeakHashMap<View, Chrome> tipsChrome = new WeakHashMap<>();
+        final PinnedDeck deck = new PinnedDeck();
+        View tipsFace;
         /** Expand scrims hidden while the feature runs, restored with the panel chrome. */
         final WeakHashMap<View, Scrim> tipsScrims = new WeakHashMap<>();
         boolean tipsRelayout, tipsSkipped;
@@ -647,14 +696,28 @@ public final class FloatingChatHeaderFeature {
                 }
             }
             if (tips.getVisibility() != View.VISIBLE || !tips.isShown()) {
+                deck.clear();
                 diagnoseTips("HIDDEN", layout, tips); return;
             }
             // Before the card: with the scrim gone the group measures to its real content height.
             suppressTipsScrim();
-            tipsStyle = FloatingHeaderStyle.applyCard(tips, tipsStyle, config.corner, config.elevation,
-                    config.glass, config.glassBlur);
             detachTipsPanel();
-            FloatingHeaderStyle.clampCard(tipsStyle, tipsCardHeight());
+            if (deck.update(tips, density, config.corner, config.glass, config.glassBlur)) {
+                if (tipsStyle != null) FloatingHeaderStyle.restore(tipsStyle);
+                tipsStyle = null; tipsFace = null;
+                diagnoseTips("APPLIED", layout, tips);
+                return;
+            }
+            View face = tips;
+            if (tipsFace != face) {
+                FloatingHeaderStyle.restore(tipsStyle);
+                tipsStyle = null;
+                tipsFace = face;
+            }
+            // Leave the host's expand button above the entry list.
+            tipsStyle = FloatingHeaderStyle.applyCard(face, tipsStyle, config.corner,
+                    face == tips ? config.elevation : 0, config.glass, config.glassBlur);
+            FloatingHeaderStyle.clampCard(tipsStyle, face == tips ? tipsCardHeight() : 0);
             diagnoseTips("APPLIED", layout, tips);
         }
 
@@ -743,8 +806,9 @@ public final class FloatingChatHeaderFeature {
                 int id = child.getId();
                 // WeChat 8.0.76 chrome lives inside a wrapping FrameLayout, not on the group.
                 boolean chrome = id == 0x7f093d1f || id == 0x7f096d83 || id == 0x7f096d7c;
-                boolean card = depth > 0 && child instanceof ViewGroup && !(child.getBackground() instanceof ChatGlassSurface);
-                if ((chrome || card) && child.getBackground() != null) {
+                boolean card = depth > 0 && child != tipsFace && child instanceof ViewGroup && !(child.getBackground() instanceof ChatGlassSurface);
+                if ((chrome || card || id == 0x7f096d78) && child.getBackground() != null
+                        && !(child.getBackground() instanceof ChatGlassSurface)) {
                     if (!tipsChrome.containsKey(child)) tipsChrome.put(child, new Chrome(child));
                     child.setBackground(null);
                 }
@@ -895,8 +959,9 @@ public final class FloatingChatHeaderFeature {
             listExtra = 0; listWrittenTop = Integer.MIN_VALUE;
         }
         void restoreTips() {
+            deck.clear();
             FloatingHeaderStyle.clampCard(tipsStyle, 0);
-            FloatingHeaderStyle.restore(tipsStyle); tipsStyle = null;
+            FloatingHeaderStyle.restore(tipsStyle); tipsStyle = null; tipsFace = null;
             for (Chrome chrome : tipsChrome.values()) chrome.restore();
             tipsChrome.clear();
             for (Scrim scrim : tipsScrims.values()) scrim.restore();
@@ -1064,6 +1129,171 @@ public final class FloatingChatHeaderFeature {
     private static final class Padding { final int left, top, right, bottom; final boolean clip; Padding(int l, int t, int r, int b, boolean clip) { left=l;top=t;right=r;bottom=b;this.clip=clip; } static Padding of(View v){return new Padding(v.getPaddingLeft(),v.getPaddingTop(),v.getPaddingRight(),v.getPaddingBottom(),!(v instanceof ViewGroup)||((ViewGroup)v).getClipToPadding());} void restore(View v){v.setPadding(left,top,right,bottom);if(v instanceof ViewGroup)((ViewGroup)v).setClipToPadding(clip);} }
     private static final class Margin { final int left, top, right, bottom; Margin(int l,int t,int r,int b){left=l;top=t;right=r;bottom=b;} static Margin of(View v){if(!(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams))return null;ViewGroup.MarginLayoutParams p=(ViewGroup.MarginLayoutParams)v.getLayoutParams();return new Margin(p.leftMargin,p.topMargin,p.rightMargin,p.bottomMargin);} void restore(View v){if(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams p=(ViewGroup.MarginLayoutParams)v.getLayoutParams();p.setMargins(left,top,right,bottom);v.setLayoutParams(p);}} }
     /** Host chrome we detach while the tip card carries the material; only the fill is kept. */
+    /** Native rows retain ordering, hit testing and scrolling. Insets affect only the glass. */
+    private static final class PinnedDeck {
+        final ArrayList<Sheet> sheets = new ArrayList<>();
+        ViewGroup list;
+        ValueAnimator motion;
+        boolean expanded;
+        int generation;
+        FrameLayout foldButton;
+        TextView foldLabel;
+        int originalWidth, originalHeight;
+        boolean labelDark;
+
+        boolean update(View tips, float density, int corner, int mode, int blur) {
+            View panel = tips.findViewById(0x7f093d1f);
+            View rows = tips.findViewById(0x7f095a10);
+            View rear = tips.findViewById(0x7f096d78);
+            if (!(panel instanceof RelativeLayout) || !(rows instanceof ViewGroup)
+                    || rows.getParent() != panel || rear == null || rear.getParent() != panel) {
+                clear(); return false;
+            }
+            ViewGroup entries = (ViewGroup) rows;
+            int count = entries.getChildCount();
+            boolean open = count > 1;
+            if (count == 0 || entries.getHeight() <= 0 || (!open && (!rear.isShown()
+                    || rear.getHeight() <= 0 || panel.getHeight() <= entries.getBottom()))) {
+                clear(); return false;
+            }
+            boolean animate = list == entries && expanded != open;
+            if (list != entries) clear();
+            list = entries; expanded = open; generation++;
+            if (open) {
+                View button = panel.findViewById(0x7f090bea);
+                if (button instanceof FrameLayout && button.getParent() == panel) styleFold((FrameLayout)button, density);
+            } else {
+                restoreFold();
+                Sheet back = sheet(panel, tips);
+                back.index = -1;
+                int inset = Math.max(Math.round(12f * density), rear.getLeft());
+                int reveal = Math.min(Math.round(8f * density), panel.getHeight() - entries.getBottom());
+                back.configure(density, corner, ChatGlassSurface.FROSTED, Math.max(12, blur));
+                back.glass.cardInsets(inset, entries.getTop() + Math.round(6f * density), inset,
+                        panel.getHeight() - entries.getBottom() - reveal);
+            }
+            int halfGap = open ? Math.round(3f * density) : 0;
+            for (int i = 0; i < count; i++) {
+                Sheet card = sheet(entries.getChildAt(i), tips);
+                card.index = i;
+                card.configure(density, corner, Math.max(ChatGlassSurface.FROSTED, mode), Math.max(6, blur));
+                card.glass.minimumOpacity(open ? 62 : 0);
+                card.glass.cardInsets(0, i == 0 ? 0 : halfGap, 0, i == count - 1 ? 0 : halfGap);
+            }
+            for (int i = sheets.size()-1; i >= 0; i--)
+                if (sheets.get(i).seen != generation) sheets.remove(i).restore();
+            if (animate) startMotion(density);
+            return true;
+        }
+
+        private void styleFold(FrameLayout button, float density) {
+            ViewGroup.LayoutParams params = button.getLayoutParams();
+            if (params == null) return;
+            boolean dark = SettingsTheme.isDark(button.getContext());
+            if (button != foldButton) {
+                restoreFold();
+                foldButton = button;
+                originalWidth = params.width;
+                originalHeight = params.height;
+                foldLabel = new TextView(button.getContext());
+                foldLabel.setText("收起置顶");
+                foldLabel.setGravity(android.view.Gravity.CENTER);
+                foldLabel.setSingleLine(true);
+                foldLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+                button.addView(foldLabel, new FrameLayout.LayoutParams(-1,-1));
+                labelDark = !dark;
+            }
+            int width = Math.round(100 * density), height = Math.round(44 * density);
+            if (params.width != width || params.height != height) {
+                params.width = width; params.height = height;
+                button.setLayoutParams(params);
+            }
+            if (labelDark != dark) {
+                GradientDrawable pill = new GradientDrawable();
+                pill.setCornerRadius(22 * density);
+                pill.setColor(dark ? 0xff454b55 : 0xffdce2e9);
+                foldLabel.setBackground(pill);
+                foldLabel.setTextColor(dark ? 0xfff4f6fa : 0xff263241);
+                labelDark = dark;
+            }
+        }
+
+        private void restoreFold() {
+            if (foldButton == null) return;
+            foldButton.removeView(foldLabel);
+            ViewGroup.LayoutParams params = foldButton.getLayoutParams();
+            if (params != null) {
+                params.width = originalWidth; params.height = originalHeight;
+                foldButton.setLayoutParams(params);
+            }
+            foldButton = null; foldLabel = null;
+        }
+
+        private Sheet sheet(View view, View anchor) {
+            for (Sheet s : sheets) if (s.view == view) { s.seen = generation; return s; }
+            Sheet s = new Sheet(view, anchor);
+            s.seen = generation; sheets.add(s); return s;
+        }
+
+        private void startMotion(float density) {
+            if (motion != null) motion.cancel();
+            if (!ValueAnimator.areAnimatorsEnabled()) { position(1f, density); return; }
+            motion = ValueAnimator.ofFloat(0f, 1f);
+            motion.setDuration(expanded ? 240L : 180L);
+            motion.setInterpolator(t -> t);
+            motion.addUpdateListener(a -> position((Float)a.getAnimatedValue(), density));
+            motion.start();
+        }
+
+        private void position(float t, float density) {
+            for (Sheet s : sheets) {
+                if (s.index < 0) continue;
+                float delay = expanded ? Math.min(.32f, s.index * .09f) : 0f;
+                float remaining = 1f - Math.max(0f, (t - delay) / (1f - delay));
+                float distance = expanded ? -Math.min(24f, 6f + s.index * 8f) : 5f;
+                s.move(distance * density * remaining * remaining * remaining);
+            }
+        }
+
+        void clear() {
+            restoreFold();
+            if (motion != null) { motion.cancel(); motion = null; }
+            for (Sheet s : sheets) s.restore();
+            sheets.clear(); list = null;
+        }
+
+        private static final class Sheet {
+            final View view;
+            final ChatGlassSurface glass;
+            Drawable original;
+            int seen, index;
+            float offset;
+            Sheet(View v, View anchor) {
+                view = v; glass = new ChatGlassSurface(v, anchor).material("chat_header");
+            }
+            void configure(float density, int corner, int mode, int blur) {
+                boolean dark = SettingsTheme.isDark(view.getContext());
+                glass.configure(dark ? 0xff292c31 : 0xfff3f5f8, Math.max(8, corner) * density,
+                        density, dark, mode, blur);
+                if (view.getBackground() != glass) { original = view.getBackground(); view.setBackground(glass); }
+            }
+            void move(float next) {
+                view.setTranslationY(view.getTranslationY() - offset + next);
+                offset = next;
+            }
+            void releaseBackground() {
+                if (view.getBackground() == glass) {
+                    view.setBackground(original);
+                    glass.stop();
+                }
+            }
+            void restore() {
+                if (offset != 0f) move(0f);
+                releaseBackground();
+            }
+        }
+    }
+
     private static final class Chrome { final View view; final Drawable background; Chrome(View view){this.view=view;this.background=view.getBackground();} void restore(){if(view.getBackground()==null)view.setBackground(background);} }
     private static final class Scrim {
         final View view; final Drawable background; final float alpha;

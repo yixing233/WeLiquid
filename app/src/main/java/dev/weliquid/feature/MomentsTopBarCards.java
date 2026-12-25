@@ -168,8 +168,8 @@ final class MomentsTopBarCards {
     private static void readConfig() {
         enabled = WexStore.INSTANCE.getBool(KEY_ENABLED, true);
         progressive = WexStore.INSTANCE.getBool(KEY_PROGRESSIVE, true);
-        material = ChatGlassSurface.mode();
-        blur = ChatGlassSurface.blurRadiusDp(material);
+        material = ChatGlassSurface.mode("moments_top");
+        blur = ChatGlassSurface.blurRadiusDp("moments_top", material);
     }
 
     private static void attach(Activity activity, int attempt) {
@@ -292,8 +292,10 @@ final class MomentsTopBarCards {
             this.activity = activity; this.toolbar = toolbar; this.bar = (View) toolbar.getParent();
             toolbarBackground = toolbar.getBackground(); barBackground = bar.getBackground();
             cards = new Cards(toolbar, activity.findViewById(android.R.id.content));
+            View decor = activity.getWindow().getDecorView();
             for (View current = toolbar; current.getParent() instanceof ViewGroup && clips.size() < 3;) {
                 ViewGroup group = (ViewGroup) current.getParent();
+                if (group == decor) break;
                 clips.add(new Clip(group)); current = group;
             }
             observer = toolbar.getViewTreeObserver();
@@ -516,7 +518,7 @@ final class MomentsTopBarCards {
             this.toolbar = toolbar;
             this.content = content != null && !contains(content, toolbar) ? content : null;
             density = toolbar.getResources().getDisplayMetrics().density;
-            glass = new ChatGlassSurface(toolbar); bandBackdrop = new ChatGlassSurface(toolbar);
+            glass = new ChatGlassSurface(toolbar).material("moments_top"); bandBackdrop = new ChatGlassSurface(toolbar);
             if (this.content != null) {
                 glass.backdrop(this.content, this.content);
             }

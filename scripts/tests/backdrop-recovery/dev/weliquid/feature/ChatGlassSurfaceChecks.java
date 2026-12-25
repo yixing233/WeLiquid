@@ -30,6 +30,8 @@ public final class ChatGlassSurfaceChecks {
         releaseIsIdempotent();
         nestedConsumerExcludesItsBranch();
         independentPillLayers();
+        animatedPillsKeepRecordedBackdrops();
+        toolbarPillsShareChatBackdrop();
         explicitConsumerSourceIsExcluded();
         notificationBackdropCoversCard();
         System.out.println("GREEN chat glass surface: " + assertions
@@ -111,6 +113,68 @@ public final class ChatGlassSurfaceChecks {
         } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
 
+    private static void animatedPillsKeepRecordedBackdrops() {
+        Tree tree = new Tree();
+        RenderNode[] owners = new RenderNode[4];
+        for (int frame = 0; frame < 48; frame++) {
+            int shrink = frame % 24;
+            if (shrink > 12) shrink = 24 - shrink;
+            Canvas canvas = new Canvas();
+            drawPill(tree, canvas, 0, 0, 0, 60, 60);
+            drawPill(tree, canvas, 1, 80, 0, 280 - shrink, 60);
+            drawPill(tree, canvas, 2, 300 - shrink, 0, 400, 60);
+            boolean panelOpen = frame >= 24 && frame < 36;
+            if (panelOpen) drawPill(tree, canvas, 3, 0, 65, 400, 95);
+            check(canvas.renderedNodes.size() == (panelOpen ? 4 : 3),
+                    "each animated pill records its sampled backdrop in frame " + frame);
+            for (int slot = 0; slot < canvas.renderedNodes.size(); slot++) {
+                RenderNode node = canvas.renderedNodes.get(slot);
+                check(node.hasDisplayList(), "later pills must not discard an earlier pill's queued backdrop in frame "
+                        + frame + ", slot " + slot);
+                if (owners[slot] == null) owners[slot] = node;
+                check(owners[slot] == node, "resizing a pill keeps its effect owner in slot " + slot);
+                check(node.discardCalls == 0, "input transitions do not release active pill effects");
+            }
+            if (frame == 0) {
+                check(new java.util.HashSet<>(canvas.renderedNodes).size() == 3,
+                        "animated pills have distinct render nodes");
+            }
+        }
+        check(tree.content.drawCalls == 1, "resizing independent pills shares one unchanged backdrop capture");
+        tree.glass.stop();
+        for (RenderNode node : owners) {
+            check(!node.hasDisplayList(), "stopping the surface releases every logical region");
+        }
+    }
+
+    private static void drawPill(Tree tree, Canvas canvas, int slot, int left, int top, int right, int bottom) {
+        tree.glass.setBounds(left, top, right, bottom);
+        tree.glass.drawRegion(canvas, slot);
+    }
+
+    private static void toolbarPillsShareChatBackdrop() {
+        ViewGroup host = new ViewGroup(), footer = new ViewGroup(), toolbar = new ViewGroup();
+        View chat = new View(), input = new View();
+        host.background = new Drawable();
+        host.width = footer.width = toolbar.width = chat.width = 1200;
+        host.height = chat.height = 800;
+        footer.y = toolbar.y = 690;
+        footer.height = 110; toolbar.height = 38;
+        host.add(chat); host.add(footer); footer.add(input); footer.add(toolbar);
+        ChatGlassSurface glass = new ChatGlassSurface(toolbar, footer);
+        glass.configure(0xFFF7F7F7, 16f, 1f, false, ChatGlassSurface.LIQUID, 8);
+        Canvas canvas = new Canvas();
+        for (int i = 0; i < 15; i++) {
+            glass.setBounds(4 + i * 78, 3, 74 + i * 78, 35);
+            glass.drawRegion(canvas, i);
+        }
+        check(chat.drawCalls == 1 && input.drawCalls == 0 && footer.drawCalls == 0,
+                "nested shortcut pills share a single capture of the chat behind the footer");
+        check(canvas.renderedNodes.size() == 15 && canvas.renderedNodes.stream().allMatch(RenderNode::hasDisplayList),
+                "a wide window retains all fifteen effects through the end of the frame");
+        glass.stop();
+    }
+
     private static void modeKeys() {
         BubbleSettings.values.clear();
         check(ChatGlassSurface.mode() == ChatGlassSurface.LIQUID, "absent setting defaults to liquid glass like the home bar");
@@ -143,7 +207,7 @@ public final class ChatGlassSurfaceChecks {
         tree.glass.draw(canvas);
         check(!canvas.renderedNodes.isEmpty(), "liquid draw publishes a sampled backdrop node");
         check(canvas.operations.contains("clip"), "the material is clipped to its round rect, never a hard square");
-        check(canvas.rectColors.get(canvas.rectColors.size() - 1) == (0xF7F7F7 | (102 << 24)),
+        check(canvas.rectColors.contains(0xF7F7F7 | (102 << 24)),
                 "sampled liquid tint is 40% neutral, never the opaque card");
         check(tree.content.drawCalls == 1, "the sibling list is recorded exactly once for the first frame");
         check(tree.host.drawCalls == 0, "the card's parent is never recorded wholesale, so the card cannot capture itself");

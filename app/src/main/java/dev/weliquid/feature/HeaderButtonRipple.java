@@ -27,6 +27,21 @@ final class HeaderButtonRipple extends Drawable {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path();
+    private float cornerTop=-1f,cornerBottom=-1f;
+    private final float[] corners=new float[8];
+
+    void verticalCorners(float top,float bottom){
+        if(cornerTop==top&&cornerBottom==bottom)return;
+        cornerTop=top;cornerBottom=bottom;invalidateSelf();
+    }
+
+    private void shape(Path path,RectF bounds,float inset){
+        path.reset();
+        if(cornerTop<0f||cornerBottom<0f){path.addRoundRect(bounds,Math.max(0,radius-inset),Math.max(0,radius-inset),Path.Direction.CW);return;}
+        corners[0]=corners[1]=corners[2]=corners[3]=Math.max(0,cornerTop-inset);
+        corners[4]=corners[5]=corners[6]=corners[7]=Math.max(0,cornerBottom-inset);
+        path.addRoundRect(bounds,corners,Path.Direction.CW);
+    }
     private final RectF pill = new RectF();
     private final RectF rimRect = new RectF();
     private float cx, cy, radius, density, hotX = Float.NaN, hotY = Float.NaN, startX, startY;
@@ -35,8 +50,20 @@ final class HeaderButtonRipple extends Drawable {
     private float spread, strength, scale = 1f, scaleFrom = 1f, strengthFrom;
     private ValueAnimator animator;
     private Listener listener;
+    private final float pressedScale;
+    private final boolean drawFeedback;
 
     HeaderButtonRipple() {
+        this(PRESSED_SCALE);
+    }
+
+    HeaderButtonRipple(float pressedScale) {
+        this(pressedScale, true);
+    }
+
+    HeaderButtonRipple(float pressedScale, boolean drawFeedback) {
+        this.pressedScale = pressedScale;
+        this.drawFeedback = drawFeedback;
         rim.setStyle(Paint.Style.STROKE);
     }
 
@@ -97,7 +124,7 @@ final class HeaderButtonRipple extends Drawable {
         startX = Float.isNaN(hotX) ? cx : hotX;
         startY = Float.isNaN(hotY) ? cy : hotY;
         if (!ValueAnimator.areAnimatorsEnabled()) {
-            scale = PRESSED_SCALE;
+            scale = pressedScale;
             spread = 1f;
             strength = 1f;
             notifyMotion();
@@ -110,7 +137,7 @@ final class HeaderButtonRipple extends Drawable {
             float f = (Float) a.getAnimatedValue();
             float scaleFrac = Math.min(1f, f * EXPAND_MS / (float) PRESS_SCALE_MS);
             float scaleEase = 1f - (1f - scaleFrac) * (1f - scaleFrac);
-            scale = scaleFrom + (PRESSED_SCALE - scaleFrom) * scaleEase;
+            scale = scaleFrom + (pressedScale - scaleFrom) * scaleEase;
             spread = 1f - (1f - f) * (1f - f);
             strength = strengthFrom + (1f - strengthFrom) * Math.min(1f, f * 2.4f);
             notifyMotion();
@@ -171,15 +198,14 @@ final class HeaderButtonRipple extends Drawable {
     }
 
     @Override public void draw(Canvas canvas) {
-        if (strength <= 0f || radius <= 0f || pill.isEmpty()) return;
+        if (!drawFeedback || strength <= 0f || radius <= 0f || pill.isEmpty()) return;
         int save = canvas.save();
-        clip.reset();
-        clip.addRoundRect(pill, radius, radius, Path.Direction.CW);
+        shape(clip,pill,0f);
         canvas.clipPath(clip);
 
         paint.setColor(tintColor);
         paint.setAlpha(Math.round(Color.alpha(tintColor) * strength));
-        canvas.drawRoundRect(pill, radius, radius, paint);
+        if(cornerTop<0f)canvas.drawRoundRect(pill,radius,radius,paint);else canvas.drawPath(clip,paint);
 
         float d1 = (float) Math.hypot(startX - pill.left, startY - pill.top);
         float d2 = (float) Math.hypot(startX - pill.right, startY - pill.top);
@@ -198,7 +224,8 @@ final class HeaderButtonRipple extends Drawable {
             rim.setStrokeWidth(strokeW);
             rim.setColor(rimColor);
             rim.setAlpha(Math.round(Color.alpha(rimColor) * strength));
-            canvas.drawRoundRect(rimRect, rimR, rimR, rim);
+            if(cornerTop<0f)canvas.drawRoundRect(rimRect,rimR,rimR,rim);
+            else {shape(clip,rimRect,inset);canvas.drawPath(clip,rim);}
         }
 
         canvas.restoreToCount(save);

@@ -5,10 +5,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -99,8 +99,6 @@ public final class ChatToolbarFeature {
     private static final String CLS_APP_PANEL = "com.tencent.mm.pluginsdk.ui.chat.AppPanel";
     /** 工具栏图标渲染边长（dp）。 */
     private static final float ICON_DP = 18f;
-    /** Grid units of inner padding: Lucide's round stroke edges reach the box edge and were clipped. */
-    private static final float ICON_PADDING = 1f;
 
     private static final String[][] TOOLS = {
             {"相册", "album.png"},
@@ -669,6 +667,7 @@ public final class ChatToolbarFeature {
                 removeTaggedToolbars(footer, previousToolbar);
                 if (previousToolbar.getVisibility() != View.VISIBLE) previousToolbar.setVisibility(View.VISIBLE);
                 if (previousToolbar.getAlpha() <= 0f) previousToolbar.setAlpha(1f);
+                previousToolbar.invalidate();
                 InputWatch watch = INPUT_WATCHES.get(footer);
                 boolean mounted = visuallyMounted(host, previousToolbar);
                 if (watch != null) watch.mounted = mounted;
@@ -683,44 +682,27 @@ public final class ChatToolbarFeature {
                 return false;
             }
             float density = ctx.getResources().getDisplayMetrics().density;
+            boolean dark = isDarkMode(activity);
 
-            // 用的是「无背景的 LazyRow」：整条工具栏透明，
-            // 只有每个 chip 自己是 Material3 AssistChip 的胶囊底。
-            FrameLayout shell = new FrameLayout(ctx);
+            // Compact auxiliary actions sit just above the input row.
+            ToolbarShell shell = new ToolbarShell(footer, density, dark);
             shell.setTag(TAG_TOOLBAR);
-            int side = dp(density, 8);
-            shell.setPadding(side, dp(density, 6), side, dp(density, 6));
-            // 底栏透明由 ChatFooterTransparent 的 tag 拦截机制负责，
-            // 这里保持 shell 透明即可，让聊天壁纸自然透出。
-            shell.setBackgroundColor(Color.TRANSPARENT);
-
-            HorizontalScrollView scroll = new HorizontalScrollView(ctx);
-            scroll.setHorizontalScrollBarEnabled(false);
-            scroll.setClipToPadding(false);
-            scroll.setBackgroundColor(Color.TRANSPARENT);
-            shell.addView(scroll, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(density, 8), dp(density, 7), dp(density, 8), dp(density, 7));
-            scroll.addView(row, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            int side = dp(density, 4);
+            shell.setPadding(side, 0, side, dp(density, 4));
 
             for (String[] tool : orderedTools()) {
                 final String name = tool[0];
                 if (!isToolEnabled(name)) {
                     continue;
                 }
-                row.addView(buildChip(activity, density, name, tool[1], new Runnable() {
+                shell.row.addView(buildChip(activity, density, dark, name, tool[1], new Runnable() {
                     @Override
                     public void run() {
                         dispatch(name, footer);
                     }
                 }, null));
             }
-            installDragSort(row, scroll);
+            installDragSort(shell.row, shell.scroll);
 
             Drawable hostBg = host.getBackground();
             log("插入前 host=" + host.getClass().getSimpleName()
@@ -893,52 +875,113 @@ public final class ChatToolbarFeature {
         return false;
     }
 
-    /**
-     * Material3 AssistChip 的等价实现：
-     *  - 高 32dp、圆角 8dp、白底、1dp 浅灰描边（M3 AssistChip 默认外观）
-     *  - 左图标 18dp + 文字 14sp（M3 AssistChipDefaults.IconSize / LabelLarge）
-     *  - chip 之间 8dp 间距
-     */
-    private static View buildChip(Activity activity, float density, String text, String iconName,
+    /** One backdrop capture for the visible capsules. Draw in shell coordinates so horizontal
+     * scrolling moves the capsules across the wallpaper instead of moving the wallpaper with them. */
+    private static final class ToolbarShell extends FrameLayout {
+        private final ChatGlassSurface glass;
+        private final float density;
+        private final boolean dark;
+        final HorizontalScrollView scroll;
+        final LinearLayout row;
+
+        ToolbarShell(ViewGroup footer, float density, boolean dark) {
+            super(footer.getContext());
+            this.density = density;
+            this.dark = dark;
+            glass = new ChatGlassSurface(this, footer).material("chat_toolbar");
+            scroll = new HorizontalScrollView(getContext()) {
+                @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
+                    super.onScrollChanged(x, y, oldX, oldY);
+                    ToolbarShell.this.invalidate();
+                }
+            };
+            scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setClipToPadding(false);
+            scroll.setBackgroundColor(Color.TRANSPARENT);
+            addView(scroll, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            row = new LinearLayout(getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(density, 3), 0, dp(density, 3));
+            scroll.addView(row, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            drawCapsules(canvas);
+            super.dispatchDraw(canvas);
+        }
+
+        private void drawCapsules(Canvas canvas) {
+            int x = scroll.getLeft() + row.getLeft() - scroll.getScrollX();
+            int y = scroll.getTop() + row.getTop() - scroll.getScrollY();
+            // Record the local viewport even while an ancestor is sliding into the window.
+            // Screen visibility can change without invalidating this view's display list.
+            int viewportLeft = scroll.getLeft();
+            int viewportRight = scroll.getRight();
+            int viewportTop = scroll.getTop();
+            int viewportBottom = scroll.getBottom();
+            if (viewportLeft >= viewportRight || viewportTop >= viewportBottom) return;
+            int mode = ChatGlassSurface.mode("chat_toolbar");
+            glass.configure(dark ? 0xFF252825 : 0xFFF7F7F7, dp(density, 16), density,
+                    dark, mode, ChatGlassSurface.blurRadiusDp("chat_toolbar", mode));
+            int save = canvas.save();
+            canvas.clipRect(viewportLeft, viewportTop, viewportRight, viewportBottom);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View chip = row.getChildAt(i);
+                int left = x + chip.getLeft(), right = x + chip.getRight();
+                int top = y + chip.getTop(), bottom = y + chip.getBottom();
+                float alpha = chip.getAlpha();
+                if (chip.getVisibility() != View.VISIBLE || alpha <= 0f || left >= viewportRight
+                        || right <= viewportLeft || top >= viewportBottom || bottom <= viewportTop) continue;
+                int layer = alpha < 1f ? canvas.saveLayerAlpha(left, top, right, bottom, Math.round(alpha * 255f)) : -1;
+                glass.setBounds(left, top, right, bottom);
+                glass.drawRegion(canvas, i);
+                if (layer >= 0) canvas.restoreToCount(layer);
+            }
+            canvas.restoreToCount(save);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            glass.stop();
+            super.onDetachedFromWindow();
+        }
+    }
+
+    private static View buildChip(Activity activity, float density, boolean dark, String text, String iconName,
                                   final Runnable onClick, final Runnable onLongClick) {
         LinearLayout chip = new LinearLayout(activity);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        int padH = dp(density, 12);
+        int padH = dp(density, 10);
         chip.setPadding(padH, 0, padH, 0);
         chip.setMinimumHeight(dp(density, 32));
 
-        GradientDrawable bg = new GradientDrawable();
-        boolean dark = isDarkMode(activity);
-        // M3 AssistChip 官方默认：containerColor 透明、描边 outlineVariant、
-        // 图标 onSurfaceVariant(18dp)、文字 onSurface（浅色 surface=#F6FBF2 上透明胶囊 + #C1C9BE 描边）。
-        bg.setColor(0x00000000);   // 用户要求：胶囊底色透明，只保留描边
-        bg.setCornerRadius(dp(density, 8));
-        bg.setStroke(dp(density, 1), dark ? 0x66FFFFFF : 0xFFC1C9BE);
-        chip.setBackground(bg);
         chip.setClickable(true);
         chip.setTag(text);
 
-        Drawable icon = loadAssetIcon(activity, iconName, dark ? 0xFFE6E6E6 : 0xFF1A1A1A);
+        int contentColor = dark ? 0xFFCFD6CF : 0xFF3C453E;
+        Drawable icon = loadAssetIcon(activity, iconName, contentColor);
         if (icon != null) {
             ImageView iv = new ImageView(activity);
             iv.setImageDrawable(icon);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                    dp(density, 18), dp(density, 18));
-            ilp.rightMargin = dp(density, 8);
+                    dp(density, ICON_DP), dp(density, ICON_DP));
+            ilp.rightMargin = dp(density, 6);
             chip.addView(iv, ilp);
         }
 
         TextView label = new TextView(activity);
         label.setText(text);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
-        label.setTextColor(dark ? 0xFFDFE4DC : 0xFF181D18);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.0f);
+        label.setTextColor(contentColor);
         label.setSingleLine(true);
         chip.addView(label);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(density, 32));
-        lp.rightMargin = dp(density, 8);
+        lp.rightMargin = dp(density, 6);
         chip.setLayoutParams(lp);
 
         chip.setOnClickListener(new View.OnClickListener() {
@@ -1126,6 +1169,7 @@ public final class ChatToolbarFeature {
         try {
             chip.setAlpha(0.5f);
             chip.setElevation(dp(chip.getResources().getDisplayMetrics().density, 8));
+            if (scroll.getParent() instanceof View) ((View) scroll.getParent()).invalidate();
             final float[] startX = new float[1];
             chip.setOnTouchListener(new View.OnTouchListener() {
                 @Override
@@ -1156,6 +1200,7 @@ public final class ChatToolbarFeature {
                         case android.view.MotionEvent.ACTION_CANCEL:
                             v.setAlpha(1f);
                             v.setElevation(0f);
+                            if (scroll.getParent() instanceof View) ((View) scroll.getParent()).invalidate();
                             v.setOnTouchListener(null);
                             v.setOnLongClickListener(null);
                             installDragSort(row, scroll);
@@ -1587,19 +1632,11 @@ public final class ChatToolbarFeature {
         return loadAssetIcon(ctx, name, 0);
     }
 
-    /**
-     * 读取图标。
-     *
-     * 已换成 Lucide 矢量渲染：24 栅格、2px 描边、圆头圆角，与原手绘 PNG 同规格。
-     * 矢量没有透明边，不再需要裁边与位图缩放；染色沿用调用方传入的 tint。
-     */
+    /** Filled Material Symbols vectors, tinted for the current toolbar theme. */
     private static Drawable loadAssetIcon(Context ctx, String name, int tint) {
         try {
-            if (!LucideIcons.has(name)) {
-                return null;
-            }
-            int color = tint != 0 ? tint : LucideIcons.themeColor();
-            return LucideIcons.drawableDp(name, ICON_DP, color, ICON_PADDING);
+            int color = tint != 0 ? tint : (isDarkMode(ctx) ? 0xFFCFD6CF : 0xFF3C453E);
+            return ChatToolbarIcons.drawable(ctx, name, ICON_DP, color);
         } catch (Throwable t) {
             return null;
         }

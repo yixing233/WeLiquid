@@ -28,6 +28,8 @@ public final class ChatFooterOverlayChecks {
         messagesFollowVisibleArea();
         resizedImeDoesNotReserveTwice();
         linearPanelExpansion();
+        panelShrinkKeepsBottomAnchored();
+        panelReturnsToImeWithoutJump();
         resizedWindowKeepsAnimationOrigin();
         voiceInputKeepsUnderlay();
         panelBackdropsUnifiedWithInputCard();
@@ -35,6 +37,9 @@ public final class ChatFooterOverlayChecks {
         customOfficialAccountFooter();
         horizontalSlidePreservesOverlayAndTail();
         initialCommitPreSeedsTailWithoutDrop();
+        separatedFooterLayout();
+        sendIconKeepsActionCapsuleWidth();
+        voiceInputPanelStyle();
         System.out.println("GREEN phone footer integration: " + assertions + " assertions");
     }
 
@@ -84,6 +89,56 @@ public final class ChatFooterOverlayChecks {
         list.layout(0, 0, 400, 1000);
         list.contentHeight = 2000; list.scrollOffset = 1000;
         return list;
+    }
+
+    private static void panelShrinkKeepsBottomAnchored() {
+        Tree tree = new Tree(); RecyclerView list = messageList(tree);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        settleMessages(tree, list, overlay, 2, 518, 356);
+        android.animation.ValueAnimator.enabled = true;
+        settleMessages(tree, list, overlay, 3, 654, 220);
+        android.animation.ValueAnimator animation = android.animation.ValueAnimator.last;
+        for (float fraction : new float[]{0f, 0.25f, 0.5f, 0.75f}) {
+            animation.frame(fraction);
+            int[] at = new int[2]; tree.footer.getLocationOnScreen(at);
+            check(at[1] + overlay.visibleHeight() == 990,
+                    "shrinking panel glass keeps its bottom at the floating baseline: " + fraction);
+            Rect clip = tree.panel.getClipBounds();
+            check(clip != null && clip.bottom == overlay.visibleHeight() - tree.panel.getTop(),
+                    "panel content is clipped to the animated glass height");
+        }
+        animation.frame(1);
+        check(tree.panel.getClipBounds() == null, "finished transition restores native panel clipping");
+        overlay.restore(); android.animation.ValueAnimator.enabled = false;
+    }
+
+    private static void panelReturnsToImeWithoutJump() {
+        Tree tree = new Tree(); RecyclerView list = messageList(tree);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        settleMessages(tree, list, overlay, 3, 654, 220);
+        android.animation.ValueAnimator.enabled = true;
+        overlay.transition(1);
+        check(overlay.nativeImeScroll(300), "panel-to-IME transition accepts the native target lift");
+        tree.footer.setTranslationY(-300);
+        tree.panel.setVisibility(View.GONE);
+        tree.footer.layout(0, 874, 400, 1210);
+        tree.row.layout(0, 0, 400, 106);
+        tree.row.getChildAt(0).layout(0, 40, 400, 100);
+        for (int i = 0; i < 6; i++) overlay.apply(1, 0, 356, 10, 12, true);
+        android.animation.ValueAnimator animation = android.animation.ValueAnimator.last;
+        int[] at = new int[2]; tree.footer.getLocationOnScreen(at);
+        check(at[1] == 654, "returning to IME starts at the currently displayed input position: " + at[1]
+                + " translation=" + tree.footer.getTranslationY() + " running=" + animation.running);
+        animation.frame(.5f); tree.footer.getLocationOnScreen(at);
+        check(at[1] == 614, "returning to IME smoothly bridges the two panel heights");
+        tree.footer.setTranslationY(-300);
+        overlay.afterNativeScroll(); tree.footer.getLocationOnScreen(at);
+        check(at[1] == 614, "draw-time native scroll cannot overwrite the active transition");
+        animation.frame(1); tree.footer.getLocationOnScreen(at);
+        check(at[1] == 574 && tree.footer.getTranslationY() == -300,
+                "completed transition preserves the native keyboard lift");
+        check(!overlay.nativeImeScroll(320), "settled IME resumes native keyboard movement");
+        overlay.restore(); android.animation.ValueAnimator.enabled = false;
     }
 
     private static void resizedWindowKeepsAnimationOrigin() {
@@ -452,6 +507,23 @@ public final class ChatFooterOverlayChecks {
         existing.setAccessible(true); Object state = existing.invoke(null, tree.footer);
         java.lang.reflect.Field field = state.getClass().getDeclaredField("overlay"); field.setAccessible(true);
         check(field.get(state) instanceof ChatFooterOverlay, "real State selects the integrated native overlay");
+        View emoji = new com.tencent.mm.view.SmileyPanelImpl(tree.footer.getContext());
+        tree.panel.addView(emoji);
+        final int[] completions = {0};
+        for (boolean more : new boolean[]{true, false}) {
+            View content = more ? tree.app : emoji;
+            content.setVisibility(View.VISIBLE); content.setAlpha(1f);
+            Runnable continuation = () -> completions[0]++;
+            if (more) dev.weliquid.xposed.XposedBridge.invoke(tree.footer, "fadeMoreHost",
+                    new Class<?>[]{boolean.class, Runnable.class, int.class}, false, continuation, 0);
+            else dev.weliquid.xposed.XposedBridge.invoke(tree.footer, "fadeEmojiHost",
+                    new Class<?>[]{boolean.class, Runnable.class}, false, continuation);
+            check(content.getVisibility() == View.INVISIBLE && content.getAlpha() == 0f,
+                    "outgoing panel reaches native hidden state before its continuation");
+        }
+        check(completions[0] == 2 && tree.footer.deferredPanelCallbacks == 0,
+                "both native panel continuations execute without the serial fade delay");
+        tree.app.setVisibility(View.VISIBLE); tree.app.setAlpha(1f);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
         check(tree.footer.getHeight() + lp.topMargin + lp.bottomMargin == 0,
                 "real preDraw owns the zero-slot margins");
@@ -1364,6 +1436,426 @@ public final class ChatFooterOverlayChecks {
         check(list.contentHeight - list.scrollOffset == 874,
                 "last message stays anchored at y=874 with zero downward drop on initial commit");
         overlay.restore();
+    }
+
+    private static void separatedFooterLayout() throws Exception {
+        android.content.Context ctx = new android.content.Context();
+        com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout root =
+                new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(ctx);
+        ChatFooter footer = new ChatFooter(ctx);
+        ViewGroup column = new ViewGroup(ctx);
+        android.widget.LinearLayout row = new android.widget.LinearLayout(ctx);
+        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        ColorDrawable rowOrigBg = new ColorDrawable(0xFFF2F2F2);
+        row.setBackground(rowOrigBg);
+
+        ViewGroup voiceBtn = new ViewGroup(ctx);
+        voiceBtn.clickable = true;
+        android.widget.ImageView voiceIcon = new android.widget.ImageView(ctx);
+        voiceIcon.setImageDrawable(new ColorDrawable(0xFF111111));
+        voiceBtn.addView(voiceIcon, new ViewGroup.LayoutParams(48, 48));
+
+        ViewGroup centerWrap = new ViewGroup(ctx);
+        ColorDrawable editOrigBg = new ColorDrawable(0xFFFFFFFF);
+        EditText edit = new EditText(ctx);
+        edit.setBackground(editOrigBg);
+        android.widget.TextView holdTalk = new android.widget.TextView(ctx);
+        holdTalk.setText("按住 说话");
+        holdTalk.setVisibility(View.GONE);
+        centerWrap.addView(edit, new ViewGroup.LayoutParams(204, 48));
+        centerWrap.addView(holdTalk, new ViewGroup.LayoutParams(204, 48));
+        // Phone hierarchy: the speech-input action overlays the end of the editor.
+        ViewGroup microphone = new ViewGroup(ctx);
+        android.widget.ImageView microphoneIcon = new android.widget.ImageView(ctx);
+        microphoneIcon.setImageDrawable(new ColorDrawable(0xFF444444));
+        microphone.addView(microphoneIcon, new ViewGroup.LayoutParams(24, 24));
+        centerWrap.addView(microphone, new ViewGroup.LayoutParams(48, 48));
+
+        ViewGroup emojiBtn = new ViewGroup(ctx);
+        emojiBtn.clickable = true;
+        android.widget.ImageView emojiIcon = new android.widget.ImageView(ctx);
+        emojiIcon.setImageDrawable(new ColorDrawable(0xFF222222));
+        emojiBtn.addView(emojiIcon, new ViewGroup.LayoutParams(48, 48));
+
+        ViewGroup plusBtn = new ViewGroup(ctx);
+        plusBtn.clickable = true;
+        android.widget.ImageView plusIcon = new android.widget.ImageView(ctx);
+        plusIcon.setImageDrawable(new ColorDrawable(0xFF333333));
+        plusBtn.addView(plusIcon, new ViewGroup.LayoutParams(48, 48));
+
+        ColorDrawable sendOrigBg = new ColorDrawable(0xFF07C160);
+        android.widget.TextView sendBtn = new android.widget.TextView(ctx);
+        sendBtn.setText("发送");
+        sendBtn.clickable = true;
+        android.content.res.ColorStateList sendText = android.content.res.ColorStateList.valueOf(0xFFFFFFFF);
+        android.content.res.ColorStateList sendTint = android.content.res.ColorStateList.valueOf(0xFF07C160);
+        sendBtn.setTextColor(sendText);
+        sendBtn.setBackgroundTintList(sendTint);
+        sendBtn.setBackground(sendOrigBg);
+        sendBtn.setVisibility(View.GONE);
+
+        ChatFooterBottom panel = new ChatFooterBottom(ctx);
+        AppPanel app = new AppPanel(ctx);
+        View hairline = new View(ctx);
+
+        row.addView(voiceBtn, new ViewGroup.LayoutParams(48, 48));
+        row.addView(centerWrap, new ViewGroup.LayoutParams(204, 48));
+        row.addView(emojiBtn, new ViewGroup.LayoutParams(48, 48));
+        row.addView(plusBtn, new ViewGroup.LayoutParams(48, 48));
+        row.addView(sendBtn, new ViewGroup.LayoutParams(64, 40));
+
+        column.addView(hairline, new ViewGroup.LayoutParams(376, 1));
+        column.addView(row, new ViewGroup.LayoutParams(376, 60));
+        footer.addView(column, new ViewGroup.LayoutParams(376, 64));
+        ViewGroup.MarginLayoutParams panelLp = new ViewGroup.MarginLayoutParams(376, 240);
+        footer.addView(panel, panelLp);
+        panel.addView(app, new ViewGroup.LayoutParams(376, 240));
+        root.addView(footer, new ViewGroup.MarginLayoutParams(376, 320));
+
+        root.layout(0, 0, 400, 1000);
+        footer.layout(12, 920, 388, 984);
+        column.layout(0, 0, 376, 64);
+        hairline.layout(0, 0, 376, 1);
+        row.layout(0, 4, 376, 64);
+        voiceBtn.layout(4, 6, 52, 54);
+        voiceIcon.setPadding(10, 10, 10, 10);
+        voiceIcon.layout(0, 0, 48, 48);
+        centerWrap.layout(56, 6, 260, 54);
+        edit.layout(0, 0, 204, 48);
+        holdTalk.layout(0, 0, 204, 48);
+        microphone.layout(152, 0, 200, 48);
+        microphoneIcon.layout(12, 12, 36, 36);
+        emojiBtn.layout(264, 6, 312, 54);
+        emojiIcon.setPadding(10, 10, 10, 10);
+        emojiIcon.layout(0, 0, 48, 48);
+        plusBtn.layout(316, 6, 364, 54);
+        plusIcon.setPadding(10, 10, 10, 10);
+        plusIcon.layout(0, 0, 48, 48);
+        sendBtn.layout(304, 10, 368, 50);
+        panel.layout(0, 68, 376, 308);
+        app.layout(0, 0, 376, 240);
+        panel.setVisibility(View.GONE);
+        root.attach();
+
+        // 1. Voice circle | input with embedded microphone | emoji and plus capsule.
+        FloatingFooterSeparatedStyle sep = new FloatingFooterSeparatedStyle(footer);
+        check(sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
+                "separated style applies cleanly on 3-pill input row");
+        check(footer.getBackground() == sep.drawable(), "footer receives SeparatedDrawable in separated mode");
+        check(!footer.getClipChildren() && !footer.getClipToPadding(), "footer unclipped for separated shadows");
+        check(hairline.getVisibility() == View.GONE, "thin horizontal divider hidden cleanly");
+        check(edit.getBackground() != editOrigBg && ((ColorDrawable) edit.getBackground()).getColor() == 0,
+                "EditText opaque background cleared for center glass capsule");
+
+        java.lang.reflect.Field leftF = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("leftRect");
+        java.lang.reflect.Field centerF = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("centerRect");
+        java.lang.reflect.Field rightF = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("rightRect");
+        java.lang.reflect.Field panelF = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("panelRect");
+        leftF.setAccessible(true); centerF.setAccessible(true); rightF.setAccessible(true); panelF.setAccessible(true);
+        android.graphics.RectF lr = (android.graphics.RectF) leftF.get(sep.drawable());
+        android.graphics.RectF cr = (android.graphics.RectF) centerF.get(sep.drawable());
+        android.graphics.RectF rr = (android.graphics.RectF) rightF.get(sep.drawable());
+        android.graphics.RectF pr = (android.graphics.RectF) panelF.get(sep.drawable());
+
+        check(!lr.isEmpty() && Math.abs(lr.width() - lr.height()) < 1f, "left pill is a circle");
+        check(!rr.isEmpty() && rr.width() > rr.height(), "emoji and plus share a capsule");
+        check(!cr.isEmpty() && cr.left >= lr.right + 7f && rr.left >= cr.right + 7f,
+                "component gap separates left circle, center capsule and right circle");
+        check(cr.left <= 56f + 152f + 12f && cr.right >= 56f + 152f + 36f,
+                "embedded microphone remains inside the center input card");
+        check(rr.left <= 274f && rr.right >= 354f,
+                "right capsule encloses both emoji and plus icons");
+        check(pr.isEmpty(), "closed panel produces no extra card rect");
+        ChatGlassSurface.drawnRegions.clear();
+        sep.drawable().draw(new android.graphics.Canvas());
+        check(ChatGlassSurface.drawnRegions.equals(java.util.Arrays.asList(0, 1, 2)),
+                "empty input draws three independent logical glass regions");
+
+        // 2. Typing state keeps the native send target with a circular icon surface.
+        plusBtn.setVisibility(View.GONE);
+        sendBtn.setVisibility(View.VISIBLE);
+        centerWrap.layout(56, 6, 232, 54);
+        edit.layout(0, 0, 176, 48);
+        holdTalk.layout(0, 0, 176, 48);
+        microphone.layout(128, 0, 176, 48);
+        emojiBtn.layout(236, 6, 284, 54);
+        emojiIcon.layout(0, 0, 48, 48);
+        check(sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
+                "separated style applies while green send button is visible");
+        check(sendBtn.getBackground() instanceof FloatingFooterSeparatedStyle.SendIconDrawable,
+                "typing shows a circular send icon on the native button");
+        check(sendBtn.isClickable() && "发送".contentEquals(sendBtn.getText())
+                        && sendBtn.getCurrentTextColor() == 0 && sendBtn.getBackgroundTintList() == null,
+                "icon styling retains the native action label and click target without tinting the white glyph");
+        check(sendBtn.getWidth() == 64 && sendBtn.getHeight() == 40,
+                "send styling preserves the native measured hit area");
+        android.graphics.drawable.Drawable sendIcon = sendBtn.getBackground();
+        sendIcon.setBounds(0, 0, 64, 40);
+        android.graphics.Canvas sendCanvas = new android.graphics.Canvas();
+        sendIcon.draw(sendCanvas);
+        check(sendCanvas.circles.size() == 1 && sendCanvas.circles.get(0)[2] == 16f
+                        && sendCanvas.circleColors.get(0) == 0xFF07C160
+                        && sendCanvas.pathColors.get(0) == 0xFFFFFFFF,
+                "send renders a 32dp green circle and solid white icon");
+        sendIcon.setState(new int[]{});
+        android.graphics.Canvas disabledSend = new android.graphics.Canvas();
+        sendIcon.draw(disabledSend);
+        check(disabledSend.circleColors.get(0) == 0x6607C160
+                        && disabledSend.pathColors.get(0) == 0x66FFFFFF,
+                "disabled send dims its circle and icon together");
+        sendIcon.setState(new int[]{android.R.attr.state_enabled});
+        check(sendBtn.getForeground() instanceof HeaderButtonRipple,
+                "send uses the same circular press feedback as neighboring actions");
+        int styledWrites = sendBtn.backgroundWrites;
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(sendBtn.backgroundWrites == styledWrites && sendBtn.getBackground() == sendIcon,
+                "steady typing reuses the send surface without background replacement");
+        check(!rr.isEmpty() && rr.left <= 246f && rr.right >= 352f,
+                "typing keeps emoji and circular send icon together in the right capsule");
+        check(rr.left >= cr.right + 7f, "typing retains the gap before the action capsule");
+        ChatGlassSurface.drawnRegions.clear();
+        sep.drawable().draw(new android.graphics.Canvas());
+        check(ChatGlassSurface.drawnRegions.equals(java.util.Arrays.asList(0, 1, 2)),
+                "typing preserves the same glass region identities across changed bounds");
+
+        // 3. Voice hold mode: EditText hidden, '按住 说话' visible -> 3-pill geometry preserved
+        sendBtn.setVisibility(View.GONE);
+        plusBtn.setVisibility(View.VISIBLE);
+        centerWrap.layout(56, 6, 260, 54);
+        edit.layout(0, 0, 204, 48);
+        holdTalk.layout(0, 0, 204, 48);
+        microphone.setVisibility(View.GONE);
+        emojiBtn.layout(264, 6, 312, 54);
+        emojiIcon.layout(0, 0, 48, 48);
+        edit.setVisibility(View.GONE);
+        holdTalk.setVisibility(View.VISIBLE);
+        check(sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
+                "voice hold mode preserves 3-pill separated geometry");
+        check(!lr.isEmpty() && !cr.isEmpty() && !rr.isEmpty(), "voice mode renders left, center and right pills");
+        check(sendBtn.getBackground() == sendOrigBg && sendBtn.getTextColors() == sendText
+                        && sendBtn.getBackgroundTintList() == sendTint,
+                "leaving send mode restores its native background and stateful colors");
+
+        // 4. Expanded panel: separate rounded card below input pills with componentGap separation
+        edit.setVisibility(View.VISIBLE);
+        holdTalk.setVisibility(View.GONE);
+        microphone.setVisibility(View.VISIBLE);
+        microphone.layout(152, 0, 200, 48);
+        footer.layout(12, 680, 388, 996);
+        column.layout(0, 0, 376, 64);
+        hairline.layout(0, 0, 376, 1);
+        row.layout(0, 4, 376, 64);
+        voiceBtn.layout(4, 6, 52, 54);
+        voiceIcon.layout(0, 0, 48, 48);
+        centerWrap.layout(56, 6, 260, 54);
+        edit.layout(0, 0, 204, 48);
+        holdTalk.layout(0, 0, 204, 48);
+        emojiBtn.layout(264, 6, 312, 54);
+        emojiIcon.layout(0, 0, 48, 48);
+        plusBtn.layout(316, 6, 364, 54);
+        plusIcon.layout(0, 0, 48, 48);
+        sendBtn.layout(304, 10, 368, 50);
+        panel.setVisibility(View.VISIBLE);
+        panel.layout(0, 76, 376, 316);
+        app.layout(0, 0, 376, 240);
+        check(sep.apply(footer, panel, true, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
+                "separated style applies with expanded bottom panel");
+        check(!pr.isEmpty() && pr.top >= cr.bottom + 7f, "expanded panel renders as separate card below input pills");
+        check(panel.getClipToOutline() && panel.getOutlineProvider() != null, "expanded panel gets rounded clip outline");
+        check(panelLp.topMargin >= 8, "expanded panel receives top separation margin");
+        ChatGlassSurface.drawnRegions.clear();
+        sep.drawable().draw(new android.graphics.Canvas());
+        check(ChatGlassSurface.drawnRegions.equals(java.util.Arrays.asList(0, 1, 2, 3)),
+                "opening a panel gives it a separate region while preserving the input regions");
+
+        // 5. Restore to clean baseline when toggled back to INTEGRATED or disabled
+        plusBtn.setVisibility(View.GONE);
+        sendBtn.setVisibility(View.VISIBLE);
+        sep.apply(footer, panel, true, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        sep.restore(footer);
+        check(sendBtn.getBackground() == sendOrigBg && sendBtn.getTextColors() == sendText
+                        && sendBtn.getBackgroundTintList() == sendTint && sendBtn.getForeground() == null,
+                "disabling separated style restores the currently visible native send button");
+        check(edit.getBackground() == editOrigBg, "restore returns EditText original background");
+        check(row.getBackground() == rowOrigBg, "restore returns row original background");
+        check(hairline.getVisibility() == View.VISIBLE, "restore returns divider visibility");
+        check(panelLp.topMargin == 0 && !panel.getClipToOutline() && panel.getOutlineProvider() == null,
+                "restore returns panel margin and outline");
+
+        // 6. Minimal 1-child Tree fallback: returns false cleanly without modifying integrated card
+        Tree minimal = new Tree();
+        FloatingFooterSeparatedStyle fallback = new FloatingFooterSeparatedStyle(minimal.footer);
+        check(!fallback.apply(minimal.footer, minimal.panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
+                "single-slot minimal footer falls back safely to integrated mode");
+    }
+
+    private static void sendIconKeepsActionCapsuleWidth() throws Throwable {
+        android.content.Context context = new android.content.Context();
+        ChatFooter footer = new ChatFooter(context);
+        ViewGroup row = new ViewGroup(context);
+        ViewGroup center = new ViewGroup(context);
+        EditText editor = new EditText(context);
+        android.widget.ImageView voice = new android.widget.ImageView(context);
+        android.widget.ImageView emoji = new android.widget.ImageView(context);
+        ViewGroup actions = new ViewGroup(context);
+        android.widget.ImageView plus = new android.widget.ImageView(context);
+        android.widget.TextView send = new android.widget.TextView(context);
+        plus.clickable = send.clickable = true;
+        voice.setImageDrawable(new ColorDrawable(0xFF333333));
+        emoji.setImageDrawable(new ColorDrawable(0xFF333333));
+        plus.setImageDrawable(new ColorDrawable(0xFF333333));
+        send.setText("发送");
+        send.setVisibility(View.GONE);
+        ViewGroup.MarginLayoutParams plusParams = new ViewGroup.MarginLayoutParams(32, 32);
+        plusParams.leftMargin = plusParams.rightMargin = 8;
+        ViewGroup.MarginLayoutParams sendParams = new ViewGroup.MarginLayoutParams(50, 32);
+        sendParams.leftMargin = sendParams.rightMargin = 10;
+        actions.addView(plus, plusParams); actions.addView(send, sendParams);
+        center.addView(editor);
+        row.addView(voice); row.addView(center); row.addView(emoji);
+        row.addView(actions, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 40));
+        footer.addView(row); footer.attach();
+        footer.layout(0, 0, 376, 60); row.layout(0, 0, 376, 60);
+        voice.layout(0, 12, 40, 52); center.layout(40, 12, 296, 52);
+        editor.layout(0, 0, 256, 40); emoji.layout(296, 12, 328, 44);
+        actions.layout(328, 12, 376, 52); plus.layout(8, 4, 40, 36); send.layout(10, 4, 60, 36);
+        FloatingFooterSeparatedStyle style = new FloatingFooterSeparatedStyle(footer);
+        check(style.apply(footer, null, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
+                "empty input prepares the native action group");
+        check(sendParams.width == 32 && sendParams.leftMargin == 8 && sendParams.rightMargin == 8,
+                "hidden send gets the plus slot before the first typed character is measured");
+        java.lang.reflect.Field field = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("rightRect");
+        field.setAccessible(true);
+        android.graphics.RectF empty = new android.graphics.RectF((android.graphics.RectF) field.get(style.drawable()));
+        plus.setVisibility(View.GONE); send.setVisibility(View.VISIBLE);
+        send.layout(sendParams.leftMargin, 4, sendParams.leftMargin + sendParams.width, 36);
+        int layouts = send.layouts;
+        style.apply(footer, null, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        android.graphics.RectF typing = (android.graphics.RectF) field.get(style.drawable());
+        check(typing.left == empty.left && typing.right == empty.right,
+                "send and plus produce exactly the same action capsule bounds");
+        check(send.layouts == layouts, "stable send slot does not request another layout");
+
+        dev.weliquid.WexStore.INSTANCE.flags.put(FloatingChatFooterFeature.KEY_ENABLED, true);
+        dev.weliquid.WexStore.INSTANCE.strings.put(FloatingChatFooterFeature.KEY_STYLE, "SEPARATED");
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        dev.weliquid.xposed.XposedBridge.constructed(footer);
+        java.lang.reflect.Method existing = FloatingChatFooterFeature.class.getDeclaredMethod("existing", View.class);
+        existing.setAccessible(true);
+        Object state = existing.invoke(null, footer);
+        java.lang.reflect.Field separated = state.getClass().getDeclaredField("separated");
+        separated.setAccessible(true); separated.set(state, style);
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(376, View.MeasureSpec.EXACTLY);
+        int heightSpec = View.MeasureSpec.makeMeasureSpec(60, View.MeasureSpec.EXACTLY);
+        // The native animator rewrites the send width and clears its margins before
+        // each traversal. Checking only settled preDraw bounds misses this movement.
+        for (int animatedWidth : new int[]{33, 37, 42, 46, 50, 46, 37, 32}) {
+            sendParams.width = animatedWidth;
+            sendParams.leftMargin = sendParams.rightMargin = 0;
+            dev.weliquid.xposed.XposedBridge.invoke(footer, "onMeasure",
+                    new Class<?>[]{int.class, int.class}, widthSpec, heightSpec);
+            check(send.getMeasuredWidth() == 32 && actions.getMeasuredWidth() == 48,
+                    "every native animation frame measures the shared icon slot: " + animatedWidth
+                            + " measured=" + send.getMeasuredWidth() + "/" + actions.getMeasuredWidth()
+                            + " params=" + sendParams.width + "/" + sendParams.leftMargin);
+            check(sendParams.leftMargin == 8 && sendParams.rightMargin == 8,
+                    "animation cannot clear the shared slot margins before measurement");
+        }
+        style.restore(footer);
+        check(sendParams.width == 37 && sendParams.leftMargin == 0 && sendParams.rightMargin == 0,
+                "leaving separated style restores the latest host-owned layout values");
+        dev.weliquid.WexStore.INSTANCE.strings.put(FloatingChatFooterFeature.KEY_STYLE, "INTEGRATED");
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        sendParams.width = 50;
+        dev.weliquid.xposed.XposedBridge.invoke(footer, "onMeasure",
+                new Class<?>[]{int.class, int.class}, widthSpec, heightSpec);
+        check(send.getMeasuredWidth() == 50, "integrated style leaves the native send measurement alone");
+    }
+
+    private static void voiceInputPanelStyle() throws Throwable {
+        Tree tree = new Tree();
+        android.content.Context context = tree.footer.getContext();
+        ViewGroup voicePanel = new ViewGroup(context);
+        ViewGroup content = new ViewGroup(context);
+        EditText transcript = new EditText(context);
+        View microphone = new com.tencent.mm.pluginsdk.ui.VoiceInputLayoutImpl(context);
+        android.widget.TextView language = new android.widget.TextView(context);
+        ColorDrawable panelBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable contentBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable transcriptBg = new ColorDrawable(0xFFFFFFFF);
+        ColorDrawable microphoneBg = new ColorDrawable(0xFF07C160);
+        ColorDrawable languageBg = new ColorDrawable(0xFFEEEEEE);
+        voicePanel.setBackground(panelBg); content.setBackground(contentBg);
+        transcript.setBackground(transcriptBg); microphone.setBackground(microphoneBg);
+        language.setBackground(languageBg);
+        content.addView(transcript); content.addView(microphone); content.addView(language);
+        voicePanel.addView(content); tree.footer.addView(voicePanel);
+        tree.footer.layout(0, 0, 400, 440);
+        voicePanel.layout(0, 0, 400, 440); content.layout(0, 0, 400, 440);
+        transcript.layout(16, 20, 384, 270); microphone.layout(150, 280, 250, 420);
+        language.layout(275, 330, 375, 390);
+        tree.panel.setVisibility(View.VISIBLE);
+        ChatVoiceInputPanel style = new ChatVoiceInputPanel();
+        style.apply(tree.footer);
+        check(style.active() && ChatVoiceInputPanel.find(tree.footer) == voicePanel,
+                "voice controls identify the independent native replacement panel");
+        check(tree.row.getVisibility() == View.INVISIBLE && tree.panel.getVisibility() == View.INVISIBLE,
+                "normal composer and More content retain layout without showing through glass");
+        ChatGlassSurface.componentModes.put("chat_voice", ChatGlassSurface.LIQUID);
+        style.style(tree.footer, 24, 4, ChatGlassSurface.PLAIN, 12);
+        check(voicePanel.getBackground() instanceof ChatGlassSurface
+                        && ((ColorDrawable) content.getBackground()).getColor() == 0
+                        && ((ColorDrawable) transcript.getBackground()).getColor() == 0,
+                "voice panel uses its independent material while footer stays plain");
+        check("chat_voice".equals(((ChatGlassSurface) voicePanel.getBackground()).component),
+                "voice renderer uses the voice optical parameters");
+        ChatGlassSurface.componentModes.clear();
+        check(microphone.getBackground() == microphoneBg && language.getBackground() == languageBg,
+                "native microphone and language controls preserve their styling");
+        int writes = voicePanel.backgroundWrites;
+        style.apply(tree.footer);
+        check(voicePanel.backgroundWrites == writes, "stable voice panel does not replace backgrounds each frame");
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        voicePanel.setTranslationY(300);
+        check(overlay.inputHeight(tree.panel) == 440,
+                "native voice translation does not change the floating panel height");
+        voicePanel.setTranslationY(0);
+        for (int i = 0; i < 5; i++) overlay.apply(3, 0, 356, 10, 12, true);
+        check(overlay.applied != null && overlay.applied.card == 440 && overlay.visibleHeight() == 440
+                        && !overlay.applied.open && overlay.morePanel == null,
+                "voice panel reserves its full height independently of the covered More panel");
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
+        check(lp.topMargin == -450 && lp.bottomMargin == 10,
+                "voice surface keeps the floating bottom gap and zero layout slot");
+        tree.panel.setVisibility(View.GONE);
+        voicePanel.setVisibility(View.GONE); style.apply(tree.footer);
+        check(!style.active() && tree.row.getVisibility() == View.VISIBLE && tree.panel.getVisibility() == View.GONE,
+                "closing voice restores the composer and respects native visibility changes");
+        check(voicePanel.getBackground() == panelBg && content.getBackground() == contentBg
+                        && transcript.getBackground() == transcriptBg,
+                "closing voice restores all owned panel backgrounds");
+        voicePanel.setVisibility(View.VISIBLE); style.apply(tree.footer);
+        ColorDrawable changedByHost = new ColorDrawable(0xFF222222);
+        voicePanel.setBackground(changedByHost); style.restore();
+        check(voicePanel.getBackground() == changedByHost && tree.row.getVisibility() == View.VISIBLE,
+                "disable preserves a newer host background and restores the composer");
+        overlay.restore();
+        dev.weliquid.WexStore.INSTANCE.strings.put(FloatingChatFooterFeature.KEY_STYLE, "SEPARATED");
+        dev.weliquid.WexStore.INSTANCE.flags.put(FloatingChatFooterFeature.KEY_ENABLED, true);
+        ChatGlassSurface.forced = ChatGlassSurface.LIQUID;
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        dev.weliquid.xposed.XposedBridge.constructed(tree.footer);
+        for (int i = 0; i < 6; i++) tree.footer.getViewTreeObserver().draw();
+        check(voicePanel.getBackground() instanceof ChatGlassSurface && voicePanel.getClipToOutline()
+                        && tree.footer.getBackground() == null && !tree.footer.getClipToOutline(),
+                "voice glass travels with the native animated panel instead of its stationary footer");
+        check(tree.row.getVisibility() == View.INVISIBLE && microphone.getBackground() == microphoneBg,
+                "real footer lifecycle applies voice style without changing the microphone");
+        dev.weliquid.WexStore.INSTANCE.flags.put(FloatingChatFooterFeature.KEY_ENABLED, false);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        check(tree.row.getVisibility() == View.VISIBLE && voicePanel.getBackground() == changedByHost,
+                "disabling the footer restores active voice panel decoration and hidden content");
+        ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
     }
 
     private static final class Tree {

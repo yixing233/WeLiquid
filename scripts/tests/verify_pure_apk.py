@@ -24,7 +24,7 @@ EXPECTED_DEX_CLASSES = (
     "Ldev/weliquid/feature/FeatureBootstrap;",
     "Ldev/weliquid/feature/DiscoverPageCards;",
     "Ldev/weliquid/feature/HomeSidePanelMultiTask;",
-    "Ldev/weliquid/feature/DexKitAutoAdapt;",
+    "Ldev/weliquid/feature/DexKitNativeLoader;",
     "Ldev/weliquid/compose/SidePanelUi;",
     "Ldev/weliquid/compose/SettingsUi;",
     "Ldev/weliquid/compose/DesktopUi;",
@@ -38,6 +38,8 @@ FORBIDDEN_DEX_PREFIXES = (
 
 FORBIDDEN_DEX_CLASSES = (
     "Ldev/weliquid/feature/ComposePayloadLoader;",
+    "Ldev/weliquid/feature/AdaptProgressCard;",
+    "Ldev/weliquid/feature/DexKitAutoAdapt;",
 )
 
 

@@ -212,6 +212,8 @@ public final class BubbleImageChecks {
         viewPadding(view,4,5,6,7,"nine-patch to ordinary image restores host padding");
         deliver(s,1,nine);deliver(s,0,new android.graphics.drawable.GradientDrawable());
         viewPadding(view,4,5,6,7,"nine-patch to glass retains pre-module padding");
+        deliver(s,1,nine);deliver(s,3,new android.graphics.drawable.GradientDrawable());
+        viewPadding(view,4,5,6,7,"nine-patch to liquid glass restores native padding");
         deliver(s,1,nine);deliver(s,2,new android.graphics.drawable.GradientDrawable());
         viewPadding(view,4,5,6,7,"nine-patch to transparent retains pre-module padding");
         deliver(s,1,nine);
@@ -239,6 +241,42 @@ public final class BubbleImageChecks {
         WexStore.INSTANCE.putBool("bubble_enabled",false);invoke(stop,s,true);
         viewPadding(view,4,5,6,7,"zero padding has the same nonaccumulating restore lifecycle");
     }
+    private static void liveModeChecks() throws Exception {
+        MMNeat7extView view=new MMNeat7extView();view.background=new StateListDrawable();Object s=state(view);
+        View root=new View();root.width=500;root.x=120;view.root=root;view.x=450;
+        View row=new View();view.parent=row;
+        Class<?> type=s.getClass();
+        Method queue=type.getDeclaredMethod("queue",long.class);queue.setAccessible(true);
+        Method run=type.getDeclaredMethod("run");run.setAccessible(true);
+        Method pre=type.getDeclaredMethod("onPreDraw");pre.setAccessible(true);
+        Method stop=type.getDeclaredMethod("stop",boolean.class);stop.setAccessible(true);
+        Field work=type.getDeclaredField("work");work.setAccessible(true);
+        WexStore.INSTANCE.putString("bubble_mode","3");invoke(queue,s,0L);invoke(run,s);
+        check(view.background instanceof BubbleLiveGlass && work.get(s)==null,"liquid mode installs live background without asynchronous work");
+        BubbleLiveGlass liquid=(BubbleLiveGlass)view.background;
+        check(!liquid.self,"a right-side bubble without direction data stays neutral");
+        ChatMessageDirection.bind(row,true);view.x=150;view.y=120;invoke(pre,s);
+        check(liquid.self,"confirmed outgoing is green regardless of position");
+        ChatMessageDirection.bind(row,false);view.x=450;invoke(pre,s);
+        check(!liquid.self,"reused incoming bubble immediately loses outgoing tint, even across the midpoint");
+        check(view.background==liquid && liquid.updates==2 && work.get(s)==null,"direction and scroll update without replacing glass or queuing image work");
+        WexStore.INSTANCE.putString("bubble_mode","0");invoke(queue,s,0L);invoke(run,s);
+        check(view.background instanceof BubbleLiveGlass && view.background!=liquid && liquid.disposed,
+                "switching liquid to frosted releases the previous live background");
+        BubbleLiveGlass frosted=(BubbleLiveGlass)view.background;
+        WexStore.INSTANCE.putString("bubble_mode","2");invoke(queue,s,0L);invoke(run,s);
+        for(int group:new int[]{2,3,1,0}){
+            ChatMessageGrouping.value=group;invoke(pre,s);invoke(run,s);
+            float[] radii=((android.graphics.drawable.GradientDrawable)view.background).radii;
+            float density=view.getResources().getDisplayMetrics().density,radius=BubbleSettings.cornerDp()*density;
+            check(radii[0]==ChatMessageGrouping.top(group,radius,density)&&radii[4]==ChatMessageGrouping.bottom(group,radius,density),
+                    "transparent bubble changes group corners without size or mode changes");
+        }
+        check(frosted.disposed && !(view.background instanceof BubbleLiveGlass),"switching to transparent releases live resources");
+        view.x=150;WexStore.INSTANCE.putString("bubble_mode","3");invoke(queue,s,0L);invoke(run,s);
+        check(!((BubbleLiveGlass)view.background).self,"new liquid background keeps the model's incoming direction");
+        WexStore.INSTANCE.putBool("bubble_enabled",false);invoke(stop,s,true);
+    }
     private static void ordinaryChecks() throws Exception {
         BufferedImage transparent = new BufferedImage(10,9,BufferedImage.TYPE_INT_ARGB);
         BufferedImage center=content(8,7);
@@ -247,6 +285,10 @@ public final class BubbleImageChecks {
         check(d instanceof BitmapDrawable,"ordinary transparent border and misleading .9 filename must not become nine-patch");
         check(((BitmapDrawable)d).filter && d.alpha==101 && Canvas.lastRadius==12,"ordinary image opacity/filter/corner support preserved");
         check(Canvas.lastDestination.left<0 || Canvas.lastDestination.top<0,"ordinary image still uses centered cover, not stretch");
+        Method groupedImage=BubbleApply.class.getDeclaredMethod("imageDrawable",Resources.class,String.class,int.class,int.class,float.class,float.class,int.class);
+        groupedImage.setAccessible(true);
+        groupedImage.invoke(null,new Resources(),png("grouped-image.png",content(8,7)).toString(),100,60,12f,4f,101);
+        check(android.graphics.Path.radii[0]==12f&&android.graphics.Path.radii[4]==4f,"custom bitmap background uses distinct first-message corners");
         BufferedImage[] bad={raw(true),raw(true),raw(true),raw(true),raw(true),raw(true)};
         bad[0].setRGB(0,0,0xff000000); // corner not clear
         bad[1].setRGB(4,0,0x80000000); // translucent marker
@@ -292,7 +334,7 @@ public final class BubbleImageChecks {
         if(which.equals("raw")||which.equals("all"))rawChecks();
         if(which.equals("compiled")||which.equals("all"))compiledChecks();
         if(which.equals("sampling")||which.equals("all"))samplingChecks();
-        if(which.equals("padding")||which.equals("all"))paddingChecks();
+        if(which.equals("padding")||which.equals("all")){paddingChecks();liveModeChecks();}
         if(which.equals("ordinary")||which.equals("all"))ordinaryChecks();
         if(which.equals("guards")||which.equals("all"))guardChecks();
         System.out.println("PASS BubbleImage "+which+" ("+assertions+" assertions)");

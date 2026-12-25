@@ -87,7 +87,14 @@ fun WeLiquidSectionHeader(title: String, summary: String? = null) {
     Column(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (summary != null) {
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -104,7 +111,10 @@ fun WeLiquidListRow(
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge) },
-        supportingContent = summary?.let { { Text(it, style = MaterialTheme.typography.bodySmall) } },
+        supportingContent = summary?.let { {
+            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                softWrap = false, overflow = TextOverflow.Ellipsis)
+        } },
         leadingContent = leading,
         trailingContent = trailing,
     )

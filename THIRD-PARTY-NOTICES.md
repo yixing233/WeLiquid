@@ -1,4 +1,4 @@
-> 本文件按 GPL-3.0 第 5 条与各第三方许可的署名要求，列出 WeLiquid使用或改编的第三方作品。
+> 本文件按 GPL-3.0 第 5 条与各第三方许可的署名要求，列出 WeLiquid 使用或改编的第三方作品。
 > 「使用范围」一项如实说明该作品在本项目中的具体位置，便于审计与追溯。
 
 ## 一、上游项目（GPL-3.0）
@@ -14,7 +14,7 @@
 - 许可：GNU General Public License v3.0
 - 使用范围：本项目历史基础工程的原始来源。以下核心模块的设计与演进源自 Wex（现已重构为 `app/src/main/java/dev/weliquid/` 下的纯 Java 源码，历史卡片页已统一迁入 Material 3 设置与侧栏）：
   `TopBarFeature`、`TopBarScanFeature`、`TabBackgroundFeature`、`ImagePicker`、
-  `WexStore`、`HookEntry`、`SettingsPanelHelper`、`DexKitAutoAdapt`、`AdaptProgressCard` 及 `MainActivity`。
+  `WexStore`、`HookEntry`、`SettingsPanelHelper`、`DexKitNativeLoader` 及 `MainActivity`。
 
 ### 2. WeKit
 
@@ -75,6 +75,13 @@
 
 ## 三、第三方库
 
+### Material Symbols Rounded
+
+- 项目：https://github.com/google/material-design-icons
+- 作者：Google LLC；许可：Apache-2.0，完整文本随 APK 分发于 `assets/weliquid/APACHE-2.0.txt`。
+- 使用范围：聊天工具栏的 14 个实心图标（`FILL=1`、`wght=400`、24px），来源于 `symbols/web/<name>/materialsymbolsrounded/<name>_fill1_24px.svg`。
+- `ChatToolbarIcons.java` 保留 SVG 路径，以 Android Canvas 填充绘制；路径映射的源名称见代码注释。图标仅适配尺寸与主题颜色。
+
 ### 3. Lucide
 
 - 项目：https://lucide.dev （https://github.com/lucide-icons/lucide）
@@ -84,9 +91,9 @@
 - 版本：lucide-static 1.77.0 的 `icon-nodes.json`
 - 使用范围：全模块唯一的线性矢量图标来源。由 `scripts/import_lucide_icons.py`
   把 SVG 元素（path/circle/rect/line/polyline 等，含弧线）统一转换为绝对坐标的 M/L/C/Z，生成：
-  - `app/src/main/java/dev/weliquid/feature/LucideIcons.java`：View 侧图标键（聊天工具栏、「+」菜单、顶栏、侧栏），运行期用 `Path` + `Canvas.drawPath` 描边渲染。
+  - `app/src/main/java/dev/weliquid/feature/LucideIcons.java`：View 侧图标键（「+」菜单、顶栏、侧栏），运行期用 `Path` + `Canvas.drawPath` 描边渲染。
   - `app/src/main/java/dev/weliquid/feature/NavigationIcons.java`：首页底栏 4 个页签（house、book-user、compass、user）。
-  - `app/src/main/java/dev/weliquid/ui/LucideIcons.kt`：桌面入口、致谢页、「Mdl 设置」与侧滑面板 Compose 界面的 `ImageVector`。
+  - `app/src/main/java/dev/weliquid/ui/LucideIcons.kt`：桌面入口、致谢页、微信内设置与侧滑面板 Compose 界面的 `ImageVector`。
   生成时逐图与原 SVG 光栅化比对，像素一致（仅抗锯齿边缘差异）。
 - 完整许可文本：https://github.com/lucide-icons/lucide/blob/main/LICENSE
 
@@ -112,16 +119,17 @@
 - 使用范围：`LiquidGlassShaders.java` 的圆角矩形折射与七点色散 AGSL、`LiquidGlassDecoration.java` 的交互高光和内阴影。源码经 WeKit `ui/content/liquid/` 搬入，生成脚本记录每段着色器 SHA-256。
 - 完整许可文本：https://www.apache.org/licenses/LICENSE-2.0.txt
 
-### 7. 已移除的图标来源（2026-11-22）
+### 7. 图标来源变更记录
 
 - Tabler Icons（MIT）、Google Material Symbols（Apache-2.0）及其 Compose 包装 composeicons 2.2.1（MIT）
-  此前分别用于 View 侧、首页底栏与侧栏，现已全部替换为 Lucide，相关 JAR 及许可残留亦已从仓库移除，不再随项目或 APK 分发。
+  此前分别用于 View 侧、首页底栏与侧栏，于 2026-11-22 替换为 Lucide，并移除了对应 JAR。
+- 当前聊天快捷工具栏使用 Material Symbols Rounded 的 SVG 填充路径，使用范围与 Apache-2.0 许可见本节开头的独立条目。
 
 ### 8. DexKit
 
 - 项目：https://github.com/LuckyPray/DexKit
 - 许可：Apache License 2.0
-- 使用范围：通过 Gradle 依赖 `org.luckypray:dexkit:2.0.7` 集成其 Java API 与 `libdexkit.so`，供 `DexKitAutoAdapt` 与 `HostTargetResolver` 动态定位宿主类。
+- 使用范围：通过 Gradle 依赖 `org.luckypray:dexkit:2.0.7` 集成其 Java API 与 `libdexkit.so`，由 `DexKitNativeLoader` 按需加载原生库，供 `HostTargetResolver` 动态定位宿主类。
 - 完整许可文本：https://www.apache.org/licenses/LICENSE-2.0.txt
 
 ### 9. AndroidX / Jetpack Compose / Kotlin 标准库

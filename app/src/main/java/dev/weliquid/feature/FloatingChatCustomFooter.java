@@ -283,8 +283,8 @@ final class FloatingChatCustomFooter {
         final int side = FloatingChatFooterFeature.sideMarginDp();
         final int gap = FloatingChatFooterFeature.bottomGapDp();
         final int elevation = FloatingChatFooterFeature.elevationDp();
-        final int glass = ChatGlassSurface.mode();
-        final int glassBlur = ChatGlassSurface.blurRadiusDp(glass);
+        final int glass = ChatGlassSurface.mode("chat_footer");
+        final int glassBlur = ChatGlassSurface.blurRadiusDp("chat_footer", glass);
     }
 
     private static final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
@@ -619,7 +619,7 @@ final class FloatingChatCustomFooter {
                     surface = current;
                 } else {
                     if (styled && current != owned) originalBackground = current;
-                    surface = new ChatGlassSurface(bar);
+                    surface = new ChatGlassSurface(bar).material("chat_footer");
                     surfaceColor = 0;
                     surfaceCorner = -1;
                 }

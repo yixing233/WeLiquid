@@ -64,7 +64,7 @@ public final class PlusMenuCardChecks {
         return (TextView) wrapper.getChildAt(0);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws ReflectiveOperationException {
         WexStore.INSTANCE.putBool(HomeTopBarCards.KEY_ENABLED, true);
         PixelCopy.mockSuccess = true;
         PixelCopy.requestCount = 0;
@@ -197,6 +197,23 @@ public final class PlusMenuCardChecks {
                         && blurCanvas.drawnStrokes.size() == 2
                         && blurCanvas.drawnStrokes.get(0).color == 0x1C000000,
                 "LIQUID GPU path uses 8dp blur (16px at 2x), 40% (102/255) tint, Light #1C000000 border, and specular highlight");
+
+        LiquidGlassSettings custom = new LiquidGlassSettings();
+        custom.refraction=1.5f;custom.edgeWidth=12;custom.dispersion=.6f;custom.saturation=.7f;custom.highlight=0;
+        GlassMaterialSettings.value=custom;ChatGlassSurface.blurDp=0;
+        PlusMenuCard.refresh();Handler.drain();
+        Canvas localCanvas=new Canvas();surface.draw(localCanvas);
+        android.graphics.RuntimeShader lens=(android.graphics.RuntimeShader)field(surface,"dispersionShader");
+        android.graphics.RuntimeShader colors=(android.graphics.RuntimeShader)field(surface,"colorShader");
+        check(lens.floats.get("refractionAmount")[0]==-72f && lens.floats.get("refractionHeight")[0]==24f,
+                "open menu applies independent refraction and width even at zero blur");
+        check(lens.floats.get("chromaticAberration")[0]==.6f && colors.floats.get("in_saturation")[0]==.7f,
+                "open menu uses independent dispersion and saturation");
+        android.graphics.Paint highlight=(android.graphics.Paint)field(surface,"highlightPaint");
+        check(((LinearGradient)highlight.getShader()).color0>>>24==0,"independent highlight zero removes bright edge");
+        GlassMaterialSettings.value=new LiquidGlassSettings();ChatGlassSurface.blurDp=8;
+        PlusMenuCard.refresh();Handler.drain();surface.draw(new Canvas());
+        check(((LinearGradient)highlight.getShader()).color0>>>24==0x99,"restoring material refreshes menu highlight immediately");
 
         // User opacity=30% is honored without artificial 0x78 floor
         ChatGlassSurface.opacity = 30;
@@ -556,5 +573,8 @@ public final class PlusMenuCardChecks {
                 "disabling top_floating_cards leaves home + popup completely native");
 
         System.out.println("GREEN PlusMenuCardChecks: " + checks + " assertions passed");
+    }
+    private static Object field(Object value,String name) throws ReflectiveOperationException {
+        java.lang.reflect.Field field=value.getClass().getDeclaredField(name);field.setAccessible(true);return field.get(value);
     }
 }

@@ -301,7 +301,7 @@ public final class DiscoverPageCardsChecks {
                         && rows[4].getChildAt(1).getVisibility() == View.VISIBLE,
                 "toggling discover_cards_enabled OFF restores original ListView and native row states cleanly");
 
-        // 7. Me page (slot == 3) preserves AccountInfoPreference header and page background, insets menu rows cleanly
+        // 7. Me page (slot == 3) gives its profile an independent card without moving its controls.
         WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_ENABLED, true);
         WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_ME_ENABLED, true);
         ColorDrawable origMePageBg = new ColorDrawable(0xFFFFFFFF);
@@ -339,6 +339,17 @@ public final class DiscoverPageCardsChecks {
         profileHeader.setBackground(origHeaderBg);
         profileHeader.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 380));
         profileHeader.layout(0, 0, 1080, 380);
+        ViewGroup meDetails=new ViewGroup(lightAct);meDetails.setId(0x7f0935df);
+        meDetails.setPadding(48,160,0,32);profileHeader.addView(meDetails);
+        TextView nickname=new TextView(lightAct);nickname.setId(0x7f094c7b);nickname.layout(208,160,600,220);meDetails.addView(nickname);
+        ImageView meAvatar=new ImageView(lightAct);meAvatar.setId(0x7f0906e8);meAvatar.layout(48,160,176,288);profileHeader.addView(meAvatar);
+        ImageView profileChrome=new ImageView(lightAct);profileChrome.setId(0x7f0935d1);
+        ColorDrawable profileChromeBg=new ColorDrawable(Color.WHITE);profileChrome.setBackground(profileChromeBg);profileHeader.addView(profileChrome);
+        ViewGroup statusStrip=new ViewGroup(lightAct);statusStrip.setId(0x7f093cf0);
+        Drawable statusStripBg=new ColorDrawable(Color.WHITE);statusStrip.setBackground(statusStripBg);profileHeader.addView(statusStrip);
+        View statusButton=new View(lightAct);Drawable statusButtonBg=new ColorDrawable(0xFF888888);
+        statusButton.setId(0x7f093c88);statusButton.layout(206,0,324,48);
+        statusButton.setBackground(statusButtonBg);statusButton.setClickable(true);statusStrip.addView(statusButton);
         TextView wxId = new TextView(lightAct);
         wxId.setText("微信号: wxid_test");
         profileHeader.addView(wxId);
@@ -364,9 +375,104 @@ public final class DiscoverPageCardsChecks {
 
         check(meList.getPaddingLeft() == 0 && meList.getPaddingRight() == 0 && meList.getPaddingBottom() == 140
                         && mePage.getBackground() == origMePageBg
-                        && profileHeader.getBackground() == origHeaderBg
+                        && profileHeader.getBackground() instanceof android.graphics.drawable.LayerDrawable
                         && profileHeader.getPaddingLeft() == 0,
-                "Me page preserves list horizontal padding, pageRoot pull-down layer, and full-bleed AccountInfoPreference header");
+                "Me page gives profile its own inset card while preserving list padding and pull-down layer");
+        android.graphics.drawable.LayerDrawable headerLayers=(android.graphics.drawable.LayerDrawable)profileHeader.getBackground();
+        InsetDrawable headerCard=(InsetDrawable)headerLayers.layers[1];
+        check(headerCard.insetLeft==24 && headerCard.insetRight==24
+                        && headerCard.insetTop==128 && ((GradientDrawable)headerCard.drawable).radii[0]==36f,
+                "Me profile uses matching 12dp outer margins and 18dp radius");
+        check(profileChrome.getBackground() instanceof ColorDrawable && ((ColorDrawable)profileChrome.getBackground()).getColor()==0
+                        && meAvatar.getTop()==160,"profile chrome clears without shifting avatar or native child layout");
+        DiscoverPageCards.applyToList(meList,mePage,3);
+        check(profileHeader.getBackground()==headerLayers,"profile card reuses its drawable on unchanged layout");
+        check(meDetails.getPaddingLeft()==56 && meDetails.getPaddingRight()==24
+                        && meDetails.getPaddingTop()==160 && meDetails.getPaddingBottom()==32 && statusStrip.getPaddingLeft()==10,
+                "profile card aligns content to 16dp inside the card and status buttons to nickname without accumulating padding");
+        check(statusStrip.getBackground() instanceof ColorDrawable && ((ColorDrawable)statusStrip.getBackground()).getColor()==0
+                        && statusButton.getBackground()==statusButtonBg && statusButton.isClickable(),
+                "status strip backplate clears while native status button decoration and interaction remain");
+
+        ViewGroup published = new ViewGroup(lightAct);
+        published.setId(0x7f093ca4);
+        ViewGroup statusRoot = new ViewGroup(lightAct);
+        statusRoot.setId(0x7f0967ac);
+        statusRoot.addView(published);
+        profileHeader.addView(statusRoot);
+        statusStrip.setVisibility(View.GONE);
+        Drawable statusBackground = new ColorDrawable(0xFF365980);
+        profileChrome.setBackground(statusBackground);
+        DiscoverPageCards.styleVisibleRows(meList);
+        check(meList.getBackground()==origMeListBg, "publishing releases the Me list canvas on the first draw");
+        Drawable statusImage = new Drawable();
+        meList.setBackground(statusImage);
+        DiscoverPageCards.applyToList(meList, mePage, 3);
+        check(profileHeader.getBackground()==origHeaderBg && profileChrome.getBackground()==statusBackground
+                        && statusStrip.getBackground()==statusStripBg && meDetails.getPaddingLeft()==48
+                        && statusStrip.getPaddingLeft()==0,
+                "publishing restores Me header insets and preserves the newly bound status background");
+        DiscoverPageCards.applyToList(meList, mePage, 3);
+        check(profileChrome.getBackground()==statusBackground && meList.getBackground()==statusImage,
+                "rescanning a published status keeps the native color and late image");
+
+        // The pull-down hides profile content while the native status cover remains on screen.
+        Drawable serviceCard = meRows[2].getBackground();
+        statusRoot.setVisibility(View.INVISIBLE);
+        meDetails.setVisibility(View.INVISIBLE);
+        profileHeader.layout(0, 950, 1080, 1330);
+        DiscoverPageCards.styleVisibleRows(meList);
+        check(profileHeader.getBackground()==origHeaderBg && meList.getBackground()==statusImage
+                        && profileChrome.getBackground()==statusBackground && meDetails.getPaddingLeft()==48,
+                "pulling down a status leaves no empty Me card or opaque list behind the cover");
+        DiscoverPageCards.applyToList(meList, mePage, 3);
+        check(meRows[2].getBackground()==serviceCard && profileHeader.getBackground()==origHeaderBg
+                        && meList.getBackground()==statusImage,
+                "periodic scans keep the expanded native cover and the service card");
+        DiscoverPageCards.restoreList(meList);
+        DiscoverPageCards.applyToList(meList, mePage, 3);
+        check(profileHeader.getBackground()==origHeaderBg && meList.getBackground()==statusImage,
+                "attaching cards during an expanded status preserves the native cover on the first scan");
+        statusStrip.setVisibility(View.VISIBLE);
+        DiscoverPageCards.styleVisibleRows(meList);
+        check(profileHeader.getBackground()==origHeaderBg && meList.getBackground()==statusImage,
+                "rebinding the empty strip before the pull settles cannot paint over an active cover");
+        statusStrip.setVisibility(View.GONE);
+        profileHeader.layout(0, 0, 1080, 380);
+        meDetails.setVisibility(View.VISIBLE);
+        statusRoot.setVisibility(View.VISIBLE);
+        published.setVisibility(View.GONE);
+        DiscoverPageCards.styleVisibleRows(meList);
+        check(profileHeader.getBackground()==origHeaderBg && meList.getBackground()==statusImage,
+                "the returning header stays native until either status branch is visible");
+        published.setVisibility(View.VISIBLE);
+        DiscoverPageCards.styleVisibleRows(meList);
+        check(profileChrome.getBackground()==statusBackground && meList.getBackground()==statusImage,
+                "releasing the pull preserves the native status color and image");
+        published.setVisibility(View.GONE);
+        statusStrip.setVisibility(View.VISIBLE);
+        profileChrome.setBackground(profileChromeBg);
+        meList.setBackground(origMeListBg);
+        DiscoverPageCards.applyToList(meList, mePage, 3);
+        check(profileHeader.getBackground() instanceof android.graphics.drawable.LayerDrawable
+                        && meDetails.getPaddingLeft()==56 && statusStrip.getPaddingLeft()==10,
+                "ending a status reapplies Me card and alignment");
+        profileHeader.layout(0, 12, 1080, 392);
+        DiscoverPageCards.styleVisibleRows(meList);
+        check(profileHeader.getBackground() instanceof android.graphics.drawable.LayerDrawable,
+                "ordinary list overscroll with the empty status strip keeps the Me card");
+        profileHeader.layout(0, 0, 1080, 380);
+        published.setVisibility(View.VISIBLE);
+        ((ColorDrawable)profileChrome.getBackground()).setColor(0xFF365980);
+        ((ColorDrawable)meList.getBackground()).setColor(0xFF285376);
+        DiscoverPageCards.applyToList(meList, mePage, 3);
+        check(((ColorDrawable)profileChrome.getBackground()).getColor()==0xFF365980
+                        && ((ColorDrawable)meList.getBackground()).getColor()==0xFF285376,
+                "publishing keeps a native color applied in place to the existing drawable");
+        published.setVisibility(View.GONE);
+        meList.setBackground(origMeListBg);
+        profileChrome.setBackground(profileChromeBg);
+        DiscoverPageCards.applyToList(meList, mePage, 3);
 
         DiscoverPageCards.CardRippleDrawable serviceRipple = (DiscoverPageCards.CardRippleDrawable) meRows[2].getBackground();
         check(serviceRipple.card.insetH == 24
@@ -393,6 +499,9 @@ public final class DiscoverPageCardsChecks {
         WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_ME_ENABLED, false);
         DiscoverPageCards.refresh();
         check(meList.getBackground() == origMeListBg
+                        && profileHeader.getBackground()==origHeaderBg && profileChrome.getBackground()==profileChromeBg
+                        && statusStrip.getBackground()==statusStripBg
+                        && meDetails.getPaddingLeft()==48 && meDetails.getPaddingRight()==0 && statusStrip.getPaddingLeft()==0
                         && ((ColorDrawable) meRows[2].getBackground()).getColor() == 0xFFFFFFFF
                         && meRows[2].getPaddingLeft() == 8 && meRows[2].getPaddingRight() == 8
                         && discoverList.getPaddingLeft() == 24,
@@ -684,7 +793,592 @@ public final class DiscoverPageCardsChecks {
                         && discoverList.getPaddingLeft() == 24,
                 "toggling settings_cards_enabled OFF restores Settings RecyclerView/ListView/BounceView independently");
 
+        staticSettingsColumns();
+        embeddedSettings();
+        settingsVisualBoundaries();
+        settingsRecyclerInteractionAndBoundaries();
+        aboutPageSections();
+        settingsPageChrome();
+        contactProfileCards();
+        permissionSectionCards();
         System.out.println("GREEN DiscoverPageCardsChecks: " + checks + " assertions passed");
+    }
+
+    private static void settingsRecyclerInteractionAndBoundaries() {
+        Activity activity=new Activity();activity.getResources().metrics.density=2f;
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+        RecyclerView list=new RecyclerView(activity);list.layout(0,0,1080,2400);
+        ViewGroup searchHeader=new ViewGroup(activity);searchHeader.layout(0,0,1080,224);
+        ViewGroup search=new ViewGroup(activity);search.setId(0x7f095d5e);search.setClickable(true);
+        search.layout(32,16,1048,96);Drawable searchBg=new ColorDrawable(0xFFEDEDED);search.setBackground(searchBg);
+        ViewGroup plugin=makeTextSettingRow(activity,"FunBox",32,false,true,false);plugin.layout(0,112,1080,224);
+        searchHeader.addView(search);searchHeader.addView(plugin);list.addView(searchHeader);
+        LinearLayout[] wrappers=new LinearLayout[3], rows=new LinearLayout[3];
+        ViewGroup[] arrowOwners=new ViewGroup[3];
+        for(int i=0;i<3;i++) {
+            wrappers[i]=new LinearLayout(activity);wrappers[i].setOrientation(LinearLayout.VERTICAL);
+            wrappers[i].layout(0,224+i*180,1080,404+i*180);
+            TextView section=new TextView(activity);section.setId(0x7f093633);section.setText("General");
+            section.layout(0,0,1080,60);section.setVisibility(i==0?View.VISIBLE:View.GONE);
+            rows[i]=new LinearLayout(activity) {
+                @Override public void setBackground(Drawable d) {
+                    super.setBackground(d);
+                    if(d instanceof DiscoverPageCards.CardRippleDrawable) setPadding(24,0,24,0);
+                }
+            };
+            rows[i].setId(0x7f0959b3);rows[i].setClickable(true);rows[i].setOrientation(LinearLayout.HORIZONTAL);
+            rows[i].setPadding(0,4,32,6);rows[i].layout(0,i==0?60:0,1080,180);
+            TextView title=new TextView(activity);title.setText("Setting "+i);title.layout(32,20,380,80);
+            arrowOwners[i]=new ViewGroup(activity) {
+                @Override public void setBackground(Drawable d) {
+                    super.setBackground(d);
+                    if(d instanceof ColorDrawable && ((ColorDrawable)d).getColor()==Color.TRANSPARENT) setPadding(0,0,0,0);
+                }
+            };
+            arrowOwners[i].setBackground(new ColorDrawable(Color.WHITE));arrowOwners[i].setPadding(0,0,32,0);
+            // Host may bind children before their first measured width; replacing the background must retain padding.
+            ImageView arrow=new ImageView(activity);arrow.setImageDrawable(new ColorDrawable(0xFF999999));
+            arrowOwners[i].addView(arrow);rows[i].addView(title);rows[i].addView(arrowOwners[i]);
+            wrappers[i].addView(section);wrappers[i].addView(rows[i]);list.addView(wrappers[i]);
+        }
+        ViewGroup logout=makeTextSettingRow(activity,"退出登录",0,false,true,false);logout.layout(0,800,1080,912);
+        ViewGroup footer=new ViewGroup(activity);footer.layout(0,912,1080,1320);
+        ViewGroup legal=new ViewGroup(activity);legal.setId(0x7f095d57);legal.layout(0,0,1080,408);
+        TextView link=new TextView(activity);link.setText("个人信息收集清单");link.setClickable(true);legal.addView(link);
+        footer.addView(legal);list.addView(logout);list.addView(footer);
+        DiscoverPageCards.applyToList(list,null,4);
+        check(!(searchHeader.getBackground() instanceof DiscoverPageCards.CardRippleDrawable)
+                        && search.getBackground()==searchBg && plugin.getBackground() instanceof DiscoverPageCards.CardRippleDrawable,
+                "search keeps native surface while appended plugin entry gets a separate card");
+        for(int i=0;i<3;i++) {
+            check(rows[i].getBackground() instanceof DiscoverPageCards.CardRippleDrawable
+                            && !(wrappers[i].getBackground() instanceof DiscoverPageCards.CardRippleDrawable) && rows[i].isClickable(),
+                    "visible and hidden section labels put press feedback on the same native click owner "+i);
+            check(rows[i].getPaddingRight()==56 && rows[i].getPaddingTop()==4 && rows[i].getPaddingBottom()==6
+                            && arrowOwners[i].getPaddingRight()==32,
+                    "background replacement retains row and trailing-arrow content padding "+i);
+        }
+        assertRadii(rows[0],36f,36f,0f,0f,"first interactive row opens group");
+        assertRadii(rows[1],0f,0f,0f,0f,"middle interactive row keeps group geometry");
+        assertRadii(rows[2],0f,0f,36f,36f,"last interactive row closes group");
+        assertRadii(logout,36f,36f,36f,36f,"logout closes before legal links as a single-row button");
+        check(drawnDividers(logout)==0 && !(footer.getBackground() instanceof DiscoverPageCards.CardRippleDrawable)
+                        && link.isClickable() && logout.getHeight()==112,
+                "legal footer stays outside logout button and link actions remain intact");
+        DiscoverPageCards.applyToList(list,null,4);
+        check(rows[1].getPaddingRight()==56 && arrowOwners[1].getPaddingRight()==32,"rescanning keeps arrow inset stable");
+        DiscoverPageCards.restoreList(list);
+        check(rows[1].getPaddingRight()==32 && arrowOwners[1].getPaddingRight()==32
+                        && search.getBackground()==searchBg,"disable restores native row geometry and search surface");
+    }
+
+    private static void aboutPageSections() {
+        Activity activity=new Activity();activity.getResources().metrics.density=2f;
+        ListView list=new ListView(activity);list.layout(0,0,1080,2400);list.setPadding(48,176,48,24);
+        Object[] preferences={new com.tencent.mm.plugin.setting.ui.setting.SettingsAboutMMHeaderPreference(),
+                new PreferenceEntry("Features"),new PreferenceEntry("Complaints")};
+        list.setAdapter(new ListAdapter(){
+            public int getCount(){return preferences.length;}
+            public Object getItem(int i){return preferences[i];}
+            public boolean isEnabled(int i){return true;}
+        });
+        ViewGroup hero=new ViewGroup(activity);hero.layout(48,176,1032,656);hero.setClickable(true);
+        hero.setBackground(new ColorDrawable(Color.WHITE));
+        TextView name=new TextView(activity);name.setText("微信");hero.addView(name);
+        TextView version=new TextView(activity);version.setText("Version 8.0.76");version.setClickable(true);hero.addView(version);
+        ViewGroup first=makeTextSettingRow(activity,"Features",0,true,true,false);first.layout(48,656,1032,768);
+        ViewGroup last=makeTextSettingRow(activity,"Complaints",0,true,true,false);last.layout(48,768,1032,880);
+        list.addView(hero);list.addView(first);list.addView(last);
+        DiscoverPageCards.applyToList(list,null,4);
+        check(list.getPaddingLeft()==0 && list.getPaddingRight()==0 && list.getPaddingTop()==176
+                        && list.getPaddingBottom()==24,"about preference list does not double-inset its cards");
+        check(hero.getBackground() instanceof ColorDrawable && ((ColorDrawable)hero.getBackground()).getColor()==Color.TRANSPARENT
+                        && version.isClickable(),"about logo/version stays outside the action card and retains click behavior");
+        assertRadii(first,36f,36f,0f,0f,"about action card starts below hero");
+        assertRadii(last,0f,0f,36f,36f,"about action card closes after last feature");
+        DiscoverPageCards.restoreList(list);
+        check(list.getPaddingLeft()==48 && list.getPaddingRight()==48,"about original native side padding restores");
+    }
+
+    private static void embeddedSettings() {
+        try {
+            java.lang.reflect.Method install = DiscoverPageCards.class.getDeclaredMethod("hookEmbeddedPages",ClassLoader.class);
+            install.setAccessible(true);install.invoke(null, DiscoverPageCardsChecks.class.getClassLoader());
+            Activity launcher = new Activity();
+            ViewGroup homepage = new ViewGroup(launcher);homepage.layout(0,0,1080,2400);
+            ListView homeList = new ListView(launcher);homeList.setId(android.R.id.list);homepage.addView(homeList);
+            launcher.setContentView(homepage);
+            ViewGroup root = new ViewGroup(launcher);root.layout(0,0,1080,2400);
+            ListView list = new ListView(launcher);list.layout(0,0,1080,2400);list.setId(android.R.id.list);root.addView(list);
+            ViewGroup row = makeTextSettingRow(launcher,"Utility",12,true,true,false);
+            Drawable original = row.getBackground();list.addView(row);
+            com.tencent.mm.ui.vas.VASCommonFragment fragment = new com.tencent.mm.ui.vas.VASCommonFragment();
+            fragment.activity=launcher;fragment.view=root;
+            fragment.page=com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI.class;
+            WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onViewCreated",false);
+            check(NativeTopBarCards.owner==fragment && NativeTopBarCards.root==root,
+                    "add friends fragment supplies its own subtree to top bar styling");
+            assertRadii(row,36f,36f,36f,36f,"embedded preference uses its own view root");
+            check(homeList.getBackground()==null,"embedded utility cannot dress the underlying home list");
+            WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,false);DiscoverPageCards.refresh();
+            check(row.getBackground()==original,"settings toggle restores embedded page");
+            WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);DiscoverPageCards.refresh();
+            check(row.getBackground()!=original,"settings toggle reapplies embedded page");
+            list.setAttached(false);
+            check(list.getViewTreeObserver().listeners.isEmpty(), "detached list releases pre-draw");
+            list.setAttached(true);
+            check(list.getViewTreeObserver().listeners.size()==1, "reattach installs one list observer");
+            android.view.ViewTreeObserver.OnPreDrawListener pending = list.getViewTreeObserver().listeners.get(0);
+            android.view.ViewTreeObserver.OnPreDrawListener pageDraw =
+                    launcher.getWindow().getDecorView().getViewTreeObserver().listeners.get(0);
+            root.setVisibility(View.GONE);
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onDestroyView",true);
+            check(NativeTopBarCards.owner==null,"fragment teardown releases embedded top bar styling");
+            check(row.getBackground()==original,"fragment teardown releases owned styles");
+            check(list.getViewTreeObserver().listeners.isEmpty(), "fragment teardown releases list observer");
+            pending.onPreDraw();
+            list.setAttached(false);
+            list.setAttached(true);
+            list.layout(0,0,1080,2200);
+            list.addView(new View(launcher));
+            check(row.getBackground()==original && list.getViewTreeObserver().listeners.isEmpty(),
+                    "stale callbacks and layout changes cannot revive disposed styles");
+            root.setVisibility(View.VISIBLE);
+            pageDraw.onPreDraw();
+            check(row.getBackground()==original && list.getViewTreeObserver().listeners.isEmpty(),
+                    "a queued session draw after fragment teardown cannot rebind the old list");
+            ListView direct = new ListView(launcher);
+            direct.setId(android.R.id.list);
+            direct.layout(0,0,1080,2400);
+            homepage.addView(direct);
+            Drawable homeBefore = homepage.getBackground();
+            fragment.view = direct;
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onViewCreated",false);
+            check(direct.getBackground()!=null && homepage.getBackground()==homeBefore,
+                    "a fragment rooted at its list only paints that list");
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onDestroyView",true);
+            fragment.page=Activity.class;
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onResume",false);
+            check(row.getBackground()==original,"unrecognized fragment stays unchanged");
+        } catch (Throwable error) { throw new AssertionError(error); }
+    }
+
+    private static void contactProfileCards() {
+        Activity activity=new Activity();activity.getResources().metrics.density=2f;
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+        ViewGroup page=new ViewGroup(activity);ListView list=new ListView(activity);
+        list.layout(0,0,800,1600);page.addView(list);
+        Object[] entries={new com.tencent.mm.plugin.profile.ui.NormalProfileHeaderPreference(),
+                new PreferenceEntry("朋友资料"),new PreferenceSmallCategory(),new PreferenceEntry("朋友圈"),
+                new PreferenceSmallCategory(),new PreferenceEntry("发消息"),new PreferenceEntry("音视频通话")};
+        list.setAdapter(new ListAdapter(){
+            public int getCount(){return entries.length;}
+            public Object getItem(int pos){return entries[pos];}
+            public boolean isEnabled(int pos){return !(entries[pos] instanceof PreferenceSmallCategory);}
+        });
+        ViewGroup header=new ViewGroup(activity);header.setId(0x7f0915b1);header.layout(0,0,800,400);
+        Drawable original=new ColorDrawable(Color.WHITE);header.setBackground(original);
+        ViewGroup details=new ViewGroup(activity);details.setId(0x7f0915ad);details.layout(0,128,800,400);
+        details.setPadding(32,0,32,64);header.addView(details);
+        ImageView avatar=new ImageView(activity);avatar.setId(0x7f0915a6);avatar.layout(32,0,160,128);details.addView(avatar);
+        ImageView chrome=new ImageView(activity);chrome.setId(0x7f0914b5);chrome.setBackground(original);header.addView(chrome);
+        View hairline=new View(activity);hairline.setId(0x7f091a0a);hairline.setBackground(original);header.addView(hairline);
+        list.addView(header);
+        for(int i=1;i<entries.length;i++)list.addView(entries[i] instanceof PreferenceSmallCategory
+                ?makeSpacerRow(activity,16):makeEntryRow(activity,((PreferenceEntry)entries[i]).title,false,original));
+        DiscoverPageCards.applyToList(list,page,4);
+        InsetDrawable fill=(InsetDrawable)((android.graphics.drawable.LayerDrawable)header.getBackground()).layers[1];
+        check(fill.insetTop==96 && fill.insetBottom==20 && fill.insetLeft==24 && fill.insetRight==24,
+                "contact hero leaves native toolbar clearance outside its card and a 10dp gap to next card");
+        check(details.getPaddingLeft()==56 && details.getPaddingRight()==56 && details.getTop()==128
+                        && ((ColorDrawable)chrome.getBackground()).getColor()==0 && ((ColorDrawable)hairline.getBackground()).getColor()==0,
+                "contact details fit card insets, clear native backplates, and retain reserved toolbar geometry");
+        assertRadii(list.getChildAt(1),36f,36f,36f,36f,"friend details are independent of the profile hero");
+        assertRadii(list.getChildAt(5),36f,36f,0f,0f,"contact send-message action starts its group");
+        assertRadii(list.getChildAt(6),0f,0f,36f,36f,"contact call action closes its group");
+        DiscoverPageCards.applyToList(list,page,4);
+        check(details.getPaddingLeft()==56 && details.getPaddingRight()==56,"contact insets do not accumulate");
+        activity.getResources().configuration.uiMode=0x20;DiscoverPageCards.applyToList(list,page,4);
+        android.graphics.drawable.LayerDrawable layers=(android.graphics.drawable.LayerDrawable)header.getBackground();
+        check(((ColorDrawable)layers.layers[0]).getColor()==0xFF0F1012,"contact profile follows dark page canvas");
+        list.setPadding(0, 64, 0, 0);
+        header.layout(0, 64, 800, 464);
+        list.setTranslationY(18f);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==layers, "a contact without a status keeps its card on ordinary overscroll");
+        list.setTranslationY(0f);
+        ViewGroup statusRoot = new ViewGroup(activity);
+        statusRoot.setId(0x7f0967ac);
+        View status = new View(activity);
+        status.setId(0x7f093ca4);
+        statusRoot.addView(status);
+        header.addView(statusRoot);
+        Drawable published = new ColorDrawable(0xFF365980);
+        header.setBackground(published);
+        Drawable pageImage = new Drawable();
+        page.setBackground(pageImage);
+        list.setBackground(null);
+        DiscoverPageCards.applyToList(list,page,4);
+        check(list.getBackground()==null && page.getBackground()==pageImage,
+                "contact status exposes the host image through its native clear list");
+        check(header.getBackground()==published && chrome.getBackground()==original
+                        && hairline.getBackground()==original && details.getPaddingLeft()==32,
+                "contact status preserves the host's new header and restores native backplates");
+        assertRadii(list.getChildAt(1),36f,36f,36f,36f,"status does not affect the other profile rows");
+        Drawable friendCard = list.getChildAt(1).getBackground();
+        list.setTranslationY(720f);
+        statusRoot.setVisibility(View.INVISIBLE);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==published && list.getBackground()==null && page.getBackground()==pageImage
+                        && details.getPaddingLeft()==32 && chrome.getBackground()==original,
+                "moving the entire contact list keeps the cover when the inline status disappears");
+        statusRoot.setVisibility(View.GONE);
+        DiscoverPageCards.applyToList(list,page,4);
+        check(header.getBackground()==published && list.getChildAt(1).getBackground()==friendCard
+                        && list.getTranslationY()==720f && list.getPaddingTop()==64,
+                "rescanning a pulled contact preserves the native offset, toolbar inset and friend card");
+        DiscoverPageCards.restoreList(list);
+        DiscoverPageCards.applyToList(list,page,4);
+        check(header.getBackground()==published && list.getBackground()==null && page.getBackground()==pageImage,
+                "binding an already expanded contact keeps the native status image");
+        list.setTranslationY(0f);
+        header.layout(0, 360, 800, 760);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==published, "a displaced contact header also keeps the native cover");
+        header.layout(0, 64, 800, 464);
+        details.setAlpha(0f);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==published && list.getBackground()==null,
+                "contact rebound waits for the faded profile content to return");
+        details.setAlpha(0.5f);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==published && page.getBackground()==pageImage,
+                "the contact cover remains visible during the return fade");
+        details.setVisibility(View.INVISIBLE);
+        details.setAlpha(1f);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==published, "the contact card waits for hidden details to reappear");
+        details.setVisibility(View.VISIBLE);
+        statusRoot.setVisibility(View.VISIBLE);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==published && page.getBackground()==pageImage,
+                "releasing the pull returns to the published contact status");
+        statusRoot.setVisibility(View.GONE);
+        header.setBackground(original);
+        DiscoverPageCards.applyToList(list,page,4);
+        check(header.getBackground() instanceof android.graphics.drawable.LayerDrawable && details.getPaddingLeft()==56
+                        && ((ColorDrawable)list.getBackground()).getColor()==0xFF0F1012,
+                "a hidden status ancestor permits reuse as a normal contact card");
+        Drawable inactiveCard = header.getBackground();
+        list.setTranslationY(1f);
+        DiscoverPageCards.styleVisibleRows(list);
+        check(header.getBackground()==inactiveCard && details.getPaddingLeft()==56 && page.getBackground()!=pageImage,
+                "a hidden status left behind after expiry cannot reactivate on a one-pixel pull");
+        list.setTranslationY(720f);
+        DiscoverPageCards.applyToList(list,page,4);
+        check(header.getBackground()==inactiveCard, "ordinary overscroll remains inactive even on a large pull");
+        list.setTranslationY(0f);
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,false);DiscoverPageCards.refresh();
+        check(header.getBackground()==original && chrome.getBackground()==original && hairline.getBackground()==original
+                        && details.getPaddingLeft()==32 && details.getPaddingRight()==32,
+                "disable restores contact header backgrounds and content insets");
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+    }
+
+    private static void permissionSectionCards() {
+        Activity activity=new Activity();activity.getResources().metrics.density=2f;
+        check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.ProfileSettingUI",true)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.PermissionSettingUI",false),
+                "verified friend settings and static permissions pages are eligible");
+        android.widget.ScrollView scroll=new android.widget.ScrollView(activity);scroll.layout(0,0,800,1600);
+        LinearLayout column=new LinearLayout(activity);column.setOrientation(LinearLayout.VERTICAL);column.layout(0,0,800,700);scroll.addView(column);
+        LinearLayout section=new LinearLayout(activity);section.setOrientation(LinearLayout.VERTICAL);section.layout(0,0,800,336);column.addView(section);
+        TextView label=new TextView(activity);label.setText("设置朋友权限");label.layout(0,0,800,88);
+        Drawable labelBg=new ColorDrawable(0xFFEDEDED);label.setBackground(labelBg);section.addView(label);
+        ViewGroup first=makeTextSettingRow(activity,"聊天、朋友圈、微信运动等",0,true,true,false);first.layout(0,88,800,200);section.addView(first);
+        ViewGroup last=makeTextSettingRow(activity,"仅聊天",0,true,true,false);last.layout(0,200,800,312);section.addView(last);
+        TextView foot=new TextView(activity);foot.setText("说明");foot.layout(0,312,800,336);section.addView(foot);
+        ViewGroup following=makeTextSettingRow(activity,"朋友圈和状态",0,false,true,true);following.layout(0,380,800,492);column.addView(following);
+        DiscoverPageCards.applyToList(column,scroll,4);
+        check(section.getBackground() instanceof InsetDrawable
+                        && ((InsetDrawable)section.getBackground()).insetTop==88 && ((InsetDrawable)section.getBackground()).insetBottom==24,
+                "static section card covers only action rows, leaving heading and footer on page canvas");
+        check(((ColorDrawable)label.getBackground()).getColor()==0 && label.getTop()==0 && label.getBottom()==88,
+                "permission heading clears its old canvas without changing layout");
+        assertRadii(first,36f,36f,0f,0f,"first permission option rounds top");
+        assertRadii(last,0f,0f,36f,36f,"last permission option rounds bottom");
+        Drawable background=section.getBackground();DiscoverPageCards.styleVisibleRows(column);
+        check(section.getBackground()==background && first.isClickable() && last.isClickable(),"section background is stable and option hit targets survive");
+        DiscoverPageCards.restoreList(column);
+        check(label.getBackground()==labelBg && section.getBackground()==null,"permission section restores original label and group backgrounds");
+    }
+
+    private static void settingsPageChrome() {
+        try {
+            Activity activity=new Activity(); ViewGroup content=new ViewGroup(activity);
+            content.layout(0,0,1080,2400);activity.setContentView(content);
+            ((ViewGroup)activity.getWindow().getDecorView()).addView(content);
+            ViewGroup body=new ViewGroup(activity);body.layout(0,0,1080,2400);content.addView(body);
+            ListView list=new ListView(activity);list.setId(android.R.id.list);list.layout(0,0,1080,2400);body.addView(list);
+            Drawable white=new ColorDrawable(Color.WHITE);content.setBackground(white);body.setBackground(white);
+            activity.getWindow().getDecorView().setBackground(white);
+            Class<?> cls=Class.forName("dev.weliquid.feature.DiscoverPageCards$Session");
+            java.lang.reflect.Constructor<?> ctor=cls.getDeclaredConstructor(Activity.class,boolean.class);
+            ctor.setAccessible(true);Object session=ctor.newInstance(activity,true);
+            java.lang.reflect.Method scan=cls.getDeclaredMethod("forceScan");scan.setAccessible(true);
+            java.lang.reflect.Method restore=cls.getDeclaredMethod("restore");restore.setAccessible(true);
+            WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);scan.invoke(session);
+            check(((ColorDrawable)content.getBackground()).getColor()==0xFFF2F3F5
+                    && ((ColorDrawable)body.getBackground()).getColor()==0xFFF2F3F5
+                    && ((ColorDrawable)activity.getWindow().getDecorView().getBackground()).getColor()==0xFFF2F3F5
+                    && activity.getWindow().getStatusBarColor()==0xFFF2F3F5,
+                    "status surface, toolbar backing and page canvas share light background");
+            activity.getResources().configuration.uiMode=0x20;scan.invoke(session);
+            check(activity.getWindow().getStatusBarColor()==0xFF0F1012
+                    && ((ColorDrawable)content.getBackground()).getColor()==0xFF0F1012,
+                    "page chrome follows dark canvas");
+            activity.multiWindow=true;
+            scan.invoke(session);
+            check(activity.getWindow().getDecorView().getBackground()==white
+                    && ((ColorDrawable)content.getBackground()).getColor()==0xFF0F1012,
+                    "entering multi-window returns the window outline to the system");
+            activity.multiWindow=false;
+            scan.invoke(session);
+            check(((ColorDrawable)activity.getWindow().getDecorView().getBackground()).getColor()==0xFF0F1012,
+                    "fullscreen reapplies the page canvas");
+            restore.invoke(session);
+            check(content.getBackground()==white && body.getBackground()==white
+                    && activity.getWindow().getDecorView().getBackground()==white
+                    && activity.getWindow().getStatusBarColor()==Color.WHITE,
+                    "disable restores all native page chrome");
+            scan.invoke(session);
+            activity.getWindow().setStatusBarColor(0xFF365980);
+            scan.invoke(session);
+            restore.invoke(session);
+            check(activity.getWindow().getStatusBarColor()==0xFF365980,
+                    "disabling restores the latest native bar color after a rescan");
+            activity.getWindow().setStatusBarColor(Color.TRANSPARENT);scan.invoke(session);
+            check(activity.getWindow().getStatusBarColor()==Color.TRANSPARENT,
+                    "edge-to-edge status ownership stays transparent");
+            restore.invoke(session);
+
+            Object profile = new com.tencent.mm.plugin.profile.ui.NormalProfileHeaderPreference();
+            list.setAdapter(new ListAdapter() {
+                public int getCount() { return 1; }
+                public Object getItem(int position) { return profile; }
+                public boolean isEnabled(int position) { return true; }
+            });
+            ViewGroup header = new ViewGroup(activity);
+            header.setId(0x7f0915b1);
+            View status = new View(activity);
+            status.setId(0x7f093ca4);
+            header.addView(status);
+            Drawable cover = new Drawable();
+            content.setBackground(cover);
+            body.setBackground(null);
+            list.addView(header);
+            scan.invoke(session);
+            check(content.getBackground()==cover && body.getBackground()==null && list.getBackground()==null
+                            && activity.getWindow().getDecorView().getBackground()==white,
+                    "an already published contact status keeps all layers between the cover and header clear");
+            list.setTranslationY(480f);
+            status.setVisibility(View.GONE);
+            scan.invoke(session);
+            check(content.getBackground()==cover && body.getBackground()==null && list.getBackground()==null
+                            && activity.getWindow().getDecorView().getBackground()==white,
+                    "contact pull-down keeps every ancestor clear during the settings page scan");
+            list.setTranslationY(0f);
+            DiscoverPageCards.styleVisibleRows(list);
+            check(((ColorDrawable)content.getBackground()).getColor()==0xFF0F1012,
+                    "ending the contact status restores the dark canvas on the first draw");
+            status.setVisibility(View.VISIBLE);
+            DiscoverPageCards.styleVisibleRows(list);
+            check(content.getBackground()==cover && body.getBackground()==null && list.getBackground()==null,
+                    "republishing reveals the original cover through all profile containers on the first draw");
+            Drawable updated = new Drawable();
+            list.setBackground(updated);
+            scan.invoke(session);
+            restore.invoke(session);
+            check(list.getBackground()==updated && content.getBackground()==cover,
+                    "disabling cards after a status update preserves the newest host artwork");
+        } catch(Throwable error) {throw new AssertionError(error);}
+    }
+
+    private static void settingsVisualBoundaries() {
+        Activity activity = new Activity(); activity.getResources().metrics.density = 2f;
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+        ListView list = new ListView(activity); list.layout(0,0,1080,2400);
+        Object[] items = {
+                new com.tencent.mm.plugin.subapp.ui.pluginapp.AddFriendSearchPreference(),
+                new PreferenceEntry("Scan"), new PreferenceEntry("Contacts"),
+                new com.tencent.mm.plugin.subapp.ui.pluginapp.QRCodeFooterPreference()
+        };
+        list.setAdapter(new ListAdapter() {
+            public int getCount(){return items.length;}
+            public Object getItem(int pos){return items[pos];}
+            public boolean isEnabled(int pos){return true;}
+        });
+        ViewGroup search = makeTextSettingRow(activity,"Search",12,false,true,false);
+        ViewGroup first = makeTextSettingRow(activity,"Scan",12,true,true,false);
+        ViewGroup last = makeTextSettingRow(activity,"Contacts",12,true,true,false);
+        ViewGroup qr = new ViewGroup(activity); qr.layout(0,336,1080,1000);
+        qr.setPadding(0,100,0,80); qr.setBackground(new ColorDrawable(Color.WHITE));
+        ViewGroup quietZone = new ViewGroup(activity);quietZone.layout(300,100,780,580);
+        Drawable quietWhite=new ColorDrawable(Color.WHITE);quietZone.setBackground(quietWhite);
+        ImageView code=new ImageView(activity);code.layout(20,20,460,460);code.setClickable(true);
+        quietZone.addView(code);qr.addView(quietZone);
+        search.layout(0,0,1080,112);first.layout(0,112,1080,224);last.layout(0,224,1080,336);
+        list.addView(search);list.addView(first);list.addView(last);list.addView(qr);
+        DiscoverPageCards.applyToList(list,null,4);
+        check(!(search.getBackground() instanceof DiscoverPageCards.CardRippleDrawable)
+                && !(qr.getBackground() instanceof DiscoverPageCards.CardRippleDrawable),
+                "search and QR footer remain outside the action card");
+        assertRadii(first,36f,36f,0f,0f,"first action rounds beneath search");
+        assertRadii(last,0f,0f,36f,36f,"last action closes above QR footer");
+        check(drawnDividers(last)==0,"no divider between action card and QR area");
+        check(quietZone.getBackground()==quietWhite && qr.getPaddingTop()==100 && code.isClickable(),
+                "QR quiet zone, spacing and interaction remain intact");
+        list.removeView(search);list.removeView(qr);list.firstVisiblePosition=1;
+        DiscoverPageCards.styleVisibleRows(list);
+        assertRadii(first,36f,36f,0f,0f,"offscreen search still breaks group");
+        assertRadii(last,0f,0f,36f,36f,"offscreen QR still breaks group");
+        DiscoverPageCards.restoreList(list);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.layout(0,0,1080,2400);
+        LinearLayout column=new LinearLayout(activity);column.setOrientation(LinearLayout.VERTICAL);
+        column.layout(0,0,1080,2400);scroll.addView(column);
+        LinearLayout group=new LinearLayout(activity);group.setOrientation(LinearLayout.VERTICAL);
+        group.layout(64,400,1016,625);column.addView(group);
+        ViewGroup.MarginLayoutParams groupLp = new ViewGroup.MarginLayoutParams(-1,-2);
+        groupLp.leftMargin=64;groupLp.rightMargin=64;groupLp.topMargin=16;
+        groupLp.setMarginStart(64);groupLp.setMarginEnd(64);group.setLayoutParams(groupLp);
+        ViewGroup a=makeTextSettingRow(activity,"A",12,true,true,false);
+        ViewGroup b=makeTextSettingRow(activity,"B",12,true,true,false);
+        a.layout(0,0,952,112);b.layout(0,113,952,225);group.addView(a);
+        View divider=new View(activity);divider.layout(32,112,952,113);
+        divider.setLayoutParams(new ViewGroup.LayoutParams(-1,1));divider.setBackground(new ColorDrawable(0x33000000));
+        group.addView(divider);group.addView(b);
+        ViewGroup solo=makeTextSettingRow(activity,"Solo",12,true,true,false);
+        solo.layout(32,650,1048,762);column.addView(solo);
+        ViewGroup.MarginLayoutParams soloLp=new ViewGroup.MarginLayoutParams(-1,-2);
+        soloLp.leftMargin=32;soloLp.rightMargin=32;soloLp.topMargin=16;solo.setLayoutParams(soloLp);
+        DiscoverPageCards.applyToList(column,scroll,4);
+        check(column.getPaddingLeft()==24 && column.getPaddingRight()==24
+                && groupLp.leftMargin==0 && groupLp.rightMargin==0 && groupLp.getMarginStart()==0
+                && groupLp.getMarginEnd()==0 && soloLp.leftMargin==0 && soloLp.rightMargin==0,
+                "permission overview and detail use shared 12dp card edges");
+        check(groupLp.topMargin==20 && soloLp.topMargin==20,"native short group gaps normalize to 10dp");
+        check(group.getBackground() instanceof GradientDrawable
+                && ((GradientDrawable)group.getBackground()).color==Color.WHITE,
+                "continuous group fill covers native divider slots");
+        check(((ColorDrawable)divider.getBackground()).getColor()==Color.TRANSPARENT,
+                "native full-width separator is transparent over card fill");
+        DiscoverPageCards.CardRowDrawable draw=((DiscoverPageCards.CardRippleDrawable)a.getBackground()).card;
+        draw.setBounds(0,0,952,112);Canvas canvas=new Canvas();draw.draw(canvas);
+        check(canvas.drawnRects.size()==1 && canvas.drawnRects.get(0).left==32f
+                && canvas.drawnRects.get(0).right==920f,"one divider uses 16dp inner insets");
+        activity.getResources().configuration.uiMode=0x20;DiscoverPageCards.applyToList(column,scroll,4);
+        check(((GradientDrawable)group.getBackground()).color==0xFF1D1E22,"group seam fill follows dark material");
+        DiscoverPageCards.restoreList(column);
+        check(groupLp.leftMargin==64 && groupLp.getMarginStart()==64 && groupLp.topMargin==16
+                && soloLp.leftMargin==32 && soloLp.topMargin==16,"disable restores original page margins and gaps");
+    }
+
+    private static void staticSettingsColumns() {
+        check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.permission.SettingCameraPermissionUI", false)
+                && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsAboutCamera", true)
+                && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.setting.ui.setting.SettingsTranslateLanguageUI", true),
+                "permission detail, camera options and translation language lists are eligible");
+        check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.account.security.ui.MySafeDeviceListUI", true)
+                && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI", true)
+                && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.topstory.ui.home.TopStorySettingUI", true),
+                "verified utility preference lists are eligible outside settings package");
+        check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.ui.SingleChatInfoUI",true)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.chatroom.ui.ChatroomInfoUI",true)
+                        && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.ui.SingleChatInfoUI",false),
+                "single and group chat information use the preference-card path");
+        check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.ContactInfoUI", true)
+                && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.wallet.pwd.ui.WalletPasswordSettingUI", true)
+                && !DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI", false),
+                "utility expansion requires known preference lists and preserves other page scopes");
+        Activity activity = new Activity(); activity.getResources().metrics.density = 2f;
+        ViewGroup content = new ViewGroup(activity); content.layout(0,0,1080,2400);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        scroll.layout(0,0,1080,2400); content.addView(scroll);
+        LinearLayout column = new LinearLayout(activity); column.setOrientation(LinearLayout.VERTICAL);
+        column.layout(0,120,1080,2400); column.setPadding(0,50,0,20);
+        Drawable nativeCanvas = new ColorDrawable(Color.WHITE); column.setBackground(nativeCanvas); scroll.addView(column);
+        ImageView hero = new ImageView(activity); hero.layout(440,100,640,300); column.addView(hero);
+        TextView title = new TextView(activity); title.setText("Permission description");
+        title.layout(120,350,960,430); title.setClickable(true); column.addView(title);
+        ViewGroup first = makeTextSettingRow(activity,"Location",12,true,true,false);
+        ViewGroup second = makeTextSettingRow(activity,"Microphone",12,true,true,true);
+        first.layout(48,500,1032,612); second.layout(48,612,1032,724);
+        column.addView(first); column.addView(second);
+        Drawable originalFirst = first.getBackground();
+        LinearLayout group = new LinearLayout(activity); group.setOrientation(LinearLayout.VERTICAL);
+        group.layout(48,748,1032,973); group.setBackground(new ColorDrawable(Color.WHITE));
+        ViewGroup a = makeTextSettingRow(activity,"Feature A",12,true,true,false);
+        ViewGroup b = makeTextSettingRow(activity,"Feature B",12,true,true,false);
+        a.layout(0,0,984,112); b.layout(0,113,984,225);
+        View divider = new View(activity); divider.layout(0,112,984,113);
+        divider.setLayoutParams(new ViewGroup.LayoutParams(-1,1));
+        Drawable line = new ColorDrawable(0x22000000); divider.setBackground(line);
+        group.addView(a); group.addView(divider); group.addView(b); column.addView(group);
+        TextView footer = new TextView(activity); footer.setText("System settings"); footer.setClickable(true);
+        footer.layout(200,1000,880,1080); column.addView(footer);
+        check(DiscoverPageCards.findSettingsList(content) == column, "finds static settings column in ScrollView");
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+        DiscoverPageCards.applyToList(column, scroll, 4);
+        assertRadii(first,36f,36f,0f,0f,"static first row starts rounded card");
+        assertRadii(second,0f,0f,36f,36f,"static second row closes card before native group gap");
+        assertRadii(a,36f,36f,0f,0f,"nested permission group starts card");
+        assertRadii(b,0f,0f,36f,36f,"nested permission group ends card");
+        check(first.getPaddingLeft()==12 && column.getPaddingTop()==50 && column.getTop()==120,
+                "existing static row margins and top inset do not gain another inset");
+        check(hero.getBackground()==null && title.getBackground()==null && footer.getBackground()==null
+                && title.isClickable() && footer.isClickable(), "hero, description and links retain layout and interaction");
+        check(first.isClickable() && second.isClickable() && second.getChildAt(2) instanceof CompoundButton,
+                "static list row targets and switches survive decoration");
+        check(divider.getLayoutParams().height==1 && divider.getHeight()==1,
+                "native group hairline does not grow into a spacer");
+        Drawable styled = first.getBackground();
+        DiscoverPageCards.styleVisibleRows(column); DiscoverPageCards.styleVisibleRows(column);
+        check(first.getBackground()==styled && first.getPaddingLeft()==12,
+                "repeat static styling reuses background and avoids padding accumulation");
+        activity.getResources().configuration.uiMode=0x20;
+        DiscoverPageCards.applyToList(column,scroll,4);
+        check(((ColorDrawable)column.getBackground()).getColor()==0xFF0F1012,
+                "static settings canvas follows dark mode");
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,false); DiscoverPageCards.refresh();
+        check(column.getBackground()==nativeCanvas && first.getBackground()==originalFirst
+                && divider.getBackground()==line && first.getPaddingLeft()==12,
+                "toggle off restores static rows, grouped rows, hairlines and canvas");
+        column.addView(new EditText(activity));
+        check(DiscoverPageCards.findSettingsList(content)==null, "editor forms are not restyled as static settings lists");
+
+        androidx.core.widget.NestedScrollView nested = new androidx.core.widget.NestedScrollView(activity);
+        nested.layout(0,0,1080,2400); LinearLayout options = new LinearLayout(activity);
+        options.setOrientation(LinearLayout.VERTICAL); options.layout(0,0,1080,2400); nested.addView(options);
+        ViewGroup one = makeTextSettingRow(activity,"One",0,true,true,false);
+        ViewGroup two = makeTextSettingRow(activity,"Two",0,true,true,false);
+        one.layout(0,0,1080,112); two.layout(0,112,1080,224); options.addView(one); options.addView(two);
+        check(DiscoverPageCards.findSettingsList(nested)==options, "NestedScrollView uses same static list detection");
+        WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
+        DiscoverPageCards.applyToList(options,nested,4);
+        check(options.getPaddingLeft()==24 && one.getPaddingLeft()==0 && two.getPaddingLeft()==0,
+                "column owns outer inset without doubling row padding");
+        DiscoverPageCards.restoreList(options);
+        ImageView leading = new ImageView(activity); leading.layout(0,20,40,60);
+        one.addView(leading);
+        DiscoverPageCards.applyToList(options,nested,4);
+        check(one.getPaddingLeft()==32, "flush native icon receives 16dp inside the card");
+        DiscoverPageCards.styleVisibleRows(options);
+        check(one.getPaddingLeft()==32, "content inset stays stable on repeated styling");
+        DiscoverPageCards.restoreList(options);
+        check(one.getPaddingLeft()==0, "original content padding is restored when decoration is removed");
     }
 
     private static ViewGroup makeTextSettingRow(Context ctx, String title, int padLeft,

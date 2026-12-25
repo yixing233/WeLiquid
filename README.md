@@ -1,6 +1,13 @@
 # WeLiquid
 
-基于 Wex 改进开发的微信娱乐模块。
+WeLiquid 是基于 Xposed 的微信界面与交互增强模块。
+
+## 功能概览
+
+- 液态玻璃顶栏、底栏、聊天输入区域与菜单，各组件可独立调节材质参数，默认跟随全局。
+- 通讯录、发现、「我」、设置子页、用户资料与聊天信息等页面的圆角分组卡片。
+- 自定义气泡、图片与分享卡片、连续消息首尾样式、组内间距，以及连续消息头像合并与底部对齐。
+- 聊天快捷工具、会话分组、一键已读、自定义壁纸与首页侧栏。
 
 ## 📦 安装
 
@@ -26,7 +33,8 @@
 
 ## 🎨 图标
 
-界面图标统一使用 [Lucide](https://lucide.dev)（24 栅格、2px 圆头线条）。
+界面线性图标使用 [Lucide](https://lucide.dev)（24 栅格、2px 圆头线条）。
+聊天工具栏使用 [Material Symbols Rounded](https://github.com/google/material-design-icons) 实心图标（Apache-2.0），由 `ChatToolbarIcons.java` 以填充路径渲染。
 `scripts/import_lucide_icons.py` 从 lucide-static 的 `icon-nodes.json` 生成 View 侧的 `LucideIcons.java`、
 底栏的 `NavigationIcons.java` 与 Compose 侧的 `LucideIcons.kt`，矢量渲染，不需要外部依赖。
 
@@ -73,7 +81,7 @@ Wex 与 WeKit 均为 GPL-3.0 项目，本项目作为两者的衍生作品，同
 ## 界面与设置
 
 桌面入口、微信内设置与首页侧栏统一使用 Compose Material Design 3，共用主题和基础组件。
-桌面入口显示应用信息、项目说明与第三方声明，并提供打开微信的操作。
+桌面入口显示模块激活状态、框架与微信版本、项目说明和开源致谢，并提供打开或重启微信的操作。
 
-功能配置从微信右上角“+”→“Mdl 设置”进入；首页侧栏的“Mdl 设置”快捷项打开同一个面板。
+功能配置从微信首页右上角“+”→“WeLiquid”进入；首页侧栏个人资料卡的设置按钮打开同一个面板。
 桌面页不读取微信配置。模块不创建或迁移微信配置库、不写微信日志，也不申请“所有文件访问”等宽泛权限。

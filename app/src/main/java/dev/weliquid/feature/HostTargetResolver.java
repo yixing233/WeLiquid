@@ -383,7 +383,7 @@ public final class HostTargetResolver {
     }
 
     private static void loadNative() throws Exception {
-        if (!DexKitAutoAdapt.INSTANCE.loadNative()) {
+        if (!DexKitNativeLoader.loadNative()) {
             throw new IllegalStateException("libdexkit.so could not be loaded");
         }
     }

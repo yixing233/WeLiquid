@@ -25,7 +25,13 @@ public final class BubbleSettingsChecks {
         store.putString("bubble_mode", "-99");
         equal(0, BubbleSettings.mode());
         store.putString("bubble_mode", "99");
-        equal(2, BubbleSettings.mode());
+        equal(3, BubbleSettings.mode());
+        store.putString("bubble_mode", "3");
+        equal(3, BubbleSettings.mode());
+        equal(true, BubbleSettings.isGlass(0));
+        equal(true, BubbleSettings.isGlass(3));
+        equal(false, BubbleSettings.isGlass(1));
+        equal(false, BubbleSettings.isGlass(2));
         String[] invalid = {"", " ", "invalid", "1.5", "2147483648"};
         for (String raw : invalid) {
             store.putString("bubble_mode", raw);
@@ -48,7 +54,7 @@ public final class BubbleSettingsChecks {
         store.putString("bubble_blur_radius", "0");
         equal(31, BubbleSettings.blurDp());
         store.putString("bubble_glass_blur_dp", "99");
-        equal(32, BubbleSettings.blurDp());
+        equal(40, BubbleSettings.blurDp());
         store.putString("bubble_glass_blur_dp", "-1");
         equal(0, BubbleSettings.blurDp());
         store.putString("bubble_blur_radius", "3");
@@ -64,7 +70,7 @@ public final class BubbleSettingsChecks {
         store.putString("bubble_glass_tint", "-1");
         equal(0, BubbleSettings.tintAlpha());
         store.putString("bubble_glass_tint", "999");
-        equal(200, BubbleSettings.tintAlpha());
+        equal(255, BubbleSettings.tintAlpha());
         store.putString("bubble_glass_tint", "invalid");
         equal(70, BubbleSettings.tintAlpha());
         store.putString("bubble_bg_alpha", "-1");

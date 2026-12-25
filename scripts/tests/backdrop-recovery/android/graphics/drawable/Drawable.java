@@ -6,6 +6,7 @@ public class Drawable {
     public int failDraws, alpha = 255, level;
     private int[] state = new int[0];
     public int getAlpha() { return alpha; }
+    public void invalidateSelf() { }
     public void setAlpha(int value) { alpha = value; }
     public void setColorFilter(android.graphics.ColorFilter value) { }
     public int getLevel() { return level; }

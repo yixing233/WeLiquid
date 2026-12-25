@@ -451,6 +451,18 @@ public final class NavigationHookChecks {
         probe(!bar.combined.last.texts.contains("23"),"parent redraw removes stale badge from actual combined recording",failures);
         bar.motion.snap(1);bar.motion.animateTo(2);bar.motion.press();bar.motion.step(0.05f);
         Canvas hardware=new Canvas();hardware.hardware=true;bar.draw(hardware);
+        probe(bar.combined.last.texts.contains("page-backdrop")
+                        && bar.combined.last.texts.indexOf("page-backdrop") < bar.combined.last.texts.indexOf("bar-surface"),
+                "indicator combines the full page before the clipped bar surface and its labels",failures);
+        float reach=LiquidGlassLayer.indicatorSamplePadding(bar.motion.pressProgress(),1f);
+        probe(bar.sampler.requested.top <= Math.floor(bar.indicator.top-reach)
+                        && bar.sampler.requested.bottom >= Math.ceil(bar.indicator.bottom+reach)
+                        && bar.sampler.requested.left <= Math.floor(bar.indicator.left-reach)
+                        && bar.sampler.requested.right >= Math.ceil(bar.indicator.right+reach),
+                "page capture covers the expanded moving lens plus refraction displacement",failures);
+        bar.sampler.sourceReady=false;Canvas missingPage=new Canvas();missingPage.hardware=true;bar.draw(missingPage);
+        probe(missingPage.pathColors.contains(0xFF07C160),"missing page uses selected fallback instead of icon-only refraction",failures);
+        bar.sampler.sourceReady=true;
         probe(bar.decoration.touches==0&&bar.decoration.highlights>0,"remove wide touch light preserve edge highlight",failures);
         Canvas software=new Canvas();bar.draw(software);
         probe(software.pathColors.contains(0xFF07C160),"software fallback draws selected accent",failures);

@@ -45,7 +45,8 @@ for name in ("BitmapDrawable", "NinePatchDrawable", "LayerDrawable"):
     SOURCES[f"android/graphics/drawable/{name}.java"] = f"package android.graphics.drawable;public class {name} extends Drawable {{}}"
 SOURCES["android/graphics/drawable/ColorDrawable.java"] = '''package android.graphics.drawable;public class ColorDrawable extends Drawable {private final int color;public ColorDrawable(int c){color=c;}public int getColor(){return color;}}'''
 SOURCES["android/util/TypedValue.java"] = '''package android.util;public class TypedValue {public static final int COMPLEX_UNIT_SP=2;}'''
-SOURCES["android/view/Gravity.java"] = '''package android.view;public class Gravity {public static final int CENTER_VERTICAL=16;}'''
+SOURCES["android/graphics/drawable/LayerDrawable.java"] = '''package android.graphics.drawable;public class LayerDrawable extends Drawable { public LayerDrawable(Drawable[] layers){} public void setLayerSize(int i,int w,int h){} public void setLayerGravity(int i,int g){} }'''
+SOURCES["android/view/Gravity.java"] = '''package android.view;public class Gravity {public static final int CENTER_VERTICAL=16,CENTER=17;}'''
 SOURCES["android/view/MotionEvent.java"] = '''package android.view;public class MotionEvent {public static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3;public int getActionMasked(){return 0;}public float getRawX(){return 0;}}'''
 SOURCES["android/view/ViewTreeObserver.java"] = SOURCES["android/view/ViewTreeObserver.java"].replace("public interface OnPreDrawListener", "public interface OnGlobalLayoutListener {void onGlobalLayout();}public final java.util.List<OnGlobalLayoutListener> globals=new java.util.ArrayList<>();public void addOnGlobalLayoutListener(OnGlobalLayoutListener l){globals.add(l);}public void removeOnGlobalLayoutListener(OnGlobalLayoutListener l){globals.remove(l);}public void global(){for(OnGlobalLayoutListener l:new java.util.ArrayList<>(globals))l.onGlobalLayout();}public interface OnPreDrawListener")
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace("public View(Context c)", '''public Object getWindowToken(){return getRootView();}private Object tag;private final java.util.Map<Integer,Object> tags=new java.util.HashMap<>();private final java.util.List<OnLayoutChangeListener> layoutListeners=new java.util.ArrayList<>();private CharSequence description;public int invalidations;
@@ -80,7 +81,7 @@ SOURCES["android/widget/LinearLayout.java"] = '''package android.widget;public c
  @Override protected void onLayout(int l,int t,int r,int b){int x=getPaddingLeft();for(android.view.View v:children)if(v.getVisibility()!=GONE){x+=leftMargin(v);v.layout(x,getPaddingTop()+topMargin(v),x+v.getMeasuredWidth(),getPaddingTop()+topMargin(v)+v.getMeasuredHeight());x+=v.getMeasuredWidth()+rightMargin(v);}}}'''
 SOURCES["android/widget/FrameLayout.java"] = '''package android.widget;public class FrameLayout extends android.view.ViewGroup {public FrameLayout(android.content.Context c){super(c);}public static class LayoutParams extends android.view.ViewGroup.MarginLayoutParams {public LayoutParams(int w,int h){super(w,h);}}}'''
 SOURCES["android/widget/HorizontalScrollView.java"] = '''package android.widget;public class HorizontalScrollView extends FrameLayout {public HorizontalScrollView(android.content.Context c){super(c);}public void setHorizontalScrollBarEnabled(boolean v){}}'''
-SOURCES["android/widget/TextView.java"] = '''package android.widget;public class TextView extends android.view.View {private CharSequence text;private int maxWidth=Integer.MAX_VALUE;private int textColor=0xFF000000;public TextView(android.content.Context c){super(c);}public void setText(CharSequence s){text=s;}public CharSequence getText(){return text;}public void setMaxWidth(int width){maxWidth=width;}public int getMaxWidth(){return maxWidth;}public android.text.TextPaint getPaint(){return new android.text.TextPaint();}public void setTextSize(int unit,float size){}public void setTextColor(int color){textColor=color;}public int getCurrentTextColor(){return textColor;}public void setSingleLine(boolean v){}}'''
+SOURCES["android/widget/TextView.java"] = '''package android.widget;public class TextView extends android.view.View {private CharSequence text;private int maxWidth=Integer.MAX_VALUE;private int textColor=0xFF000000;public TextView(android.content.Context c){super(c);}public void setText(CharSequence s){text=s;}public CharSequence getText(){return text;}public void setMaxWidth(int width){maxWidth=width;}public int getMaxWidth(){return maxWidth;}public android.text.TextPaint getPaint(){return new android.text.TextPaint();}public void setTextSize(int unit,float size){}public void setTextColor(int color){textColor=color;}public int getCurrentTextColor(){return textColor;}public void setGravity(int value){}public void setSingleLine(boolean v){}}'''
 SOURCES["android/widget/EditText.java"] = '''package android.widget;public class EditText extends TextView {public EditText(android.content.Context c){super(c);}}'''
 SOURCES["android/widget/ImageView.java"] = '''package android.widget;public class ImageView extends android.view.View {private android.graphics.drawable.Drawable drawable;public ImageView(android.content.Context c){super(c);}public void setImageDrawable(android.graphics.drawable.Drawable d){drawable=d;}public android.graphics.drawable.Drawable getDrawable(){return drawable;}}'''
 SOURCES["com/tencent/mm/ui/widget/WXActionMenuView.java"] = '''package com.tencent.mm.ui.widget;public class WXActionMenuView extends android.view.ViewGroup {public WXActionMenuView(android.content.Context c){super(c);}}'''
@@ -91,6 +92,7 @@ SOURCES["androidx/appcompat/widget/ActionBarContainer.java"] = '''package androi
 SOURCES["androidx/appcompat/widget/Toolbar.java"] = '''package androidx.appcompat.widget;public class Toolbar extends android.view.ViewGroup {public Toolbar(android.content.Context c){super(c);}}'''
 SOURCES["dev/weliquid/WexStore.java"] = '''package dev.weliquid;public class WexStore {public static final WexStore INSTANCE=new WexStore();public final java.util.Map<String,Boolean> flags=new java.util.HashMap<>();public final java.util.Map<String,String> strings=new java.util.HashMap<>();public boolean getBool(String key,boolean def){return flags.getOrDefault(key,def);}public String getString(String key,String def){return strings.getOrDefault(key,def);}public void putString(String key,String value){strings.put(key,value);}}'''
 SOURCES["dev/weliquid/feature/LucideIcons.java"] = '''package dev.weliquid.feature;public class LucideIcons {public static boolean has(String name){return true;}public static int themeColor(){return 0;}public static android.graphics.drawable.Drawable drawableDp(String name,float size,int color){return new android.graphics.drawable.Drawable();}public static android.graphics.drawable.Drawable drawableDp(String name,float size,int color,float padding){return drawableDp(name,size,color);}}'''
+SOURCES["dev/weliquid/feature/ChatToolbarIcons.java"] = '''package dev.weliquid.feature;public class ChatToolbarIcons {public static android.graphics.drawable.Drawable drawable(android.content.Context context,String name,float size,int color){return new android.graphics.drawable.Drawable();}}'''
 SOURCES["dev/weliquid/feature/SettingsTheme.java"] = '''package dev.weliquid.feature;public class SettingsTheme {public static boolean dark;public static boolean isDark(android.content.Context c){return dark;}}'''
 SOURCES["dev/weliquid/feature/ImagePicker.java"] = '''package dev.weliquid.feature;public class ImagePicker {public static final ImagePicker INSTANCE=new ImagePicker();public void toast(android.app.Activity a,String s){}}'''
 SOURCES["dev/weliquid/feature/FloatingChatFooterFeature.java"] = '''package dev.weliquid.feature;public class FloatingChatFooterFeature {public static boolean enabled(){return true;}public static java.util.List<android.view.View> adopted=new java.util.ArrayList<>();static void adopt(android.view.View footer){adopted.add(footer);}}'''
@@ -98,10 +100,26 @@ SOURCES["dev/weliquid/feature/SystemBarsCoordinator.java"] = '''package dev.weli
 SOURCES["dev/weliquid/feature/ChatWindowInsetsCoordinator.java"] = SOURCES["dev/weliquid/feature/ChatWindowInsetsCoordinator.java"].replace("public static final int BOTTOM=2;", "public static final int TOP=1,BOTTOM=2;")
 SOURCES["android/view/WindowInsetsController.java"] = '''package android.view;public class WindowInsetsController {public static final int APPEARANCE_LIGHT_STATUS_BARS=16;public int appearance,appearanceMask;public void setSystemBarsAppearance(int value,int mask){appearance=value;appearanceMask=mask;}}'''
 SOURCES["android/view/Window.java"] = SOURCES["android/view/Window.java"].replace("public View getDecorView(){return decor;}", "public int statusBarColor;public android.view.WindowInsetsController insetsController=new android.view.WindowInsetsController();public void setStatusBarColor(int color){statusBarColor=color;}public android.view.WindowInsetsController getInsetsController(){return insetsController;}public View getDecorView(){return decor;}")
-SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public static int blurRadiusDp(int value){return 8;}", "public static int blurRadiusDp(int value){return 8;}public int lastMode(){return mode;}@Override public void draw(android.graphics.Canvas c){android.graphics.Rect b=getBounds();c.drawRoundRect(new android.graphics.RectF(b.left,b.top,b.right,b.bottom),radius,radius,new android.graphics.Paint());}")
+SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public static int blurRadiusDp(int value){return 8;}", "public static int blurRadiusDp(int value){return 8;}public void minimumOpacity(int percent){}public int[] insets; public void cardInsets(int l,int t,int r,int b){insets=new int[]{l,t,r,b};}public int lastMode(){return mode;}@Override public void draw(android.graphics.Canvas c){android.graphics.Rect b=getBounds();c.drawRoundRect(new android.graphics.RectF(b.left,b.top,b.right,b.bottom),radius,radius,new android.graphics.Paint());}")
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public void stop(){stops++;}", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}")
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace(
     "public void stop(){stops++;}", "public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}public void stop(){stops++;}")
+SOURCES["android/graphics/Canvas.java"] = SOURCES["android/graphics/Canvas.java"].replace("public class Canvas {", "public class Canvas {public void drawPath(Path path,Paint paint){}")
+SOURCES["android/graphics/Canvas.java"] = SOURCES["android/graphics/Canvas.java"].replace(
+    "public void restoreToCount", "public int saveLayerAlpha(float l,float t,float r,float b,int a){return save();}public void restoreToCount")
+SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
+    "public int getWidth()", "public int getLeft(){return l;}public int getRight(){return r;}public int getBottom(){return b;}"
+    "public int getScrollX(){return 0;}public boolean getLocalVisibleRect(Rect rect){if(!getGlobalVisibleRect(rect))return false;"
+    "int[] origin=new int[2],root=new int[2];getLocationOnScreen(origin);getRootView().getLocationOnScreen(root);"
+    "int dx=root[0]-origin[0],dy=root[1]-origin[1];rect.left+=dx;rect.right+=dx;rect.top+=dy;rect.bottom+=dy;"
+    "return true;}public int getWidth()")
+SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].replace(
+    "extends View {", "extends View {protected void dispatchDraw(android.graphics.Canvas canvas){}")
+SOURCES["android/widget/HorizontalScrollView.java"] = SOURCES["android/widget/HorizontalScrollView.java"].replace(
+    "public void setHorizontalScrollBarEnabled", "private int scrollX;public int getScrollX(){return scrollX;}"
+    "protected void onScrollChanged(int x,int y,int oldX,int oldY){}"
+    "public void scrollTo(int x,int y){int oldX=scrollX;scrollX=x;onScrollChanged(x,y,oldX,0);}"
+    "public void setHorizontalScrollBarEnabled")
 SOURCES["dev/weliquid/feature/ViewBackdropSampler.java"] = "package dev.weliquid.feature;public class ViewBackdropSampler {}"
 SOURCES["dev/weliquid/feature/ProgressiveTopBlur.java"] = """package dev.weliquid.feature;
 public class ProgressiveTopBlur {
@@ -166,8 +184,19 @@ public class ChatTipsBarGroup extends android.widget.FrameLayout {
   target.setPadding(target.getPaddingLeft(),base+extra,target.getPaddingRight(),target.getPaddingBottom());
  }
 }'''
-SOURCES["com/tencent/mm/ui/chatting/view/MMChattingListView.java"] = '''package com.tencent.mm.ui.chatting.view;public class MMChattingListView extends android.view.ViewGroup {public MMChattingListView(android.content.Context c){super(c);}}'''
-SOURCES["com/tencent/mm/pluginsdk/ui/tools/ChattingRecyclerView.java"] = '''package com.tencent.mm.pluginsdk.ui.tools;public class ChattingRecyclerView extends android.view.ViewGroup {public ChattingRecyclerView(android.content.Context c){super(c);}}'''
+SOURCES["com/tencent/mm/ui/chatting/view/MMChattingListView.java"] = '''package com.tencent.mm.ui.chatting.view;
+public class MMChattingListView extends android.view.ViewGroup {
+ public int savedTop=Integer.MIN_VALUE;public android.view.View target;
+ public MMChattingListView(android.content.Context c){super(c);}
+ public android.view.View getListView(){return target;}
+ public int getPreloadFirstVisitViewTop(){return savedTop;}
+}'''
+SOURCES["com/tencent/mm/pluginsdk/ui/tools/ChattingRecyclerView.java"] = '''package com.tencent.mm.pluginsdk.ui.tools;
+public class ChattingRecyclerView extends android.view.ViewGroup {
+ public int selectedPosition,selectedTop;
+ public ChattingRecyclerView(android.content.Context c){super(c);}
+ public void setSelectionFromTop(int position,int offset){selectedPosition=position;selectedTop=getPaddingTop()+offset;}
+}'''
 SOURCES["dev/weliquid/feature/HostTargetResolver.java"] = '''package dev.weliquid.feature;public class HostTargetResolver {public static int calls;public static boolean fail;public interface MethodCallback {void onResolved(java.lang.reflect.Method m);void onFailure(Throwable t);}public static class MethodSpec {public MethodSpec declaredClass(String s){return this;}public MethodSpec returnType(String s){return this;}public MethodSpec parameterTypes(String... s){return this;}public MethodSpec usingExactStrings(String... s){return this;}}public static void resolveMethod(String id,MethodSpec spec,MethodCallback cb){calls++;if(fail){cb.onFailure(new NoSuchMethodException());return;}try{cb.onResolved(com.tencent.mm.pluginsdk.ui.chat.AppPanel.class.getDeclaredMethod("initGrid",com.tencent.mm.pluginsdk.ui.chat.AppPanel.class));}catch(Exception e){throw new IllegalStateException(e);}}}'''
 
 ORIGINAL_HEADER_INIT = '''    public static synchronized void init(ClassLoader loader) throws Exception {
@@ -220,7 +249,7 @@ def tips_card(source):
         ("parks the card below the floating title and the status bar",
          "+ header.getHeight() + Math.round(config.extra * density)"),
         ("dresses the card with the shared home-bar material",
-         "FloatingHeaderStyle.applyCard(tips, tipsStyle, config.corner, config.elevation,\n                    config.glass, config.glassBlur)"),
+         "FloatingHeaderStyle.applyCard(face, tipsStyle, config.corner,"),
         ("detaches the host panel chrome so the material is visible",
          "child.setBackground(null)"),
         ("adds its inset on top of the host's own padding",
@@ -249,13 +278,14 @@ def main():
     parser.add_argument("--jdk", required=True, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="weliquid-chat-header-toolbar-") as temporary:
-        for variant in ("missing", "present", "pre-fix-header", "pre-fix-toolbar", "pre-fix-entry", "pre-fix-scan", "pre-fix-padding", "separated-geometry"):
+        for variant in ("missing", "present", "pre-fix-header", "pre-fix-toolbar", "pre-fix-entry", "pre-fix-scan", "pre-fix-padding", "pre-fix-history", "separated-geometry"):
             base = Path(temporary) / variant
             src, classes = base / "src", base / "classes"
             classes.mkdir(parents=True)
             for name, value in SOURCES.items():
                 if variant == "present":
-                    value = value.replace("// OPTIONAL_FIT", "protected boolean fitSystemWindows(android.graphics.Rect rect){return true;}")
+                    value = value.replace("// OPTIONAL_FIT", "protected boolean fitSystemWindows(android.graphics.Rect rect){"
+                                          "setPadding(rect.left,rect.top,rect.right,rect.bottom); return true;}")
                 if variant == "separated-geometry" and name == "dev/weliquid/feature/FloatingHeaderStyle.java":
                     continue  # compile the real production style for this variant
                 file = src / name
@@ -307,6 +337,14 @@ def main():
                     raise SystemExit("padding replay needle missing")
                 replay = src / "dev/weliquid/feature/FloatingChatHeaderFeature.java"
                 replay.write_text(current.replace(needle, "host -= listExtra;"), encoding="utf-8")
+                production.pop(0)
+            if variant == "pre-fix-history":
+                current = production[0].read_text(encoding="utf-8")
+                needle = "        hookHistoryAnchor(loader);"
+                if needle not in current:
+                    raise SystemExit("history replay needle missing")
+                replay = src / "dev/weliquid/feature/FloatingChatHeaderFeature.java"
+                replay.write_text(current.replace(needle, ""), encoding="utf-8")
                 production.pop(0)
             if variant == "pre-fix-entry":
                 # Replay the pre-fix entry path: onResume was the only Activity hook, so a

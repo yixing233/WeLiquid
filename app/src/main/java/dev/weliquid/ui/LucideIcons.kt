@@ -1284,6 +1284,25 @@ object LucideIcons {
         lucidePath("arrow-up", "M5 12l7-7 7 7", "M12 19V5")
     }
 
+    val Mic: ImageVector by lazy {
+        lucidePath(
+            "mic",
+            "M12 19v3",
+            "M19 10v2c0 3.866-3.134 7-7 7s-7-3.134-7-7v-2",
+            "M12 2c1.657 0 3 1.343 3 3v7c0 1.657-1.343 3-3 3s-3-1.343-3-3V5c0-1.657 1.343-3 3-3Z",
+        )
+    }
+
+    val Smile: ImageVector by lazy {
+        lucidePath(
+            "smile",
+            "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+            "M8 14s1.5 2 4 2 4-2 4-2",
+            "M9 9h.01",
+            "M15 9h.01",
+        )
+    }
+
     val ExternalLink: ImageVector by lazy {
         lucidePath(
             "external-link",
@@ -1305,6 +1324,16 @@ object LucideIcons {
             "M14 2v4",
             "M8 10v4",
             "M16 18v4",
+        )
+    }
+
+    val SquareMenu: ImageVector by lazy {
+        lucidePath(
+            "square-menu",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
+            "M7 8h10",
+            "M7 12h10",
+            "M7 16h10",
         )
     }
 

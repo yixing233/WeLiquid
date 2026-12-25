@@ -17,12 +17,14 @@ public final class BubbleSettings {
     }
 
     public static int mode() {
-        return readInt("bubble_mode", 0, 0, 2);
+        return readInt("bubble_mode", 0, 0, 3);
     }
+
+    public static boolean isGlass(int mode) { return mode == 0 || mode == 3; }
 
     public static int blurDp() {
         int legacyDefault = readInt("bubble_blur_radius", 4, 0, 6) * 4;
-        return readInt("bubble_glass_blur_dp", legacyDefault, 0, 32);
+        return readInt("bubble_glass_blur_dp", legacyDefault, 0, 40);
     }
 
     public static int cornerDp() {
@@ -30,7 +32,7 @@ public final class BubbleSettings {
     }
 
     public static int tintAlpha() {
-        return readInt("bubble_glass_tint", 70, 0, 200);
+        return readInt("bubble_glass_tint", 70, 0, 255);
     }
 
     public static int imageAlpha() {

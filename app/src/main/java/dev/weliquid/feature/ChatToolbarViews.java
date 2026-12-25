@@ -98,7 +98,9 @@ final class ChatToolbarViews {
         for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
             String name = type.getName();
             if ("com.tencent.mm.pluginsdk.ui.chat.AppPanel".equals(name)
-                    || "com.tencent.mm.view.SmileyPanel".equals(name)) return true;
+                    || "com.tencent.mm.view.SmileyPanel".equals(name)
+                    || "com.tencent.mm.pluginsdk.ui.VoiceInputScrollView".equals(name)
+                    || "com.tencent.mm.pluginsdk.ui.VoiceInputLayoutImpl".equals(name)) return true;
         }
         return false;
     }

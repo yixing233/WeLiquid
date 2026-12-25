@@ -30,11 +30,22 @@ def main():
     sources = sorted(SUITE.rglob("*.java"))
     sources += [ROOT / "scripts/tests/dev/weliquid/feature/BackdropCaptureStateChecks.java"]
     sources += [ROOT / "app/src/main/java/dev/weliquid/feature" / (name + ".java") for name in
-                ("BackdropCaptureState", "ViewBackdropSampler", "LiquidGlassLayer", "LiquidGlassShaders",
+                ("BackdropCaptureState", "ViewBackdropSampler", "LiquidGlassLayer", "LiquidGlassShaders", "BubbleSourceStamp",
+                 "LiquidGlassSettings", "GlassMaterialSettings", "LiquidGlassDecoration", "BubbleLiveGlass", "PopupGlassSurface",
                  "ChatGlassSurface", "ConversationPullWallpaperGuard")]
     with tempfile.TemporaryDirectory(prefix="weliquid-backdrop-recovery-") as temporary:
         classes = Path(temporary) / "classes"
         classes.mkdir()
+        # Compile the production recording loop with a controlled wallpaper source.
+        glass = (ROOT / "app/src/main/java/dev/weliquid/feature/BubbleGlass.java").read_text(encoding="utf-8")
+        start = glass.index("    static final class LiveBackdrop ")
+        end = glass.index("    static final class Sample ", start)
+        fixture = SUITE / "dev/weliquid/feature/BubbleGlass.java"
+        source = fixture.read_text(encoding="utf-8")
+        recording = Path(temporary) / "BubbleGlass.java"
+        recording.write_text(source.replace("// Production LiveBackdrop", glass[start:end]), encoding="utf-8")
+        sources.remove(fixture)
+        sources.append(recording)
         empty_sourcepath = Path(temporary) / "empty-sourcepath"
         empty_sourcepath.mkdir()
         command = [str(executables["javac"]), "-J-Duser.language=en", "-J-Duser.country=US",
@@ -50,7 +61,7 @@ def main():
             return 0
         print("Scope: controllable host Canvas/RenderNode/SystemClock doubles; no GPU/device claim", flush=True)
         for check in ("BackdropCaptureStateChecks", "BackdropRecoveryChecks", "ChatGlassSurfaceChecks",
-                      "ConversationPullWallpaperGuardChecks"):
+                      "ConversationPullWallpaperGuardChecks", "LiquidGlassSettingsChecks", "GlassMaterialSettingsChecks", "BubbleLiveGlassChecks", "PopupGlassSurfaceChecks"):
             command = [str(executables["java"]), "-ea", "-cp", str(classes),
                        "dev.weliquid.feature." + check]
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,

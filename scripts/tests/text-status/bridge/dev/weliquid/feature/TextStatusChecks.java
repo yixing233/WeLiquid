@@ -24,6 +24,7 @@ public final class TextStatusChecks {
             case "queued-read-revoked": queuedReadRevoked(); break;
             case "queued-open-revoked": queuedOpenRevoked(); break;
             case "ready-read": readyRead(); break;
+            case "wrapped-read": wrappedRead(); break;
             case "ordinary-throwable": ordinaryFailure(new Throwable("direct host throwable")); break;
             case "ordinary-error": ordinaryFailure(new AssertionError("direct host error")); break;
             case "singleton-init-failure": brokenSingleton(BrokenInitService.class); break;
@@ -120,6 +121,21 @@ public final class TextStatusChecks {
         TextStatusBridge.refresh(true); HostTargetResolver.drain(); Handler.drain();
         check(TextStatusBridge.snapshot().kind == TextStatusBridge.Kind.READY, "ordinary failure can retry successfully");
         check(Probe.reads == 1, "retry executes healthy target once");
+    }
+
+    private static void wrappedRead() throws Exception {
+        Probe.wrapped = true;
+        readyRead();
+        TextStatusBridge.Snapshot state = TextStatusBridge.snapshot();
+        check("host text".equals(state.userText) && "icon-1".equals(state.iconId),
+                "read inherited fields from the concrete record inside the host wrapper");
+        Probe.missingTopic = true;
+        TextStatusBridge.refresh(true);
+        HostTargetResolver.drain(); Handler.drain();
+        state = TextStatusBridge.snapshot();
+        check(state.kind == TextStatusBridge.Kind.READY && "已发布状态".equals(state.label())
+                        && "icon-1".equals(state.iconId) && "status-1".equals(state.statusId),
+                "a valid record stays actionable while the topic label is missing");
     }
 
     private static void brokenSingleton(Class<?> service) throws Exception {
@@ -260,16 +276,17 @@ public final class TextStatusChecks {
         Field singleton = service.getDeclaredField("INSTANCE"); singleton.setAccessible(true);
         Object value = constructor.newInstance(Storage.class.getMethod("latest", String.class),
                 BaseService.class.getMethod("storage"), singleton,
-                Topics.class.getMethod("topic", Record.class, boolean.class, int.class, Object.class),
+                Topics.class.getMethod("topic", Status.class, boolean.class, int.class, Object.class),
                 Helper.class.getMethod("setIcon", Helper.class, ImageView.class, String.class,
                         Object.class, Object.class, Object.class, boolean.class, boolean.class, int.class, Object.class),
                 Helper.class.getMethod("get"), Helper.class.getMethod("description", Topic.class), Record.class);
         Field actions = targets.getDeclaredField("actions"); actions.setAccessible(true);
-        actions.set(value, Actions.class.getMethod("show", Context.class, Record.class));
+        actions.set(value, Actions.class.getMethod("show", Context.class, Status.class));
         set("targets", value);
     }
 
     public static final class Probe {
+        static boolean wrapped, missingTopic;
         static int initializations, reads, icons, actions;
         static Throwable readFailure, iconFailure;
     }
@@ -295,13 +312,21 @@ public final class TextStatusChecks {
         }
     }
     public static final class Storage {
-        public Record latest(String account) throws Throwable {
+        public Status latest(String account) throws Throwable {
             Probe.reads++;
             if (Probe.readFailure != null) throw Probe.readFailure;
-            return new Record(account);
+            return Probe.wrapped ? new WrappedStatus(account) : new Record(account);
         }
     }
-    public static final class Record {
+    public interface Status { }
+    public static final class WrappedStatus implements Status {
+        private final ConcreteRecord baseData;
+        WrappedStatus(String account) { baseData = new ConcreteRecord(account); }
+    }
+    public static final class ConcreteRecord extends Record {
+        ConcreteRecord(String account) { super(account); }
+    }
+    public static class Record implements Status {
         public final String field_UserName, field_StatusID = "status-1", field_Description = "host text", field_IconID = "icon-1";
         public final long field_ExpireTime = System.currentTimeMillis() / 1000 + 3600;
         public final Object field_EmojiInfo = null;
@@ -309,11 +334,14 @@ public final class TextStatusChecks {
     }
     public static final class Topic { }
     public static final class Topics {
-        public static Topic topic(Record record, boolean flag, int mask, Object ignored) { return new Topic(); }
+        public static Topic topic(Status status, boolean flag, int mask, Object ignored) {
+            if (Probe.wrapped && !(status instanceof WrappedStatus)) throw new AssertionError("topic needs wrapper");
+            return Probe.missingTopic ? null : new Topic();
+        }
     }
     public static final class Helper {
         public static Helper get() { return new Helper(); }
-        public String description(Topic info) { return "busy"; }
+        public String description(Topic info) { return info == null ? "" : "busy"; }
         public static void setIcon(Helper helper, ImageView image, String icon, Object a, Object b, Object c,
                                    boolean d, boolean e, int mask, Object ignored) throws Throwable {
             Probe.icons++; if (Probe.iconFailure != null) throw Probe.iconFailure;
@@ -322,8 +350,11 @@ public final class TextStatusChecks {
     public static final class Seed { public Seed() { } }
     public static final class Actions {
         public Context context;
-        public Record record;
+        public Status record;
         public Actions(Seed seed) { }
-        public void show(Context context, Record record) { Probe.actions++; }
+        public void show(Context context, Status status) {
+            if (Probe.wrapped && !(status instanceof WrappedStatus)) throw new AssertionError("actions need wrapper");
+            Probe.actions++;
+        }
     }
 }
