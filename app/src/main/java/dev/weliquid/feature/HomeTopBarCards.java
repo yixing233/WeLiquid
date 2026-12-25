@@ -135,6 +135,16 @@ final class HomeTopBarCards {
         return null;
     }
 
+    /** Hides the ConversationListView hairline when the group overlay is mounted. */
+    static void hideConversationDivider(View list) {
+        if (list == null) return;
+        for (Session session : new ArrayList<>(SESSIONS.values())) {
+            if (session != null && session.alive()) {
+                session.hideDivider(list);
+            }
+        }
+    }
+
     static void ownAddedPaddingTop(View view, int[] state) {
         if (view == null || state == null) return;
         ensureGuardsInstalled();
@@ -1147,7 +1157,7 @@ final class HomeTopBarCards {
          * action bar), i.e. under the native bar; with floating cards it is a stray line across
          * the page. Its paint is the list's only final Paint with a stroke width.
          */
-        private void hideDivider(View list) {
+        void hideDivider(View list) {
             android.graphics.Paint paint = dividerPaint == null ? null : dividerPaint.get();
             if (paint == null || (dividerList == null ? null : dividerList.get()) != list) {
                 showDivider();
@@ -1184,8 +1194,10 @@ final class HomeTopBarCards {
                         for (Class<?> type = list.getClass(); type != null && type != android.widget.ListView.class && field == null;
                              type = type.getSuperclass()) {
                             for (java.lang.reflect.Field candidate : type.getDeclaredFields()) {
+                                // The divider member was final in older WeChat builds, but became
+                                // a normal instance field in newer ones.  Restricting this lookup
+                                // to final fields therefore leaves the native hairline visible.
                                 if (candidate.getType() != android.graphics.Paint.class
-                                        || !java.lang.reflect.Modifier.isFinal(candidate.getModifiers())
                                         || java.lang.reflect.Modifier.isStatic(candidate.getModifiers())) continue;
                                 candidate.setAccessible(true);
                                 Object value = candidate.get(list);

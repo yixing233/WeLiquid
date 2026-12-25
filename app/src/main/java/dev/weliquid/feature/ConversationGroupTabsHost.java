@@ -108,6 +108,9 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     }
 
     @Override public boolean onPreDraw() {
+        // The list can report isShown()==false while its pixels are still visible beneath the
+        // transparent/floating host. Hide the native hairline before any visibility early return.
+        HomeTopBarCards.hideConversationDivider(list);
         if (disposed) {
             if (wallpaperGuard.restore()) ConversationGroupCard.refreshGlass(card);
             hideTabs();
@@ -118,6 +121,9 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
             hideTabs();
             return true;
         }
+        // The native ConversationListView draws a hairline at the action-bar scroll offset.
+        // Group tabs are independently floated, so hide that host line whenever this overlay is
+        // visible, including when top-bar content-underlay mode is disabled.
         syncHeaderBackground();
         if (wallpaperGuard.hideForConversationList(list)) ConversationGroupCard.refreshGlass(card);
         View parent = (View) getParent();

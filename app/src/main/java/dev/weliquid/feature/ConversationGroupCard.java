@@ -66,7 +66,11 @@ final class ConversationGroupCard {
 
     /** (Re)applies the current material; called on mount and on every host refresh. */
     static void apply(View card) {
-        int mode = ChatGlassSurface.mode();
+        // Keep the group capsule opaque. Its glass sampler sees the ConversationListView
+        // scroll-offset hairline behind the card and reproduces that line through the middle
+        // of the tabs. The top and bottom cards can remain glass; this card must hide the host
+        // separator because it sits directly over the list.
+        int mode = ChatGlassSurface.PLAIN;
         STATES.put(card, FloatingHeaderStyle.applyCard(card, STATES.get(card), CORNER_DP, ELEVATION_DP,
                 mode, ChatGlassSurface.blurRadiusDp(mode)));
     }
