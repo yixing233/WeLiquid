@@ -9,7 +9,8 @@ final class GlassMaterialSettings {
     static final String[] COMPONENTS = {
             "navigation", "home_top", "moments_top", "native_top", "conversation_tabs", "plus_menu",
             "chat_header", "chat_footer", "chat_panels", "chat_voice", "chat_multiselect", "chat_toolbar",
-            "message_menu", "conversation_menu", "message_cards", "message_voice"
+            "message_menu", "conversation_menu", "message_cards", "message_voice",
+            "conversation_cards", "moments_cards", "page_cards"
     };
     private static final Map<String, GlassMaterialSettings> OVERRIDES = new HashMap<>();
     private static long revision;

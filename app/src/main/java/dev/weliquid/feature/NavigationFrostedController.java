@@ -123,13 +123,19 @@ final class NavigationFrostedController {
         if(pager.getRootView()!=root||nativeBar.getRootView()!=root||!pager.isShown()||!pager.isAttachedToWindow()
                 ||!nativeBar.isAttachedToWindow()||pager.getWindowToken()==null||!pager.getWindowToken().equals(root.getWindowToken())
                 ||!pager.getWindowToken().equals(nativeBar.getWindowToken()))return false;
-        ArrayDeque<View> queue=new ArrayDeque<>();queue.add(root);
-        Rect visible=new Rect();
-        for(int visited=0;!queue.isEmpty()&&visited<1024;visited++){
-            View view=queue.removeFirst();
-            if(!view.isShown()||view.getAlpha()<=0f)continue;
-            if(CHATTING.equals(view.getClass().getName())&&view.getGlobalVisibleRect(visible))return false;
-            if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;if(queue.size()+group.getChildCount()>1024)return false;for(int i=0;i<group.getChildCount();i++)queue.addLast(group.getChildAt(i));}
+        // A sliding chat can coexist with the pager. Exclude that subtree from the home scan.
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int visited = 0; !queue.isEmpty() && visited < 1024; visited++) {
+            View view = queue.removeFirst();
+            // Page contents grow while adjacent tabs are attached. Their rows are not
+            // part of the window ownership check; path() validates each mask separately.
+            if (view == pager || !view.isShown() || view.getAlpha() <= 0f
+                    || CHATTING.equals(view.getClass().getName())) continue;
+            if (view instanceof ViewGroup group) {
+                if (queue.size() + group.getChildCount() > 1024) return false;
+                for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
+            }
         }
         return queue.isEmpty();
     }
@@ -148,12 +154,15 @@ final class NavigationFrostedController {
                 ||!view.getWindowToken().equals(pager.getWindowToken()))return null;
         for(View current=view;current!=null;current=parent(current))if(CHATTING.equals(current.getClass().getName()))return null;
         String relation;
-        if(descends(view,pager))relation="pager-descendant";
+        boolean pageMask = descends(view, pager);
+        if (pageMask) relation="pager-descendant";
         else if(descends(pager,view))relation="pager-ancestor";
         else if(homeRoot!=pager.getRootView()&&descends(view,homeRoot))relation="home-sibling";
         else return null;
         Rect visible=new Rect();
-        if(!view.getGlobalVisibleRect(visible))return null;
+        // A translated page can be fully clipped but retain its display list on re-entry.
+        if (!pageMask && !view.getGlobalVisibleRect(visible)) return null;
+        if (view.getWidth() <= 0 || view.getHeight() <= 0) return null;
         int[] position=new int[2];view.getLocationInWindow(position);
         Rect strip=new Rect(position[0],position[1]+view.getHeight()-Math.min(bottom,view.getHeight()),position[0]+view.getWidth(),position[1]+view.getHeight());
         pager.getLocationInWindow(position);
@@ -162,7 +171,8 @@ final class NavigationFrostedController {
         int start=end-Math.max(nativeBar.getHeight(),Math.round(96*pager.getResources().getDisplayMetrics().density));
         if(overlay!=null&&overlay.getRootView()==pager.getRootView()&&overlay.getHeight()>0&&parent(overlay)!=null){View parent=parent(overlay);parent.getLocationInWindow(position);start=position[1]+overlay.getTop()-parent.getScrollY();end=Math.max(end,start+overlay.getHeight());}
         if(nativeBar.getHeight()>0){nativeBar.getLocationInWindow(position);int nativeEnd=position[1]+nativeBar.getHeight();if(nativeEnd>start&&position[1]<end){start=Math.min(start,position[1]);end=Math.max(end,nativeEnd);}}
-        return strip.left<right&&strip.right>left&&strip.top<end&&strip.bottom>start?relation:null;
+        boolean aligned = pageMask || (strip.left < right && strip.right > left);
+        return aligned && strip.top < end && strip.bottom > start ? relation : null;
     }
 
     private static View parent(View view){return view.getParent() instanceof View?(View)view.getParent():null;}

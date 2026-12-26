@@ -1,6 +1,6 @@
 package dev.weliquid.feature;
 
-import android.animation.ValueAnimator;
+
 import android.app.Activity;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -37,7 +37,7 @@ import java.util.WeakHashMap;
 
 import dev.weliquid.xposed.XC_MethodHook;
 import dev.weliquid.xposed.XposedBridge;
-import dev.weliquid.xposed.XposedHelpers;
+
 import dev.weliquid.WexStore;
 
 /**
@@ -276,6 +276,27 @@ final class HomeTopBarCards {
     }
 
     private static void installOverlayGuard() {
+        // WeChat can repaint the action bar after pre-draw when leaving Me.
+        try {
+            Method background = View.class.getDeclaredMethod("setBackgroundDrawable", Drawable.class);
+            XposedBridge.hookMethod(background, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    View toolbar = activeToolbar;
+                    if (!enabled || !overlayContent || toolbar == null || toolbar.getParent() != param.thisObject
+                            || !(param.args[0] instanceof android.graphics.drawable.ColorDrawable fill)
+                            || !isMainThread()) return;
+                    for (Session session : SESSIONS.values()) {
+                        if (session.toolbarRef.get() != toolbar || session.cards == null || !session.cards.transparent) continue;
+                        Activity activity = session.activityRef.get();
+                        if (activity == null || ChatWindowInsetsCoordinator.isTopOwned(activity.getWindow())) return;
+                        session.clearedBar = new WeakReference<>((View) param.thisObject);
+                        session.barBackground = fill;
+                        param.args[0] = null;
+                        return;
+                    }
+                }
+            });
+        } catch (Throwable ignored) { }
         try {
             Class<?> overlayType = Class.forName("androidx.appcompat.widget.ActionBarOverlayLayout",
                     false, HostTargetResolver.hostClassLoader());
@@ -514,9 +535,8 @@ final class HomeTopBarCards {
         WeakReference<View> pagerRef, underlayPage;
         long nextScan;
         boolean holdingReveal;
-        int revealFrames;
         float originalTransitionAlpha;
-        ValueAnimator reveal;
+        float slideOffset;
         /** Frames still scanned unthrottled after the overlay was switched on, while the pages relayout. */
         int eager;
         boolean dumped;
@@ -677,16 +697,29 @@ final class HomeTopBarCards {
 
             View page = alignedPage(pager);
             if (page == null) {
-                if (reveal != null) holdReveal(toolbar);
-                revealFrames = 0;
+                // Follow Discover in both directions, including a cancelled swipe.
+                int width = pager.getWidth() - pager.getPaddingLeft() - pager.getPaddingRight();
+                int x = pager.getScrollX();
+                if (width > 0 && x > 2 * width && x < 3 * width) {
+                    cards.preview.extend();
+                    cards.showPreview(true);
+                    slideToolbar(toolbar, 2 * width - x);
+                    finishReveal(toolbar);
+                } else {
+                    cards.showPreview(false);
+                    slideToolbar(toolbar, 0);
+                }
                 return false;
             }
+            slideToolbar(toolbar, 0);
             int slot = (page.getLeft() - pager.getPaddingLeft()) / page.getWidth();
+            if (slot == 2 && holdingReveal) cards.preview.extend();
+            cards.showPreview(slot == 2 && (holdingReveal || cards.preview.active())
+                    && (cards.left.isEmpty() || cards.rightButtons.size() < 2));
             if (underlayPage == null || underlayPage.get() != page) {
                 underlayPage = new WeakReference<>(page);
                 nextScan = 0L;
                 eager = Math.max(eager, 2);
-                revealFrames = 0;
                 cards.refreshGlass();
             }
             // Only the fourth home page owns its header. An empty toolbar elsewhere can be
@@ -695,57 +728,34 @@ final class HomeTopBarCards {
                 holdReveal(toolbar);
                 releaseOnScreen();
                 return false;
-            } else if (shown && !cards.empty()) {
+            }
+            finishReveal(toolbar);
+            if (shown && !cards.empty()) {
                 if (underlayDrifted(page, bar)) {
                     nextScan = 0L;
                     eager = Math.max(eager, 2);
                 }
-                boolean mutated = underlay(activity, content, bar, page, slot);
-                if (holdingReveal && reveal == null && selectedPage(pager, slot)) {
-                    // Let the inset pass lay out the destination before the glass samples it.
-                    if (revealFrames++ == 0 || revealFrames < 4 && (page.isLayoutRequested() || toolbar.isLayoutRequested()))
-                        toolbar.postInvalidateOnAnimation();
-                    else revealToolbar(toolbar);
-                }
-                return mutated;
-            } else {
-                nextScan = 0L;
-                revealFrames = 0;
-                return false;
+                return underlay(activity, content, bar, page, slot);
             }
+            nextScan = 0L;
+            return false;
         }
 
-        private static boolean selectedPage(View pager, int slot) {
-            try { return ((Number) XposedHelpers.callMethod(pager, "getCurrentItem")).intValue() == slot; }
-            catch (RuntimeException | LinkageError unavailable) { return true; }
+        private void slideToolbar(View toolbar, float offset) {
+            if (slideOffset == offset) return;
+            if (toolbar != null) toolbar.setTranslationX(toolbar.getTranslationX() - slideOffset + offset);
+            slideOffset = offset;
         }
 
         private void holdReveal(View toolbar) {
-            if (reveal != null) { reveal.cancel(); reveal = null; }
             if (!holdingReveal) originalTransitionAlpha = toolbar.getTransitionAlpha();
             holdingReveal = true;
             if (toolbar.getTransitionAlpha() != 0f) toolbar.setTransitionAlpha(0f);
         }
 
-        private void revealToolbar(View toolbar) {
-            if (!ValueAnimator.areAnimatorsEnabled()) { finishReveal(toolbar); return; }
-            // Fade the native actions and the card drawable together, leaving host alpha alone.
-            ValueAnimator animation = ValueAnimator.ofFloat(0f, originalTransitionAlpha);
-            reveal = animation;
-            animation.setDuration(140L);
-            animation.addUpdateListener(frame -> {
-                if (reveal != frame) return;
-                if (frame.getAnimatedFraction() >= 1f) finishReveal(toolbar);
-                else toolbar.setTransitionAlpha((Float) frame.getAnimatedValue());
-            });
-            animation.start();
-        }
-
         private void finishReveal(View toolbar) {
-            if (reveal != null) { ValueAnimator animation = reveal; reveal = null; animation.cancel(); }
             if (holdingReveal && toolbar != null) toolbar.setTransitionAlpha(originalTransitionAlpha);
             holdingReveal = false;
-            revealFrames = 0;
         }
 
         private static View alignedPage(View pager) {
@@ -794,11 +804,14 @@ final class HomeTopBarCards {
                     if (overlayContent) syncUnderlay(toolbar, false);
                     return true;
                 }
+                boolean previewLanding = cards.preview.visible && slideOffset != 0;
                 boolean moved = cards.layout(toolbar);
                 boolean layoutMutated = overlayContent && syncUnderlay(toolbar, true);
+                if (overlayContent && !moved && !holdingReveal && slideOffset == 0 && !cards.empty())
+                    cards.preview.remember(a, toolbar, pagerRef == null ? null : pagerRef.get(), cards.left, cards.rightButtons);
                 if (moved) toolbar.invalidate();
                 settleGlass(toolbar);
-                if ((layoutMutated || titleMutated) && preDrawSkips < 2) {
+                if ((layoutMutated || titleMutated || previewLanding && slideOffset == 0) && preDrawSkips < 2) {
                     preDrawSkips++;
                     return false;
                 }
@@ -1279,14 +1292,16 @@ final class HomeTopBarCards {
             }
             windowHeader = null;
             View bar = clearedBar == null ? null : clearedBar.get();
+            View toolbar = toolbarRef.get();
+            if (cards != null && cards.transparent(false) && toolbar != null) toolbar.invalidateOutline();
             if (bar != null && bar.getBackground() == null && barBackground != null) bar.setBackground(barBackground);
             clearedBar = null; barBackground = null;
             lastBarBottom = Integer.MIN_VALUE; nextScan = 0L; eager = 0; preDrawSkips = 0;
             pagerRef = underlayPage = null;
-            View toolbar = toolbarRef.get();
             finishReveal(toolbar);
+            slideToolbar(toolbar, 0);
+            if (cards != null) cards.preview.clear();
             if (toolbar != null) toolbar.removeCallbacks(glassRetry);
-            if (cards != null && cards.transparent(false) && toolbar != null) toolbar.invalidateOutline();
         }
 
         /**
@@ -1437,6 +1452,7 @@ final class HomeTopBarCards {
         private boolean progressive;
         /** Backdrop owner for the band while the cards themselves are plain (no card sampler runs). */
         private ChatGlassSurface bandBackdrop;
+        private View wallpaperSource;
         private final int[] hostAt = new int[2], barAt = new int[2];
         private WeakReference<View> hiddenUpIndicator;
         private float hiddenUpIndicatorAlpha = 1f;
@@ -1490,6 +1506,14 @@ final class HomeTopBarCards {
 
         /** No card content at all: the bar of a page with its own full-height header ("我"). */
         boolean empty() { return left.isEmpty() && right.isEmpty(); }
+        final HomeActionPreview preview = new HomeActionPreview();
+        void showPreview(boolean value) {
+            if (preview.visible == value) return;
+            preview.visible = value;
+            invalidateSelf();
+        }
+
+
 
         /** Re-sample the backdrop now (the bar came back to rest after the host moved it). */
         void refreshGlass() {
@@ -2043,12 +2067,19 @@ final class HomeTopBarCards {
         }
 
         @Override public void draw(Canvas canvas) {
-            if (original != null && !transparent) original.draw(canvas);
             View host = glassHost();
+            View wallpaper = host == null || empty() && !preview.active() ? null : FeedCards.wallpaper(host);
+            if (wallpaper != wallpaperSource) {
+                wallpaperSource = wallpaper;
+                glass.backdrop(wallpaper, wallpaper);
+            }
+            if (wallpaper != null) FeedCards.drawWallpaper(canvas, host, wallpaper, true);
+            else if (original != null && !transparent) original.draw(canvas);
             boolean dark = host != null && SettingsTheme.isDark(host.getContext());
             // The "我" page has no cards and its own header image up to the window top: no band.
-            if (transparent && progressive && host != null && !empty()) drawBand(canvas, host, dark);
-            if (left.isEmpty() && right.isEmpty()) return;
+            if (wallpaper == null && transparent && progressive && host != null && !empty()) drawBand(canvas, host, dark);
+            if (host != null) preview.draw(canvas, host, left.isEmpty(), rightButtons.size() < 2);
+            if (empty()) return;
             float radius = Math.max(left.height(), right.height()) / 2f;
             String signature = mode + ":" + blur + ":" + dark + ":" + radius;
             if (!signature.equals(configured)) {

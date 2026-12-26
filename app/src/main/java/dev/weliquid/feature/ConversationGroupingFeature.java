@@ -232,6 +232,11 @@ public final class ConversationGroupingFeature {
         return name instanceof String ? (String) name : null;
     }
 
+    static boolean pinned(Object conversation) {
+        Object flag = field(conversation, "field_flag", "flag");
+        return flag instanceof Number number && (number.longValue() & (1L << 62)) != 0;
+    }
+
     static int unread(Object value) {
         Object normal = field(value, "field_unReadCount", "unReadCount");
         Object muted = field(value, "field_unReadMuteCount", "unReadMuteCount");

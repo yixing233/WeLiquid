@@ -24,6 +24,13 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         NO_INTERSECTION, NO_BACKGROUND, SURFACE, TREE_BUDGET, UNSAFE_BOUNDS, CAPTURE_FAILED, RETRY_WAIT }
     private static final int TREE_BUDGET = 768, LOG_BUDGET = 12;
     private WeakReference<View> sourceRef, contentRef;
+    private WeakReference<View> wallpaper = new WeakReference<>(null);
+
+    void wallpaper(View image) {
+        if (wallpaper.get() == image) return;
+        wallpaper = new WeakReference<>(image);
+        sourceContentChanged();
+    }
     private final WeakReference<View> consumerRef;
     private final WeakReference<View> excludedRef;
     private RenderNode sourceNode = new RenderNode("WeLiquid-home-backdrop");
@@ -433,6 +440,8 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
                             && contains(visible, requested)) { opaque = true; break; }
                 }
                 // An oversized parent is not evidence of real pixels below a short content view.
+                View image = wallpaper.get();
+                if (!opaque && image != null && windowVisible(image, visible) && contains(visible, requested)) opaque = true;
                 if (!opaque && (!windowVisible(content, visible) || !contains(visible, requested))) return Reason.NO_BACKGROUND;
             }
             return hasUncapturableSurface(source, consumer);
@@ -505,6 +514,16 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
                 background.setBounds(0, 0, view.getWidth(), view.getHeight());
                 background.draw(capture);
             } finally { background.setBounds(bounds); capture.restoreToCount(save); }
+        }
+        // The wallpaper is a decor sibling, outside the pager's render tree.
+        View image = wallpaper.get();
+        if (image != null && image.isShown()) {
+            image.getLocationInWindow(childPosition);
+            int layer = capture.save();
+            try {
+                capture.translate(childPosition[0] - sourcePosition[0], childPosition[1] - sourcePosition[1]);
+                image.draw(capture);
+            } finally { capture.restoreToCount(layer); }
         }
         content.getLocationInWindow(childPosition);
         int save = capture.save();

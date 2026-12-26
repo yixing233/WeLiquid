@@ -43,7 +43,10 @@ def constant(name, value):
 
 def adapt_lens(value):
     # radiusAt tests quadrants around zero; render-node coordinates have an offset.
-    return value.replace("radiusAt(coord, cornerRadii)", "radiusAt(centeredCoord, cornerRadii)")
+    value = value.replace("radiusAt(coord, cornerRadii)", "radiusAt(centeredCoord, cornerRadii)")
+    # On a capsule the entire medial axis has a zero gradient. Sample it without refraction.
+    return value.replace("-sd >= refractionHeight",
+                         "-sd >= min(refractionHeight, min(halfSize.x, halfSize.y) - 0.5)")
 
 
 def main():
@@ -77,6 +80,11 @@ def main():
     for name, value in values.items():
         digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
         generated = adapt_lens(value) if name in ("LENS", "LENS_DISPERSION") else value
+        if name == "BLOOM_DUAL":
+            generated = value.replace("float2 dir = normalize(coord.xy - corner.xy);",
+                                      "float2 delta = coord.xy - corner.xy;\n"
+                                      "    if (dot(delta, delta) < 0.0001) return float3(0.0, 0.0, -1.0);\n"
+                                      "    float2 dir = normalize(delta);")
         output += "    // " + name + " SHA-256: " + digest + "\n" + constant(name, generated) + "\n"
         print(name, len(value), digest)
     output += "}\n"

@@ -12,15 +12,10 @@ import java.util.LinkedHashMap;
 import dev.weliquid.WexStore;
 
 /**
- * 全屏壁纸蒙层（TabBgDrawHook 那套）的图片。
+ * 首页与全局背景共用的壁纸图片缓存。
  *
  * 来源：DecorView 全屏 ImageView 蒙层的方案参照 WeKit 的
  * `features/items/beautify/ApplyGlobalBackground.kt`（GPL-3.0）。
- *
- * 现状说明（已与用户确认）：
- *  - 真正生效的是 TabBgDrawHook 在 DecorView 上加的全屏 ImageView，不是「四页背景」的分页方案；
- *  - 之前这个蒙层没有更换入口、也无法调不透明度；
- *  - 扫一扫/拍摄/聊天页不该出现蒙层（已由 TabBgDrawHook.isExcludedPage 过滤）。
  *
  * 这里提供单一全局壁纸（key = tab_bg_global），四页共用一张，换图只改这一处。
  */
@@ -28,8 +23,9 @@ public final class GlobalWallpaper {
 
     public static final String KEY_PATH = "tab_bg_global";
     private static final String KEY_ALPHA = "tab_bg_alpha_0";
-    private static final int DEFAULT_ALPHA = 70;
-    private static final int MAX_CACHED_BITMAPS = 4;
+    private static final int DEFAULT_ALPHA = 255;
+    private static final int MAX_CACHED_BITMAPS = 2;
+    private static final long MAX_IMAGE_PIXELS = 12_600_000L;
     private static final int TAG_BITMAP_KEY = 0x7E000222;
 
     private static final LinkedHashMap<String, CachedBitmap> BITMAPS =
@@ -72,7 +68,7 @@ public final class GlobalWallpaper {
         return new BitmapDrawable(anyView.getResources(), bitmap);
     }
 
-    /** 供新全局背景蒙层按路径加载位图（带缓存与失败置空）。 */
+    /** 按路径加载位图，加载失败时清空。 */
     public static synchronized void loadInto(ImageView view, String path) {
         applyTo(view, path);
     }
@@ -162,7 +158,9 @@ public final class GlobalWallpaper {
             BitmapFactory.decodeFile(clean, bounds);
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inSampleSize = 1;
-            while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2560) {
+            // Keep portrait wallpapers at native resolution, including 1440p and 4K.
+            while ((long) (bounds.outWidth / options.inSampleSize) * (bounds.outHeight / options.inSampleSize)
+                    > MAX_IMAGE_PIXELS || Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 8192) {
                 options.inSampleSize *= 2;
             }
             decoded = BitmapFactory.decodeFile(clean, options);

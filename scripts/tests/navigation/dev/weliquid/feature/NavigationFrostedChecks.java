@@ -83,6 +83,18 @@ public final class NavigationFrostedChecks {
         Home tokenHome=new Home();FrostedContentView wrongToken=tokenHome.frosted(tokenHome.branch,115);
         tokenHome.nativeBar.setWindowTokenForTest(new Object());tokenHome.controller.refresh();
         check(wrongToken.bottom==115,"native bar with wrong window token excluded");
+        Home sliding = new Home();
+        FrostedContentView page = sliding.frosted(sliding.pager, 207);
+        sliding.controller.refresh();
+        page.layout(-1080, 0, 0, 2400);
+        for (int i = 0; i < 1025; i++) sliding.pager.addView(new View(sliding.activity));
+        sliding.controller.refresh();
+        check(page.bottom == 0, "offscreen page retains suppression while neighboring tabs populate");
+        page.layout(0, 0, 1080, 2400);
+        sliding.controller.refresh();
+        check(page.bottom == 0 && page.writes == 1, "return to messages never restores the native strip");
+        sliding.controller.release();
+        check(page.bottom == 207, "release restores original bottom after paging");
         Home large=new Home();FrostedContentView unbounded=large.frosted(large.branch,180);
         for(int i=0;i<1025;i++)large.branch.addView(new View(large.activity));
         large.controller.refresh();check(unbounded.bottom==180,"incomplete ownership scan fails closed");
@@ -137,7 +149,7 @@ public final class NavigationFrostedChecks {
         home.active=true;home.controller.refresh();check(view.bottom==0,"resume reacquires");
         ChattingUILayout chat=new ChattingUILayout(home.activity);chat.layout(0,0,1080,2400);home.decor.addView(chat);
         FrostedContentView chatting=home.frosted(chat,200);
-        home.controller.refresh();check(view.bottom==180&&chatting.bottom==200,"chat entry restores home and leaves chat blur");
+        home.controller.refresh();check(view.bottom==0&&chatting.bottom==200,"sliding chat keeps the home strip clear and leaves chat blur intact");
         home.controller.beforeDraw(chatting);check(chatting.writes==0,"chat branch never acquired");
         chat.setVisibility(View.GONE);home.controller.refresh();check(view.bottom==0,"return from chat reacquires home");
         home.active=false;home.controller.release();check(view.bottom==180,"disable restores");

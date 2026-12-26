@@ -2105,6 +2105,25 @@ public final class MomentsTopBarChecks {
             ChatWindowInsetsCoordinator.topOwned = false;
         }
 
+        View me = new View(activity);
+        pager.addView(me);
+        me.layout(3600, 0, 4800, 2670);
+        pager.setCurrentItem(3);
+        listener.onPreDraw();
+        check(toolbar.getTransitionAlpha() == 0f, "Me owns its header");
+        pager.offset = -600;
+        listener.onPreDraw();
+        check(toolbar.getTransitionAlpha() == 1f && toolbar.getTranslationX() == -600f,
+                "Discover toolbar follows content halfway through swipe");
+        pager.offset = 0;
+        listener.onPreDraw();
+        check(toolbar.getTransitionAlpha() == 0f && toolbar.getTranslationX() == 0f,
+                "cancelled swipe restores Me without a displaced toolbar");
+        pager.setCurrentItem(2);
+        listener.onPreDraw();
+        check(toolbar.getTransitionAlpha() == 1f && toolbar.getTranslationX() == 0f,
+                "direct switch shows Discover toolbar without a delayed fade");
+
         // 2. Entering Discover ("发现"): host setText("发现") + setVisibility(VISIBLE) on existing and new title views
         //    must stay INVISIBLE from the very first call (zero 1-frame flash).
         pager.setCurrentItem(2);

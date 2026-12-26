@@ -173,6 +173,14 @@ final class FloatingHeaderStyle {
         /** Align and refine the back-button unread count badge so it sits inside the left capsule pill. */
         void alignBackBadge() {
             android.widget.TextView badge = backBadge(decoration.backHost);
+            // A visible count can be empty between two native setText calls.
+            // Keep its styling and capsule through a short rebind, never recreate the arrow.
+            if (badge == null && backBadge != null && backBadge.badge.isShown()
+                    && backBadge.badge.getParent() != null && System.nanoTime() < decoration.badgeUntil) {
+                decoration.holdBadge = true;
+                return;
+            }
+            decoration.holdBadge = false;
             if (badge == null) {
                 if (backBadge != null) {
                     backBadge.restore();
@@ -189,6 +197,7 @@ final class FloatingHeaderStyle {
             if (density <= 0f) density = 1f;
             boolean dark = SettingsTheme.isDark(root.getContext());
             backBadge.align(root, badgeIconRect, density, dark);
+            decoration.badgeUntil = System.nanoTime() + 120_000_000L;
         }
 
         /** Center each visible right-action icon inside its circular pill card. */
@@ -393,19 +402,11 @@ final class FloatingHeaderStyle {
                 decoration.backIcon(view, iconRect);
                 float center=iconRect.isEmpty()?decoration.bounds(view).centerX():iconRect.centerX();
                 float h=decoration.root.getHeight();
-                if (backBadge(view) != null) {
-                    float d = decoration.root.getResources().getDisplayMetrics().density;
-                    if (d <= 0f) d = 1f;
-                    float targetCenter = Math.min(h / 2f, Math.max(20f * d, h * 0.42f));
-                    if (!iconRect.isEmpty()) {
-                        targetCenter = Math.min(h / 2f, Math.max(targetCenter, iconRect.width() / 2f));
-                    }
-                    delta = targetCenter - center;
-                } else {
-                    delta = h / 2f - center;
-                }
+                // Keep the arrow anchored while WeChat clears/rebinds the unread label.
+                // Window coordinates are integer pixels; never feed fractional error back.
+                delta = h / 2f - center;
             }
-            float next=current+delta;
+            float next=current+(Math.abs(delta) <= .5f ? 0 : Math.round(delta));
             if(current!=next)view.setTranslationX(next);
             applied=next;
         }
@@ -458,7 +459,7 @@ final class FloatingHeaderStyle {
                         + Math.max(9.5f * density, Math.min(iconRect.width() / 2f, 11f * density));
                 float nativeLeft = curLeft - curTx + originalTx;
                 if (nativeLeft > desiredLeft) {
-                    nextTx = originalTx + (desiredLeft - nativeLeft);
+                    nextTx = Math.abs(desiredLeft - curLeft) <= .5f ? curTx : curTx + Math.round(desiredLeft - curLeft);
                 }
             }
             if (Math.abs(nextTx - curTx) > 0.25f) {
@@ -472,7 +473,7 @@ final class FloatingHeaderStyle {
             if (Math.abs(curTy - appliedTy) >= 0.1f) originalTy = curTy;
             float dy = root.getHeight() / 2f - curCy;
             float nextTy = curTy + dy;
-            if (Math.abs(dy) > 0.25f) {
+            if (Math.abs(dy) > 0.5f) {
                 badge.setTranslationY(nextTy);
                 appliedTy = nextTy;
             } else {
@@ -1389,6 +1390,9 @@ final class FloatingHeaderStyle {
         /** The title does not fit the centred pill: span everything between the circles. */
         boolean wide;
         final View backHost,titleHost,menuHost;
+        long badgeUntil;
+        boolean holdBadge;
+        float badgeWidth;
         WeakReference<View> backdropRef = new WeakReference<>(null);
         int corner,gap,elevation,shadowPadding,offsetX,offsetY,windowY,bandTopReach,bandLeft,bandWidth; float strokeWidth; int strokeColor;
         SeparatedDecoration(android.content.Context context,RelativeLayout root,View[] parts){super(context);this.root=root;setLayerType(LAYER_TYPE_HARDWARE,null);setClickable(false);backHost=parts[0];titleHost=parts[1];menuHost=parts[2];stroke.setStyle(android.graphics.Paint.Style.STROKE);}
@@ -1476,7 +1480,8 @@ final class FloatingHeaderStyle {
             float diameter=h,space=gap*d;
             // Left pill/capsule follows WeKit: anchored on the visible back icon, expanding
             // smoothly to enclose the unread count badge when present.
-            backPill(root, backHost, left);
+            if (backPill(root, backHost, left)) badgeWidth = left.width();
+            else if (holdBadge && badgeWidth > h) left.set(0, 0, badgeWidth, h);
             // Right circles follow WeKit: only visible menu actions reserve title width; empty
             // action slots (kept across style switches by the host) must not squeeze the title.
             right.setEmpty();menuActions(menuHost,diameter);

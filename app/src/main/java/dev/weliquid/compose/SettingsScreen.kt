@@ -502,6 +502,25 @@ private fun RangeRow(row: Setting.Range, initial: Int, state: SettingsState, ena
 private fun PickRow(row: Setting.Pick, current: String, enabled: Boolean, onSelect: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge)
+        if (row.key == "bubble_mode") {
+            row.options.chunked(2).forEach { options ->
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    options.forEachIndexed { index, (value, label) ->
+                        SegmentedButton(
+                            selected = value == current,
+                            onClick = { onSelect(value) },
+                            enabled = enabled,
+                            shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        ) { Text(label, style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+            }
+            return@Column
+        }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             row.options.forEachIndexed { index, (value, label) ->
                 SegmentedButton(

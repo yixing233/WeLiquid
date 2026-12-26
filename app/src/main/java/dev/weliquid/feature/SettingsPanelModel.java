@@ -22,10 +22,10 @@ final class SettingsPanelModel {
     private static final String LOG_PATH = "/sdcard/Android/media/com.tencent.mm/Mdl/log.txt";
     /** 24 小时内有过日志写入视为已激活（与旧 AboutCard 的判定一致）。 */
     private static final long ACTIVE_WINDOW_MS = 24L * 60 * 60 * 1000;
-    /** 四页蒙层的不透明度共用一个值，与 TabBgDrawHook 的读取口径一致。 */
+    /** 首页四页共用壁纸不透明度。 */
     private static final String TAB_ALPHA_PREFIX = "tab_bg_alpha_";
     private static final String TAB_ALPHA_KEY = TAB_ALPHA_PREFIX + "0";
-    private static final int TAB_ALPHA_DEFAULT = 70;
+    private static final int TAB_ALPHA_DEFAULT = 255;
 
     final Bundle values = new Bundle();
     final Map<String, Function<String, String>> writers = new HashMap<>();
@@ -51,6 +51,17 @@ final class SettingsPanelModel {
         flag("tool_pay", true);
         flag("tool_friend", true);
         flag("conversation_filter_enabled", false);
+        flag("conversation_cards_enabled", false, FeedCards::refresh);
+        flag("device_card_enabled", false, FeedCards::refresh);
+        flag("fold_card_enabled", false, FeedCards::refresh);
+        flag("mini_search_enabled", false, FeedCards::refresh);
+        flag("forward_sheet_enabled", false, InteractionGlass::refresh);
+        flag("sheet_glass_enabled", false, InteractionGlass::refresh);
+        flag("sheet_motion_enabled", false, InteractionGlass::refresh);
+        flag("delete_card_enabled", false, InteractionGlass::refresh);
+        number("conversation_cards_corner_dp", 16, 0, 40, FeedCards::refresh);
+        flag("moments_cards_enabled", true, FeedCards::refresh);
+        number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);
         flag("bottom_bar_enabled", false, () -> NavigationBarFeature.refresh());
         flag("home_side_panel_enabled", false);
         flag("top_profile_enabled", false);
@@ -204,8 +215,9 @@ final class SettingsPanelModel {
         });
         flag("global_bg_transparent_status_bar", false, GlobalBackgroundFeature::refresh);
 
-        // ---------- 全屏壁纸（首页四页蒙层） ----------
+        // ---------- 首页四页壁纸 ----------
         flag("tab_bg_enabled", false, HomeWallpaperFeature::refresh);
+        flag("tab_bg_original", true, HomeWallpaperFeature::refresh);
         image(GlobalWallpaper.KEY_PATH);
         values.putString("tab_bg_alpha", String.valueOf(tabAlphaPercent()));
         writers.put("tab_bg_alpha", requested -> {
@@ -271,6 +283,8 @@ final class SettingsPanelModel {
         MessageMenuCard.refresh();
         PlusMenuCard.refresh();
         ChatMessageCards.refresh();
+        FeedCards.refresh();
+        DiscoverPageCards.refresh();
         if (BubbleSettings.enabled() && BubbleSettings.isGlass(BubbleSettings.mode()) && LiquidGlassSettings.bubbleFollowsGlobal()) BubbleApply.refresh();
     }
 
@@ -394,7 +408,7 @@ final class SettingsPanelModel {
         return BubbleSettings.readInt(key, def, min, max);
     }
 
-    /** 蒙层不透明度：存的是 0–255，面板显示 0–100%。 */
+    /** 壁纸不透明度存为 0–255，面板显示 0–100%。 */
     private static int tabAlphaPercent() {
         int alpha = BubbleSettings.readInt(TAB_ALPHA_KEY, TAB_ALPHA_DEFAULT, 0, 255);
         return Math.round(alpha * 100f / 255f);

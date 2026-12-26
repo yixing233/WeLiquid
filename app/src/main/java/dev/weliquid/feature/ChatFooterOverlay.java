@@ -96,24 +96,27 @@ final class ChatFooterOverlay {
     }
 
     int inputHeight(View panel) {
+        return inputHeight(footer, panel, input(footer));
+    }
+
+    static int inputHeight(View footer, View panel, View anchor) {
         View voice = ChatVoiceInputPanel.find(footer);
         // Voice input is a direct child with its own native slide animation.
         // Its translation must not move the footer's reserved geometry too.
         if (voice != null) return Math.min(footer.getHeight(), voice.getTop() + voice.getHeight());
-        View anchor = input(footer);
         int footerHeight = footer.getHeight();
         if (!(footer instanceof ViewGroup) || anchor == null || footerHeight <= 0) return 0;
         boolean panelShown = panel != null && panel.isShown() && panel.getHeight() > 0;
         boolean panelCollapsed = panel == null || (!panel.isShown() && panel.getHeight() <= 0);
-        int panelTop = panelShown ? bounds(panel).top : 0;
-        int card = 0, pad = Math.round(10f * density());
+        int panelTop = panelShown ? bounds(footer, panel).top : 0;
+        int card = 0, pad = Math.round(10f * footer.getResources().getDisplayMetrics().density);
         View shownHost = null;
         for (View row = anchor; row != null && row != footer;
              row = row.getParent() instanceof View ? (View) row.getParent() : null) {
             if (!row.isShown()) continue;
             if (shownHost == null) shownHost = row;
             if (contains(row, panel)) continue;
-            card = Math.max(card, bandBottom(row, footerHeight, panelTop, panelCollapsed, pad));
+            card = Math.max(card, bandBottom(footer, row, footerHeight, panelTop, panelCollapsed, pad));
         }
         if (card == 0) {
             View host = shownHost != null ? shownHost : footer;
@@ -124,7 +127,7 @@ final class ChatFooterOverlay {
                     if (!child.isShown() || contains(child, panel)
                             || PANEL.equals(child.getClass().getName())
                             || APP.equals(child.getClass().getName())) continue;
-                    card = Math.max(card, bandBottom(child, footerHeight, panelTop, panelCollapsed, pad));
+                    card = Math.max(card, bandBottom(footer, child, footerHeight, panelTop, panelCollapsed, pad));
                 }
             }
         }
@@ -139,14 +142,14 @@ final class ChatFooterOverlay {
         return false;
     }
 
-    private int bandBottom(View view, int footerHeight, int panelTop, boolean panelCollapsed, int pad) {
-        Rect rect = bounds(view);
+    private static int bandBottom(View footer, View view, int footerHeight, int panelTop, boolean panelCollapsed, int pad) {
+        Rect rect = bounds(footer, view);
         if (rect.bottom <= 0 || (panelTop > 0 && rect.bottom > panelTop)) return 0;
         if (rect.bottom < footerHeight) return Math.min(footerHeight, rect.bottom + pad);
         return panelCollapsed && rect.bottom == footerHeight ? footerHeight : 0;
     }
 
-    private Rect bounds(View child) {
+    private static Rect bounds(View footer, View child) {
         Rect result = new Rect();
         child.getDrawingRect(result);
         ((ViewGroup) footer).offsetDescendantRectToMyCoords(child, result);
@@ -208,7 +211,7 @@ final class ChatFooterOverlay {
         if (card <= 0) return awaitGeometry();
         Geometry next = new Geometry();
         next.height = footer.getHeight(); next.card = card; next.mode = mode; next.open = open;
-        next.visible = open ? Math.max(card, bounds(panel).bottom) : card;
+        next.visible = open ? Math.max(card, bounds(footer, panel).bottom) : card;
         next.panelHeight = open ? panel.getHeight() : 0;
         next.gap = Math.round(gapDp * density()); next.side = Math.round(sideDp * density());
         View host = footer.getParent() instanceof View ? (View) footer.getParent() : footer;
@@ -326,7 +329,7 @@ final class ChatFooterOverlay {
             restorePanelClip(); clippedPanel = panel; originalPanelClip = panel.getClipBounds();
         }
         Rect next = new Rect();
-        next.right = panel.getWidth(); next.bottom = Math.max(0, visibleHeight() - bounds(panel).top);
+        next.right = panel.getWidth(); next.bottom = Math.max(0, visibleHeight() - bounds(footer, panel).top);
         if (!sameClip(ownedPanelClip, next)) {
             ownedPanelClip = next; panel.setClipBounds(next);
         }

@@ -25,8 +25,8 @@ import dev.weliquid.WexStore;
 /**
  * Activity 级全局背景（移植自 WeKit `ApplyGlobalBackground.kt`，GPL-3.0）。
  *
- * 在每个 Activity 的 DecorView 上维护单一全屏 ImageView 蒙层：
- *  - 黑名单页面（媒体/拍摄/扫描/相册等）不加蒙层；
+ * 在 Activity 的内容下方放置全屏壁纸。
+ *  - 跳过媒体、拍摄、扫描、相册等页面；
  *  - 图片查看器附着时临时隐藏；
  *  - 不透明度 1–80%，支持透明状态栏与清除图片。
  */
@@ -38,7 +38,7 @@ public final class GlobalBackgroundFeature {
     static final String KEY_STATUS_BAR = "global_bg_transparent_status_bar";
 
     static final int MIN_OPACITY = 1;
-    static final int MAX_OPACITY = 80;
+    static final int MAX_OPACITY = 100;
     static final float DEFAULT_OPACITY = 0.10f;
 
     private static final String TAG = "WEX: 全局背景: ";
@@ -186,7 +186,7 @@ public final class GlobalBackgroundFeature {
         try {
             ImageView overlay = findOverlay(decor);
             if (overlay == null) {
-                overlay = new ImageView(activity);
+                overlay = new WallpaperUnderlay(activity);
                 overlay.setTag(OVERLAY_TAG);
                 overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 overlay.setClickable(false);
@@ -195,7 +195,8 @@ public final class GlobalBackgroundFeature {
                 overlay.setLayoutParams(new ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT));
-                overlay.setElevation(100f);
+                // LauncherUI resolves startup views from the original decor child at index zero.
+                overlay.setTranslationZ(-2f);
                 decor.addView(overlay);
             }
             OVERLAYS.put(activity, new WeakReference<ImageView>(overlay));
@@ -205,18 +206,15 @@ public final class GlobalBackgroundFeature {
                 return;
             }
             overlay.setVisibility(ATTACHED_IMAGE_VIEWS.isEmpty() ? View.VISIBLE : View.INVISIBLE);
-            overlay.setAlpha(opacity());
+            overlay.setImageAlpha(Math.round(opacity() * 255f));
             overlay.setTag(TAG_URI_KEY, path);
-            if (decor.getChildCount() > 0 && decor.getChildAt(decor.getChildCount() - 1) != overlay) {
-                overlay.bringToFront();
-            }
             if (transparentStatusBar()) {
                 applyStatusBar(activity);
             } else {
                 restoreStatusBar(activity);
             }
         } catch (Throwable error) {
-            log("应用蒙层失败 " + error.getClass().getSimpleName());
+            log("应用壁纸失败 " + error.getClass().getSimpleName());
         }
     }
 
@@ -266,7 +264,7 @@ public final class GlobalBackgroundFeature {
         return null;
     }
 
-    /** 图片查看器等 MultiTouchImageView 附着时隐藏蒙层，全部离开后恢复。 */
+    /** 图片查看器等 MultiTouchImageView 附着时隐藏壁纸，全部离开后恢复。 */
     static void onImageViewAttached(View view, Activity activity) {
         synchronized (ATTACHED_IMAGE_VIEWS) {
             ATTACHED_IMAGE_VIEWS.add(view);

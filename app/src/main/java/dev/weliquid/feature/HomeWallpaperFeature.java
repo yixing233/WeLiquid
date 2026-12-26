@@ -28,7 +28,7 @@ import dev.weliquid.xposed.XC_MethodHook;
 import dev.weliquid.xposed.XposedBridge;
 import dev.weliquid.WexStore;
 
-/** First-level home wallpaper overlay on LauncherUI; hides while a chat is open. */
+/** First-level home wallpaper below the LauncherUI content. */
 public final class HomeWallpaperFeature {
     static final String KEY_ENABLED = "tab_bg_enabled";
     static final String OVERLAY_TAG = "wex_tab_bg_overlay";
@@ -138,6 +138,7 @@ public final class HomeWallpaperFeature {
             boolean enabled = isEnabled();
             String path = enabled ? GlobalWallpaper.homePath() : "";
             int alpha = enabled ? GlobalWallpaper.readAlpha() : 0;
+            if (enabled && WexStore.INSTANCE.getBool("tab_bg_original", true)) alpha = 255;
             if (!enabled || path.length() == 0 || alpha <= 0) {
                 if (removeOverlay(activity)) {
                     logState(activity, "removed");
@@ -148,7 +149,10 @@ public final class HomeWallpaperFeature {
             boolean scopedHomeHost = mountHost != decor;
             if (!scopedHomeHost && !isHomeForeground(activity, decor)) {
                 ImageView existing = findOverlay(decor, activity);
+                // The launcher flips its chat flag at the start of the slide. Retain the
+                // wallpaper beneath the moving chat until the home list leaves the screen.
                 if (existing != null && existing.getVisibility() != View.GONE) {
+                    if (existing instanceof WallpaperUnderlay image && image.homeListVisible()) return;
                     existing.setVisibility(View.GONE);
                 }
                 logState(activity, "hidden-chat");
@@ -156,7 +160,7 @@ public final class HomeWallpaperFeature {
             }
             ImageView overlay = findOverlay(decor, activity);
             if (overlay == null) {
-                overlay = new ImageView(activity);
+                overlay = new WallpaperUnderlay(activity);
                 overlay.setTag(OVERLAY_TAG);
                 overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 overlay.setClickable(false);
@@ -165,7 +169,7 @@ public final class HomeWallpaperFeature {
                 overlay.setLayoutParams(new ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT));
-                overlay.setElevation(100f);
+                overlay.setTranslationZ(-1f);
                 mountHost.addView(overlay);
                 OVERLAYS.put(activity, new WeakReference<>(overlay));
             } else {
@@ -182,11 +186,8 @@ public final class HomeWallpaperFeature {
                 logState(activity, "decode-failed");
                 return;
             }
-            overlay.setAlpha(alpha / 255f);
+            overlay.setImageAlpha(alpha);
             if (overlay.getVisibility() != View.VISIBLE) overlay.setVisibility(View.VISIBLE);
-            if (mountHost.getChildCount() > 0 && mountHost.getChildAt(mountHost.getChildCount() - 1) != overlay) {
-                overlay.bringToFront();
-            }
             logState(activity, "shown:" + alpha + ":" + path + (scopedHomeHost ? ":scoped" : ""));
         } catch (Throwable error) {
             log("应用失败 " + error.getClass().getSimpleName());
@@ -205,6 +206,9 @@ public final class HomeWallpaperFeature {
     }
 
     private static ViewGroup findMountHost(Activity activity, ViewGroup decor) {
+        ImageView previous = findOverlay(decor, activity);
+        if (previous instanceof WallpaperUnderlay image && image.homeListVisible()
+                && image.getParent() instanceof ViewGroup host && host.getRootView() == decor) return host;
         View content = activity.findViewById(android.R.id.content);
         for (View current = content; current != null;
              current = current.getParent() instanceof View ? (View) current.getParent() : null) {
@@ -294,7 +298,11 @@ public final class HomeWallpaperFeature {
                 if (chatVisible(view, bounds)) return true;
                 continue;
             }
-            if (is(view.getClass(), "android.widget.AbsListView")) continue;
+            // ChattingUILayout is a sibling of the home pager. Its list rows can
+            // otherwise exhaust the search budget and falsely signal an open chat.
+            if (is(view.getClass(), "android.widget.AbsListView")
+                    || is(view.getClass(), "androidx.recyclerview.widget.RecyclerView")
+                    || is(view.getClass(), "com.tencent.mm.ui.mogic.WxViewPager")) continue;
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
                 if (queue.size() + group.getChildCount() > 192) return true;
@@ -315,6 +323,12 @@ public final class HomeWallpaperFeature {
         return true;
     }
 
+    private static void revealCached(Activity activity) {
+        WeakReference<ImageView> ref = OVERLAYS.get(activity);
+        ImageView cached = ref == null ? null : ref.get();
+        if (cached != null && cached.getParent() != null) cached.setVisibility(View.VISIBLE);
+    }
+
     private static void hookHostTransitions(Activity activity) {
         bindHome(activity);
         ClassLoader loader = activity.getClassLoader();
@@ -331,7 +345,15 @@ public final class HomeWallpaperFeature {
                     }
                 }
             };
-            XposedBridge.hookAllMethods(launcher, "closeChatting", launcherEvent);
+            XposedBridge.hookAllMethods(launcher, "closeChatting", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (Looper.myLooper() != Looper.getMainLooper() || !isEnabled()) return;
+                    if (param.thisObject instanceof Activity target) revealCached(target);
+                }
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof Activity target) sync(target);
+                }
+            });
             XposedBridge.hookAllMethods(launcher, "onSettle", launcherEvent);
             Class<?> home = Class.forName("com.tencent.mm.ui.HomeUI", false, loader);
             XC_MethodHook homeEvent = new XC_MethodHook() {
@@ -442,6 +464,11 @@ public final class HomeWallpaperFeature {
             if (owner == null || owner.isDestroyed() || owner.isFinishing()) {
                 stop();
                 return;
+            }
+            if (!shown && Looper.myLooper() == Looper.getMainLooper()) {
+                Window window = owner.getWindow();
+                if (window != null && window.getDecorView() instanceof ViewGroup decor
+                        && isHomeForeground(owner, decor)) revealCached(owner);
             }
             MAIN.post(() -> apply(owner));
         }

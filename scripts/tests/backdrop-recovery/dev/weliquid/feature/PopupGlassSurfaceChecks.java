@@ -43,6 +43,20 @@ public final class PopupGlassSurfaceChecks {
         View same=new View();PopupGlassSurface recursive=new PopupGlassSurface(same,same);
         recursive.configure(false,1f);recursive.setBounds(0,0,200,80);recursive.draw(new Canvas());
         check(same.drawCalls==0,"same-window root guarded against self capture");recursive.dispose();
+        int before=source.drawCalls;
+        class Sheet extends PopupGlassSurface {
+            boolean available;
+            Sheet(View panel,View host){super(panel,host);}
+            @Override boolean record(View host,android.graphics.RecordingCanvas c){return available;}
+        }
+        Sheet sheet=new Sheet(owner,source);
+        sheet.configure(false,1f,true);sheet.setBounds(0,0,400,150);
+        Canvas waiting=new Canvas();sheet.draw(waiting);
+        check(waiting.renderedNodes.isEmpty(),"no transparent or stale frame while awaiting snapshot");
+        sheet.available=true;sheet.invalidateBackdrop();Canvas loaded=new Canvas();sheet.draw(loaded);
+        check(!loaded.renderedNodes.isEmpty(),"sheet uses glass even when message menu is plain");
+        check(source.drawCalls==before,"sheet never replays host view hierarchy");
+        sheet.dispose();
         System.out.println("GREEN popup glass: "+checks+" assertions (GPU command checks)");
     }
 }

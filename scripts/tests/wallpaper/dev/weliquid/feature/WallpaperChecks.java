@@ -32,6 +32,10 @@ public final class WallpaperChecks {
         if (!ok) throw new AssertionError(msg);
     }
 
+    static final class ConversationListView extends android.widget.ListView {
+        ConversationListView(android.content.Context context) { super(context); }
+    }
+
     public static void main(String[] args) throws Throwable {
         Path tempDir = Files.createTempDirectory("weliquid-wallpaper-img-");
         Path homeImg = tempDir.resolve("tab_bg_global.png");
@@ -54,7 +58,20 @@ public final class WallpaperChecks {
         launcher.useGate = true;
         launcher.chatOpen = false;
         ViewGroup launcherDecor = (ViewGroup) launcher.getWindow().getDecorView();
-        View homePager = new View(launcher);
+        ViewGroup homePager = new ConversationListView(launcher);
+        var pageFill = new android.graphics.drawable.ColorDrawable(0xffededed);
+        homePager.setBackground(pageFill);
+        View icon = new View(launcher);
+        icon.setBackground(pageFill);
+        ViewGroup header = new ViewGroup(launcher);
+        header.setBackground(pageFill);
+        homePager.addView(header);
+        ViewGroup row = new ViewGroup(launcher);
+        ViewGroup panel = new ViewGroup(launcher);
+        panel.setBackground(pageFill);
+        panel.addView(icon);
+        row.addView(panel);
+        homePager.addView(row);
         launcherDecor.addView(homePager);
 
         MainSettingsUI settingsAct = new MainSettingsUI();
@@ -71,15 +88,32 @@ public final class WallpaperChecks {
         store.putBool(HomeWallpaperFeature.KEY_ENABLED, true);
         store.putString(GlobalWallpaper.KEY_PATH, homeImg.toString());
         GlobalWallpaper.writeAlpha(70);
+        store.putBool("tab_bg_original", false);
         HomeWallpaperFeature.refresh();
         Handler.drain();
 
         ImageView homeOverlay = (ImageView) launcherDecor.findViewWithTag(HomeWallpaperFeature.OVERLAY_TAG);
         check(homeOverlay != null && homeOverlay.getVisibility() == View.VISIBLE
                         && homeOverlay.getScaleType() == ImageView.ScaleType.CENTER_CROP
-                        && homeOverlay.elevation == 100f && !homeOverlay.clickable && !homeOverlay.focusable,
+                        && launcherDecor.getChildAt(0) == homePager && homeOverlay.translationZ < 0f
+                        && !homeOverlay.clickable && !homeOverlay.focusable,
                 "HomeWallpaperFeature live refresh mounts non-interactive full-screen ImageView on LauncherUI");
-        check(Math.abs(homeOverlay.getAlpha() - 70f / 255f) < 0.01f,
+        check(homePager.getBackground() != pageFill && icon.getBackground() == pageFill,
+                "wallpaper clears the list surface and preserves icons");
+        check(header.getBackground() == pageFill && panel.getBackground() != pageFill,
+                "keep pull header opaque while clearing nested conversation panels");
+        panel.setBackground(pageFill);
+        ((WallpaperUnderlay) homeOverlay).onPreDraw();
+        check(panel.getBackground() != pageFill && icon.getBackground() == pageFill,
+                "rebinding a conversation without layout clears restored panel backgrounds");
+        int beforeSlide = homePager.invalidations;
+        homePager.x = -480;
+        ((WallpaperUnderlay) homeOverlay).onPreDraw();
+        homePager.x = 0;
+        ((WallpaperUnderlay) homeOverlay).onPreDraw();
+        ((WallpaperUnderlay) homeOverlay).onPreDraw();
+        check(homePager.invalidations == beforeSlide + 2, "refresh both slide and final position, then stop");
+        check(homeOverlay.getImageAlpha() == 70,
                 "HomeWallpaperFeature sets alpha=70/255");
         check(settingsAct.getWindow().getDecorView().findViewWithTag(HomeWallpaperFeature.OVERLAY_TAG) == null
                         && scanAct.getWindow().getDecorView().findViewWithTag(HomeWallpaperFeature.OVERLAY_TAG) == null,
@@ -92,15 +126,20 @@ public final class WallpaperChecks {
                 "identical home wallpaper bitmap is not redundantly reassigned on focus change");
 
         // 3. Repeated opacity adjustments must ALL take effect (regression for old OVERLAYS.clear() bug).
+        store.putBool("tab_bg_original", true);
+        HomeWallpaperFeature.refresh();
+        Handler.drain();
+        check(homeOverlay.getImageAlpha() == 255, "original mode bypasses saved wallpaper attenuation");
+        store.putBool("tab_bg_original", false);
         GlobalWallpaper.writeAlpha(128);
         HomeWallpaperFeature.refresh();
         Handler.drain();
-        check(Math.abs(homeOverlay.getAlpha() - 128f / 255f) < 0.01f,
+        check(homeOverlay.getImageAlpha() == 128,
                 "first HomeWallpaperFeature opacity update applies");
         GlobalWallpaper.writeAlpha(200);
         HomeWallpaperFeature.refresh();
         Handler.drain();
-        check(Math.abs(homeOverlay.getAlpha() - 200f / 255f) < 0.01f,
+        check(homeOverlay.getImageAlpha() == 200,
                 "second HomeWallpaperFeature opacity update also applies without losing tracked overlay");
 
         // 4. Same-path photo replacement reloads fresh BitmapDrawable immediately on refresh().
@@ -118,8 +157,11 @@ public final class WallpaperChecks {
         check(homeOverlay.getVisibility() == View.GONE,
                 "entering chat inside LauncherUI hides home wallpaper overlay");
 
+        XposedBridge.dispatchBefore(LauncherUI.class, "closeChatting", launcher);
+        check(homeOverlay.getVisibility() == View.VISIBLE, "first slide frame has wallpaper before chat flag flips");
         launcher.chatOpen = false;
         XposedBridge.dispatchAfter(LauncherUI.class, "closeChatting", launcher);
+        check(homeOverlay.getVisibility() == View.VISIBLE, "home wallpaper returns before queued callbacks");
         Handler.drain();
         check(homeOverlay.getVisibility() == View.VISIBLE,
                 "closing chat restores home wallpaper overlay");
@@ -173,7 +215,7 @@ public final class WallpaperChecks {
         XposedBridge.dispatchAfter(Activity.class, "onResume", scopedLauncher);
         ImageView scopedOverlay = (ImageView) scopedDecor.findViewWithTag(HomeWallpaperFeature.OVERLAY_TAG);
         check(scopedOverlay != null && scopedOverlay.getParent() == huh
-                        && huh.getChildAt(huh.getChildCount() - 1) == scopedOverlay
+                        && huh.getChildAt(0) == abOverlay && scopedOverlay.translationZ < 0f
                         && ucp.getChildAt(ucp.getChildCount() - 1) == chatHost,
                 "scoped LauncherUI mounts home wallpaper at top of huh home container, strictly below TestTimeForChatting");
         // Opening embedded chat keeps wallpaper VISIBLE inside huh so it never flashes off while sliding away.
@@ -208,6 +250,8 @@ public final class WallpaperChecks {
         Handler.drain();
         check(launcherDecor.findViewWithTag(HomeWallpaperFeature.OVERLAY_TAG) == null,
                 "alpha=0 removes home wallpaper overlay cleanly");
+        check(panel.getBackground() == pageFill, "restore nested conversation panels");
+        check(homePager.getBackground() == pageFill, "removing wallpaper restores the list surface");
 
         GlobalWallpaper.writeAlpha(160);
         store.putString(GlobalWallpaper.KEY_PATH, homeImg.toString());
@@ -232,11 +276,13 @@ public final class WallpaperChecks {
 
         ImageView globalHome = (ImageView) launcherDecor.findViewWithTag("mdl_global_bg_overlay");
         ImageView globalSet = (ImageView) settingsAct.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay");
+        check(launcherDecor.getChildAt(0) == homePager && globalHome.translationZ < 0,
+                "global wallpaper preserves native startup child indices");
         check(globalHome != null && globalSet != null,
                 "GlobalBackgroundFeature mounts overlay on LauncherUI and secondary MainSettingsUI");
         check(scanAct.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") == null,
                 "GlobalBackgroundFeature skips blacklisted BaseScanUI");
-        check(Math.abs(globalSet.getAlpha() - 0.35f) < 0.01f
+        check(Math.abs(globalSet.getImageAlpha() / 255f - 0.35f) < 0.01f
                         && settingsAct.getWindow().getStatusBarColor() == 0,
                 "GlobalBackgroundFeature sets configured opacity and transparent status bar");
 

@@ -4,6 +4,9 @@ import android.view.View;
 
 public class ListView extends AdapterView {
     public Object adapter;
+    private boolean headerDividers = true;
+    public boolean areHeaderDividersEnabled() { return headerDividers; }
+    public void setHeaderDividersEnabled(boolean enabled) { headerDividers = enabled; }
     public int headers = 1, visiblePosition = 1, firstTop, selection = -1, selections, stops;
     public boolean flinging;
     public Runnable onStop;

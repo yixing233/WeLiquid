@@ -75,8 +75,8 @@ final class NavigationBarViews {
                 session.bar.syncForeground();
                 if (!started) session.bar.lifecycleStarted = false;
                 session.bar.updateVisibility();
-                if (started) { session.bar.syncSelected(); session.frosted.refresh(); }
-                else session.frosted.release();
+                if (started) session.bar.syncSelected();
+                session.frosted.refresh();
             }
         }
     }
@@ -267,8 +267,8 @@ final class NavigationBarViews {
                 @Override public View nativeBar() { return nativeRef.get(); }
                 @Override public View overlay() { return bar; }
                 @Override public boolean active() {
-                    return !disposed && nativeOwned && config.enabled && config.floating && bar.lifecycleStarted
-                            && NavigationBarFeature.resumed(activity());
+                    // LauncherUI still draws behind the entering/leaving Activity after onPause.
+                    return !disposed && nativeOwned && config.enabled && config.floating && bar.isAttachedToWindow();
                 }
             }, NavigationBarFeature::log);
             nativeBar.addOnAttachStateChangeListener(nativeListener);
@@ -551,6 +551,9 @@ final class NavigationBarViews {
             updateNavigationSpace();
             syncForeground();
             GestureNavigationApply.inspect(this);
+            ViewGroup nativeBar = session.nativeRef.get();
+            if (session.nativeOwned && session.config.floating && nativeBar != null
+                    && nativeBar.getVisibility() != GONE) session.ownNativeBar();
             session.frosted.refresh();
             View pager = session.pagerRef.get();
             if (pager == null || !pager.isAttachedToWindow()) return true;
@@ -565,6 +568,7 @@ final class NavigationBarViews {
                     catch (RuntimeException error) { NavigationBarFeature.log("底栏重新挂载失败 " + error.getClass().getSimpleName()); session.dispose(); }
                 });
             }
+            sampler.wallpaper(session.config.floating && session.config.backdrop ? WallpaperUnderlay.find(this) : null);
             if (!pointerDown) syncSelected();
             if (!session.nativeOwned && !hidden && isShown() && getWidth() > 0 && getHeight() > 0 && getAlpha() > 0f) {
                 session.ownNativeBar(); session.frosted.refresh();

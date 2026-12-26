@@ -288,6 +288,21 @@ public final class ChatFooterHookChecks {
     }
 
     private static void delayedDiscovery() throws Throwable {
+        enable(true);
+        LauncherUI previous = new LauncherUI();
+        root(previous).attach();
+        resume(previous);
+        Handler.drain();
+        ChattingUI incoming = new ChattingUI();
+        root(incoming).attach();
+        ChatFooter replacement = new ChatFooter(incoming);
+        root(incoming).addView(replacement, margins(0,0,0,0));
+        resume(incoming);
+        Handler.finish();
+        check(replacement.attachListeners.size() == 1, "pending launcher retry cannot block notification window discovery");
+        stop(incoming);
+        stop(previous);
+
         enable(true); ChattingUI activity = new ChattingUI(); ViewGroup root = root(activity); root.attach();
         resume(activity); Handler.drain(); check(Handler.pending() == 1, "missing footer schedules one bounded retry");
         ChatFooter footer = new ChatFooter(activity); root.addView(footer, margins(0,0,0,0));

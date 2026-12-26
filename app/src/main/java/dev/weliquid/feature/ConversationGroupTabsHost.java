@@ -29,12 +29,15 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     private ViewTreeObserver observer;
     private MotionEvent down;
     private boolean forwarding, horizontal, disposed;
+    private boolean suppressedHeaderDividers;
     private int headerIndex;
+    private int sampledWindowX = Integer.MIN_VALUE;
+    private int restingTop = Integer.MAX_VALUE;
     private final int slop;
     private final OnAttachStateChangeListener listListener = new OnAttachStateChangeListener() {
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) {
-            dividerGuard.restore();
+            restoreDividers();
             // Home can stay detached while a conversation is open. Removing its header here
             // changes the native row offsets and forces a second mount on return.
             WeakReference<ListView> ref = new WeakReference<>(list);
@@ -97,7 +100,7 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     @Override protected void onDetachedFromWindow() {
         if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
         observer = null;
-        dividerGuard.restore();
+        restoreDividers();
         wallpaperGuard.restore();
         if (down != null) down.recycle(); down = null;
         super.onDetachedFromWindow();
@@ -115,14 +118,20 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
                 && getParent() instanceof ViewGroup && getParent() == list.getParent();
         // The list can report hidden during a pull while its hairline still shows through the glass.
         if (mounted) {
-            if (dividerGuard.hide(list)) ConversationGroupCard.refreshGlass(card);
-        } else dividerGuard.restore();
+            // ListView draws header dividers independently of the host Paint.
+            boolean headerLine = list.areHeaderDividersEnabled();
+            if (headerLine) {
+                list.setHeaderDividersEnabled(false);
+                suppressedHeaderDividers = true;
+            }
+            if (dividerGuard.hide(list) || headerLine) ConversationGroupCard.refreshGlass(card);
+        } else restoreDividers();
         if (!mounted || !list.isShown()) {
             if (wallpaperGuard.restore()) ConversationGroupCard.refreshGlass(card);
             hideTabs();
             return true;
         }
-        syncHeaderBackground();
+
         if (wallpaperGuard.hideForConversationList(list)) ConversationGroupCard.refreshGlass(card);
         View parent = (View) getParent();
         parent.getLocationInWindow(parentPosition);
@@ -143,6 +152,12 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
         }
         int viewportTop = top;
         if (headerShown) { header.getLocationInWindow(headerPosition); top = pinned ? Math.max(top, headerPosition[1]) : headerPosition[1]; }
+        if (headerShown) {
+            if (list.getFirstVisiblePosition() == 0) restingTop = Math.min(restingTop, top);
+            boolean pulling = actionBar.getAlpha() < 1f || list.getScrollY() < 0
+                    || (list.getFirstVisiblePosition() == 0 && top > restingTop);
+            syncHeaderBackground(pulling);
+        }
         int width = list.getWidth() - list.getPaddingLeft() - list.getPaddingRight();
         if (getLayoutParams().width != width) { getLayoutParams().width = width; requestLayout(); }
         setX(listPosition[0] + list.getPaddingLeft() - parentPosition[0] + parent.getScrollX());
@@ -156,18 +171,34 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
             // Hidden while the pull-down page was open: its glass must not keep the plain fallback.
             boolean wasHidden = getVisibility() != VISIBLE || getAlpha() <= 0f;
             setAlpha(actionBar == null ? 1f : actionBar.getAlpha()); setVisibility(VISIBLE);
-            if (wasHidden) ConversationGroupCard.refreshGlass(card);
+            // The list and its overlay move together, but the wallpaper stays in the window.
+            int windowX = listPosition[0] + list.getPaddingLeft();
+            if (wasHidden || sampledWindowX != windowX) {
+                sampledWindowX = windowX;
+                ConversationGroupCard.refreshGlass(card);
+            }
         }
         return true;
     }
 
-    private void syncHeaderBackground() {
+    private void restoreDividers() {
+        dividerGuard.restore();
+        if (suppressedHeaderDividers) {
+            list.setHeaderDividersEnabled(true);
+            suppressedHeaderDividers = false;
+        }
+    }
+
+    private void syncHeaderBackground(boolean pulling) {
         // ConversationListView.onDraw paints a purple pull-transition wash underneath its
         // rows. Our native header needs the same backing as those rows; leaving it transparent
         // exposes that wash both on screen and in the floating card's live glass capture.
         Drawable background = list.getBackground(), current = header.getBackground();
-        if (background instanceof ColorDrawable) {
-            int color = ((ColorDrawable) background).getColor();
+        int color = background instanceof ColorDrawable fill ? fill.getColor() : 0;
+        if (FeedCards.wallpaper(list) != null) color = 0;
+        else if (pulling && (color >>> 24) != 255)
+            color = SettingsTheme.isDark(getContext()) ? 0xff191919 : 0xffededed;
+        if (color != 0) {
             if (!(current instanceof ColorDrawable) || ((ColorDrawable) current).getColor() != color)
                 header.setBackgroundColor(color);
         } else if (current != null) header.setBackground(null);
@@ -217,7 +248,7 @@ final class ConversationGroupTabsHost extends FrameLayout implements ViewTreeObs
     void dispose() {
         if (disposed) return;
         disposed = true;
-        dividerGuard.restore();
+        restoreDividers();
         wallpaperGuard.restore();
         ConversationGroupCard.release(card);
         list.removeOnAttachStateChangeListener(listListener);

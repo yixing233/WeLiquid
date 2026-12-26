@@ -229,6 +229,8 @@ public final class FloatingChatFooterFeature {
                     if (!(param.thisObject instanceof Activity) || param.hasThrowable()) return;
                     Activity activity = (Activity) param.thisObject;
                     if (!chatActivity(activity)) return;
+                    // A notification may enter a new window before the old one pauses.
+                    cancelDiscovery();
                     resumedActivity = new WeakReference<>(activity);
                     logEntry(param);
                     // Even an inherited base onResume may run before host inflation finishes.
@@ -794,9 +796,10 @@ public final class FloatingChatFooterFeature {
                 boolean supported = scroll == footer.getParent()
                         && scroll instanceof android.widget.LinearLayout
                         && footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams;
-                fitState = fitState(footer);
+                View input = ChatFooterOverlay.input(footer);
+                fitState = fitState(footer, input);
                 boolean useOverlay = supported && panelHooksReady() && !panelFailed
-                        && fitState != FitState.TOO_SMALL && ChatFooterOverlay.input(footer) != null;
+                        && fitState != FitState.TOO_SMALL && input != null;
                 if (useOverlay && overlay == null) overlay = new ChatFooterOverlay(footer);
                 if (!useOverlay && overlay != null) releaseOverlay();
                 if (fitState == FitState.INPUT_FITS) panelFitFailures = 0;
@@ -878,7 +881,7 @@ public final class FloatingChatFooterFeature {
         /** A short freeform/split window cannot host the whole floating card; signed
          *  margins would push most of it outside the window and leave a clipped block.
          *  Keep the native tree whenever the floating card cannot fit the host. */
-        private FitState fitState(View footer) {
+        private FitState fitState(View footer, View input) {
             View host = footer.getParent() instanceof View ? (View) footer.getParent() : null;
             // A host that has never been laid out has no geometry evidence at all;
             // its default bounds are not a short window. Only a real layout may
@@ -897,8 +900,8 @@ public final class FloatingChatFooterFeature {
             if (visible.width() < Math.round(160 * density) + side * 2) return FitState.TOO_SMALL;
             // Ignore the panel: it is compressed independently. Never use footer height
             // here because it can still include the panel that is about to collapse.
-            boolean hasInput = ChatFooterOverlay.input(footer) != null;
-            int card = hasInput ? new ChatFooterOverlay(footer).inputHeight(panel)
+            boolean hasInput = input != null;
+            int card = hasInput ? ChatFooterOverlay.inputHeight(footer, panel, input)
                     : FloatingFooterLayout.measuredSiblingsHeight(panel);
             if (hasInput ? card <= 0 : card < 0) return FitState.NOT_READY;
             int remaining = Math.max(0, FloatingFooterLayout.remainingBottom(host));
@@ -1599,7 +1602,7 @@ public final class FloatingChatFooterFeature {
         @Override public void onViewDetachedFromWindow(View view){
             try {
                 unwatch(); restore(true);
-                if (discovery != null && discovery.activityRef.get() == ChatToolbarLifecycle.findActivity(view.getContext())) cancelDiscovery();
+                // Discovery belongs to the decor. A replacement footer can arrive after this detach.
             } catch (Throwable error) { unavailable("detach", error); }
             // Keep the weak map entry while the footer owns this listener. Removing it
             // here would install a second State/listener on every reattach.

@@ -280,15 +280,7 @@ public final class MessageMenuCard {
                         if (view.isClickable()) state.setBackground(rowRipple());
                         else if (view instanceof ViewGroup) state.setBackground(null);
                     }
-                    if (view instanceof TextView && neutral(state.textColors.getDefaultColor())) {
-                        state.writtenText = ColorStateList.valueOf(ink);
-                        ((TextView) view).setTextColor(state.writtenText);
-                    }
-                    if (view instanceof ImageView && (state.iconColor == null || neutral(state.iconColor))) {
-                        state.writtenTint = ColorStateList.valueOf(ink);
-                        ((ImageView) view).setImageTintList(state.writtenTint);
-                        if (state.iconColor != null) setIconColor((ImageView) view, ink);
-                    }
+                    state.tint(ink);
                     if (view.getId() == 0x7f0946c8 || view.getId() == 0x7f0946c9)
                         state.setBackground(new ColorDrawable(dark ? 0x26FFFFFF : 0x1A000000));
                 }
@@ -355,7 +347,7 @@ public final class MessageMenuCard {
         catch (ReflectiveOperationException ignored) { }
     }
 
-    private static final class Saved {
+    static final class Saved {
         final View view;
         Drawable original;
         final float alpha;
@@ -373,6 +365,17 @@ public final class MessageMenuCard {
             if (view instanceof ImageView) {
                 try { iconColor = (Integer) view.getClass().getMethod("getIconColor").invoke(view); }
                 catch (ReflectiveOperationException ignored) { }
+            }
+        }
+        void tint(int ink) {
+            if (view instanceof TextView && neutral(textColors.getDefaultColor())) {
+                writtenText = ColorStateList.valueOf(ink);
+                ((TextView) view).setTextColor(writtenText);
+            }
+            if (view instanceof ImageView && (iconColor == null || neutral(iconColor))) {
+                writtenTint = ColorStateList.valueOf(ink);
+                ((ImageView) view).setImageTintList(writtenTint);
+                if (iconColor != null) setIconColor((ImageView) view, ink);
             }
         }
         void setBackground(Drawable drawable) {

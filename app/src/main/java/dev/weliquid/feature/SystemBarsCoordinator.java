@@ -178,7 +178,7 @@ final class SystemBarsCoordinator {
             if (posted && drawn) PENDING.remove(current);
             if (!target.getDecorView().isAttachedToWindow()) return;
             // The host may repaint the strip between callbacks, in either order.
-            matchNavigationBar(target, pageColor(current));
+            matchNavigationBar(target, current);
             if (beforeDraw) return;
             // Wallpaper changes can modify the view hierarchy, so keep them on the queue.
             if (LAUNCHER.equals(current.getClass().getName())) HomeWallpaperFeature.sync(current);
@@ -495,18 +495,19 @@ final class SystemBarsCoordinator {
     }
 
     static void refreshBottom(Window window, Activity activity) {
-        if (window != null && activity != null) matchNavigationBar(window, pageColor(activity));
+        if (window != null && activity != null) matchNavigationBar(window, activity);
     }
 
     @SuppressWarnings("deprecation")
-    static void matchNavigationBar(Window window, int surface) {
+    private static void matchNavigationBar(Window window, Activity activity) {
         if (window == null) return;
         WindowState state = WINDOWS.get(window);
         if (state == null) {
             state = new WindowState(window);
             WINDOWS.put(window, state);
         }
-        state.surface = surface;
+        state.surface = pageColor(activity);
+        state.momentsDetail = "com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI".equals(activity.getClass().getName());
         if (ChatWindowInsetsCoordinator.isBottomOwned(window) && state.observer == null) {
             final WeakReference<Window> owner = new WeakReference<>(window);
             state.observer = () -> {
@@ -530,8 +531,9 @@ final class SystemBarsCoordinator {
         boolean buttons = insets != null && insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0;
         // A transparent Window colour alone is not enough: gesture navigation has no tappable
         // buttons, and the EdgeToEdge wrapper draws its own strip from this same colour.
-        int color = (!buttons || ChatWindowInsetsCoordinator.shouldExposeBottom(window))
-                ? Color.TRANSPARENT : state.surface;
+        // The Moments detail list ends above the navigation inset, exposing the black window backing.
+        boolean fillStrip = state.momentsDetail || (buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window));
+        int color = fillStrip ? state.surface : Color.TRANSPARENT;
         if (state.applied) {
             if (window.getNavigationBarColor() != state.lastNavigation) state.navigation = window.getNavigationBarColor();
             if (window.getNavigationBarDividerColor() != state.lastNavigation) state.divider = window.getNavigationBarDividerColor();
@@ -634,7 +636,7 @@ final class SystemBarsCoordinator {
     private static final class WindowState {
         final WeakHashMap<View, WrapperState> wrapperColors = new WeakHashMap<>();
         int navigation, divider, appearance, surface;
-        boolean contrast, applied;
+        boolean contrast, applied, momentsDetail;
         int lastNavigation, lastAppearance;
         boolean lastContrast;
         android.view.ViewTreeObserver tree;

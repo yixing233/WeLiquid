@@ -73,10 +73,15 @@ public final class BubbleApply {
     private BubbleApply() {
     }
 
+    // WeChat 8.0.76: vw/vx/xf/xg share a call status label inside the message background.
+    private static boolean isCallBubble(View view) {
+        return view.getId() == 0x7f090f51 && view.findViewById(0x7f0910c0) != null;
+    }
+
     /** View.setBackground 的 after 回调，只登记原有消息气泡。 */
     public static void onBackground(Object object) {
         if (APPLYING.get() != null || !(object instanceof View)
-                || !BUBBLE_CLASS.equals(object.getClass().getName())) {
+                || (!BUBBLE_CLASS.equals(object.getClass().getName()) && !isCallBubble((View) object))) {
             return;
         }
         final View view = (View) object;
@@ -97,7 +102,7 @@ public final class BubbleApply {
             State state = STATES.get(view);
             Drawable background = view.getBackground();
             if (state == null) {
-                if (!(background instanceof StateListDrawable)) {
+                if (!(background instanceof StateListDrawable) && !(background != null && isCallBubble(view))) {
                     return;
                 }
                 state = new State(view);

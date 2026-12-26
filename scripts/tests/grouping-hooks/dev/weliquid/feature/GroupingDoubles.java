@@ -100,6 +100,9 @@ final class HostStageLog {
         events.add(component + " " + stage);
     }
 }
+final class FeedCards {
+    static android.view.View wallpaper(android.view.View host) { return null; }
+}
 final class SettingsTheme {
     static boolean dark;
     static boolean isDark(android.content.Context context) { return dark; }

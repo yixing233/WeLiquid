@@ -13,7 +13,7 @@ import android.view.View;
 import java.lang.ref.WeakReference;
 
 /** Samples a separate host window in screen coordinates, before drawing the popup's controls. */
-final class PopupGlassSurface extends Drawable {
+class PopupGlassSurface extends Drawable {
     private final WeakReference<View> owner, source;
     private final RenderNode backdrop = new RenderNode("WeLiquid-message-menu-backdrop");
     private final LiquidGlassLayer glass = new LiquidGlassLayer();
@@ -35,22 +35,37 @@ final class PopupGlassSurface extends Drawable {
         this.source = new WeakReference<>(source);
     }
 
-    void configure(boolean dark, float density) {
+    void configure(boolean dark, float density) { configure(dark, density, false); }
+
+    void configure(boolean dark, float density, boolean sheet) {
         this.density = density;
         radius = 18f * density;
-        mode = ChatGlassSurface.mode(component);
+        mode = sheet ? ChatGlassSurface.LIQUID : ChatGlassSurface.mode(component);
         blur = ChatGlassSurface.blurRadiusDp(component, mode) * density;
         opacity = ChatGlassSurface.opacity(component);
+        if (sheet) {
+            blur = Math.max(blur, 12f * density);
+            opacity = opacity < 0 ? 40 : Math.max(24, Math.min(65, opacity));
+        }
         color = dark ? 0xFF191919 : 0xFFF7F7F7;
         invalidateBackdrop();
     }
 
+    void minimumOpacity(int percent) { opacity = Math.max(opacity, percent); invalidateSelf(); }
+
     void invalidateBackdrop() { dirty = true; invalidateSelf(); }
+
+    void locate(View view, int[] out) { view.getLocationOnScreen(out); }
+
+    boolean record(View root, RecordingCanvas canvas) {
+        root.draw(canvas);
+        return true;
+    }
 
     void updatePosition() {
         View view = owner.get(), root = source.get();
         if (view == null || root == null || disposed) return;
-        view.getLocationOnScreen(at);
+        locate(view, at);
         root.getLocationOnScreen(sourceAt);
         int nextX = at[0] - sourceAt[0], nextY = at[1] - sourceAt[1];
         if (x != nextX || y != nextY || width != view.getWidth() || height != view.getHeight()) {
@@ -59,12 +74,14 @@ final class PopupGlassSurface extends Drawable {
         }
     }
 
+    Rect surfaceBounds() { return getBounds(); }
+
     @Override public void draw(Canvas canvas) {
         if (disposed) return;
         View view = owner.get(), root = source.get();
         if (view == null) return;
         updatePosition();
-        Rect b = getBounds();
+        Rect b = surfaceBounds();
         rect.set(b.left, b.top, b.right, b.bottom);
         visible.set(b);
         if (b.isEmpty()) return;
@@ -83,11 +100,11 @@ final class PopupGlassSurface extends Drawable {
                 RecordingCanvas recording = backdrop.beginRecording(w, h);
                 try {
                     recording.translate(padding - x - b.left, padding - y - b.top);
-                    root.draw(recording);
+                    ready = record(root, recording);
                 } finally { backdrop.endRecording(); }
-                ready = true; revision++;
+                if (ready) revision++;
             } catch (Throwable error) {
-                backdrop.discardDisplayList();
+                ready = false; backdrop.discardDisplayList();
                 if (!warned) NavigationBarFeature.log("消息菜单背景取样失败 " + error.getClass().getSimpleName());
                 warned = true;
             }
@@ -111,7 +128,7 @@ final class PopupGlassSurface extends Drawable {
     }
 
     @Override public void getOutline(Outline outline) {
-        Rect b = getBounds();
+        Rect b = surfaceBounds();
         outline.setRoundRect(b.left, b.top, b.right, b.bottom, radius);
     }
     @Override public void setAlpha(int value) { alpha = Math.max(0, Math.min(255, value)); invalidateSelf(); }

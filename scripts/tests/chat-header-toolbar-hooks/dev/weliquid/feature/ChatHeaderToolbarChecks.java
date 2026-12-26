@@ -567,6 +567,14 @@ public final class ChatHeaderToolbarChecks {
                             && Math.abs(badge.getTranslationY() - tyAfterOne) < 0.1f,
                     "badge alignment holds steady across repeated frames without drift");
 
+            float anchored = left.getTranslationX();
+            float countWidth = leftPill.width();
+            for (String count : new String[]{"", "3", "", "8", "9"}) {
+                badge.setText(count);
+                state = apply.invoke(null, header, state, corner, gap, elevation);
+                check(left.getTranslationX() == anchored && decorationOf(state) == decoration && leftPill.width() == countWidth,
+                        "unread rebind keeps the back arrow and decoration stable");
+            }
             // Multi-digit badge ("99+") widens the capsule further.
             float narrowRight = leftPill.right;
             badge.setText("99+");

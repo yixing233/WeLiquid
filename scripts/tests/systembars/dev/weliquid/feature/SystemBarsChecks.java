@@ -60,6 +60,22 @@ public final class SystemBarsChecks {
             System.out.println("GREEN: named wrapper without getter remains untouched; actual coordinator pair");return;
         }
         checkPageEntry();
+        for (int surface : new int[]{PAGE, 0xFF191919}) {
+            Activity detail = new com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI();
+            Window window = detail.getWindow();
+            EdgeToEdgeWrapperLayout wrapper = new EdgeToEdgeWrapperLayout(detail);
+            wrapper.id = android.R.id.content;
+            wrapper.background = new ColorDrawable(surface);
+            wrapper.color = 0xFF000000;
+            window.decor.addView(wrapper);
+            XposedBridge.call("onResume", detail);
+            window.decor.observer.draw();
+            window.decor.drain();
+            eq(surface, wrapper.color, "Moments detail wrapper covers gesture inset");
+            eq(surface, window.getNavigationBarColor(), "Moments detail uses the page surface");
+            SystemBarsCoordinator.restore(window);
+            eq(0xFF000000, wrapper.color, "restore original detail wrapper");
+        }
         int checks=0;
         Fixture f=new Fixture();ChatWindowInsetsCoordinator.acquire(f.activity,2);f.resume();
         eq(0,f.window.getNavigationBarColor(),"gesture Window transparent");checks++;

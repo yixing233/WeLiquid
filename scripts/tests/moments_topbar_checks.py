@@ -50,6 +50,8 @@ def main():
     replace("dev/weliquid/feature/ChatGlassSurface.java", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}", "public void stop(){stops++;running=false;source=null;}public void backdrop(android.view.View source,android.view.View content){this.source=source;}")
     replace("dev/weliquid/feature/ChatWindowInsetsCoordinator.java", "public static boolean isBottomOwned(android.view.Window w){return owned;}", "public static boolean topOwned;public static boolean isTopOwned(android.view.Window w){return topOwned;}public static boolean isBottomOwned(android.view.Window w){return owned;}")
     sources.update({
+        "dev/weliquid/feature/HomeActionPreview.java": "package dev.weliquid.feature; class HomeActionPreview { boolean visible; void clear(){visible=false;} void remember(android.app.Activity a,android.view.View v,android.view.View p, android.graphics.RectF r, java.util.List<android.graphics.RectF> b){} void extend(){} boolean active(){return visible;} void draw(android.graphics.Canvas c,android.view.View v, boolean left, boolean right){} }",
+
         "com/tencent/mm/plugin/forcenotify/ui/ForceNotifyAcceptUI.java": '''package com.tencent.mm.plugin.forcenotify.ui;
 public class ForceNotifyAcceptUI extends android.app.Activity {}''',
         "com/tencent/mm/framework/app/UIPageFragmentActivity.java": '''package com.tencent.mm.framework.app;
@@ -64,7 +66,7 @@ public class KindaPlatformLayout extends android.widget.LinearLayout {
 }''',
         "android/os/SystemClock.java": "package android.os;public class SystemClock {public static long uptime=1000L;public static long uptimeMillis(){return uptime;}}",
         "androidx/appcompat/widget/ActionBarOverlayLayout.java": "package androidx.appcompat.widget;public class ActionBarOverlayLayout extends android.view.ViewGroup {private boolean overlayMode;public ActionBarOverlayLayout(android.content.Context c){super(c);}public boolean isInOverlayMode(){return overlayMode;}public void setOverlayMode(boolean enabled){overlayMode=enabled;}}",
-        "com/tencent/mm/ui/base/CustomViewPager.java": "package com.tencent.mm.ui.base;public class CustomViewPager extends android.view.ViewGroup {private int current;public CustomViewPager(android.content.Context c){super(c);}public int getCurrentItem(){return current;}public void setCurrentItem(int item){current=item;}@Override public int getScrollX(){return current*getWidth();}}",
+        "com/tencent/mm/ui/base/CustomViewPager.java": "package com.tencent.mm.ui.base;public class CustomViewPager extends android.view.ViewGroup {private int current;public int offset;public CustomViewPager(android.content.Context c){super(c);}public int getCurrentItem(){return current;}public void setCurrentItem(int item){current=item;}@Override public int getScrollX(){return current*getWidth()+offset;}}",
         "com/tencent/mm/ui/FrostedContentView.java": "package com.tencent.mm.ui;public class FrostedContentView extends android.view.ViewGroup {public FrostedContentView(android.content.Context c){super(c);}}",
         "com/tencent/mm/ui/widget/EdgeToEdgeWrapperLayout.java": """package com.tencent.mm.ui.widget;
 public class EdgeToEdgeWrapperLayout extends android.widget.FrameLayout {
@@ -162,6 +164,11 @@ public class ImproveSnsTimelineUI extends android.app.Activity {
 }
 """,
     })
+    sources["dev/weliquid/feature/FeedCards.java"] = """package dev.weliquid.feature;
+final class FeedCards {
+    static android.view.View wallpaper(android.view.View host) { return null; }
+    static void drawWallpaper(android.graphics.Canvas canvas, android.view.View host, android.view.View image, boolean bar) {}
+}"""
     with tempfile.TemporaryDirectory(prefix="weliquid-moments-") as temp:
         temp = Path(temp)
         files = []

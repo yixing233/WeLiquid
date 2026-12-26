@@ -46,6 +46,13 @@ public final class BubbleFeature {
                 }
             });
             registered = true;
+            // XML sets the call background before its status label has been inflated.
+            XposedBridge.hookMethod(XposedHelpers.findMethodExact(viewClass, "onFinishInflate"), new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof View view && view.getId() == 0x7f090f51)
+                        BubbleApply.onBackground(view);
+                }
+            });
         } catch (Throwable t) {
             log("bubble hook fail: " + t.getMessage());
         }

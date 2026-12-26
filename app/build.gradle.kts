@@ -46,7 +46,9 @@ android {
 
     buildTypes {
         release {
-            if (keystoreFile.isFile) {
+            if (providers.gradleProperty("localUpgrade").orNull == "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            } else if (keystoreFile.isFile) {
                 signingConfig = signingConfigs.getByName("release")
             }
             isMinifyEnabled = providers.gradleProperty("mdlMinify").orNull?.toBoolean() ?: true

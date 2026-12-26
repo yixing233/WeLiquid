@@ -194,6 +194,7 @@ public class Canvas {
 "android/graphics/drawable/Drawable.java": r'''package android.graphics.drawable;
 import android.graphics.*;
 public class Drawable {
+    public Object getCallback() { return null; }
     private Rect bounds = new Rect();
     public void setBounds(int l, int t, int r, int b) { bounds = new Rect(l, t, r, b); }
     public Rect getBounds() { return bounds; }
@@ -246,6 +247,10 @@ public abstract class ViewOutlineProvider {
 import java.util.*;
 public class ViewTreeObserver {
     public interface OnPreDrawListener { boolean onPreDraw(); }
+    public interface OnGlobalLayoutListener { void onGlobalLayout(); }
+    public final List<OnGlobalLayoutListener> layouts = new ArrayList<>();
+    public void addOnGlobalLayoutListener(OnGlobalLayoutListener l) { layouts.add(l); }
+    public void removeOnGlobalLayoutListener(OnGlobalLayoutListener l) { layouts.remove(l); }
     public final List<OnPreDrawListener> listeners = new ArrayList<>();
     public boolean isAlive() { return true; }
     public void addOnPreDrawListener(OnPreDrawListener l) { listeners.add(l); }
@@ -569,6 +574,17 @@ public final class NavigationBarFeature {
     public static View mockPager;
     static View pager() { return mockPager; }
 }''',
+"dev/weliquid/feature/WallpaperGlass.java": """package dev.weliquid.feature;
+import android.graphics.*;
+import android.view.View;
+class WallpaperUnderlay { static View find(View v) { return HomeWallpaperFeature.enabled ? v : null; } }
+class FeedCards { static void drawWallpaper(Canvas c, View v, View image, boolean toolbar) {} }
+class WallpaperGlass extends android.graphics.drawable.Drawable {
+    WallpaperGlass(View v, String key, float radius, boolean dark) {}
+    static boolean available(View v) { return false; }
+    boolean paint(Canvas c, RectF r, Path p) { return false; }
+    void release() {}
+}""",
 "dev/weliquid/feature/HomeWallpaperFeature.java": r'''package dev.weliquid.feature;
 public final class HomeWallpaperFeature {
     public static boolean enabled = false;

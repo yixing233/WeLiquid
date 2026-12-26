@@ -296,6 +296,11 @@ public final class ConversationGroupingHookChecks {
         check(ConversationGroupingFeature.username(alias).equals("dummy-parent"), "parent preferred field before child alternate alias");
         CountRow map = new CountRow("dummy-map", 0); map.remove("field_unReadMuteCount");
         check(ConversationGroupingFeature.unread(map) == 0, "map missing key");
+        check(!ConversationGroupingFeature.pinned(map), "missing flags default to regular conversation");
+        map.put("field_flag", 4611686018427388123L);
+        check(ConversationGroupingFeature.pinned(map), "pinned with timestamp bits");
+        map.put("field_flag", 1798156800000L);
+        check(!ConversationGroupingFeature.pinned(map), "unpinning a reused model clears the tint");
         map.put("unReadMuteCount", 5);
         check(ConversationGroupingFeature.unread(map) == 5, "map absence cannot poison same-class keys");
         CountRow another = new CountRow("dummy-another", 9);
@@ -910,6 +915,7 @@ public final class ConversationGroupingHookChecks {
         host.onPreDraw();
         check(list.divider.getAlpha() == 0, "suppress the native hairline before the list visibility check");
         check(list.rowFill.getAlpha() == 255, "do not change an unrelated native paint");
+        check(!list.areHeaderDividersEnabled(), "hide the independent header divider");
         int invalidations = list.invalidations;
         host.onPreDraw();
         check(list.invalidations == invalidations, "unchanged frames do not invalidate the list");
@@ -927,6 +933,8 @@ public final class ConversationGroupingHookChecks {
         list.attachedForTest(false);
         host.onPreDraw();
         check(list.divider.getAlpha() == 190, "detached list regains its native alpha even while the overlay is attached");
+        check(list.areHeaderDividersEnabled(), "detach restores native header dividers");
+        list.setHeaderDividersEnabled(false);
         list.attachedForTest(true);
         host.onPreDraw();
         check(list.divider.getAlpha() == 0, "reattached list suppresses its divider again");
@@ -938,6 +946,7 @@ public final class ConversationGroupingHookChecks {
         check(list.divider.getAlpha() == 190, "disabling grouping restores the latest native alpha and stale callbacks leave it alone");
 
         ConversationDividerGuard home = new ConversationDividerGuard();
+        check(!list.areHeaderDividersEnabled(), "preserve host-disabled header dividers");
         ConversationDividerGuard groups = new ConversationDividerGuard();
         home.hide(list);
         groups.hide(list);
@@ -1019,6 +1028,16 @@ public final class ConversationGroupingHookChecks {
                 "an in-place night-theme change updates the header before drawing");
         list.setBackground(null); host.onPreDraw();
         check(header.getBackground() == null, "removed list background cannot leave an obsolete header fill");
+        list.setBackgroundColor(0);
+        list.scrollForTest(0, 0);
+        host.onPreDraw();
+        header.setY(160);
+        host.onPreDraw();
+        check(header.getBackground() instanceof android.graphics.drawable.ColorDrawable fill
+                        && (fill.getColor() >>> 24) == 255, "pull covers purple wash through transparent list");
+        header.setY(0);
+        host.onPreDraw();
+        check(header.getBackground() == null, "release reveals the wallpaper again");
         wallpaper.removeView(surface);
         host.onPreDraw();
         check(surface.getVisibility() == View.VISIBLE && host.getVisibility() == View.VISIBLE,

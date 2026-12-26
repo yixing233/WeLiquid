@@ -700,7 +700,7 @@ public final class DiscoverPageCards {
         if (pageRoot != null) LIST_PAGES.put(list, new WeakReference<>(pageRoot));
         else LIST_PAGES.remove(list);
 
-        View ownedPageRoot = isMe ? null : pageRoot;
+        View ownedPageRoot = isMe && WallpaperUnderlay.find(list) == null ? null : pageRoot;
         SavedListState saved = SAVED_LISTS.get(list);
         if (saved == null) {
             saved = new SavedListState(list, ownedPageRoot);
@@ -717,7 +717,7 @@ public final class DiscoverPageCards {
             density = 1f;
         }
         boolean dark = SettingsTheme.isDark(list.getContext());
-        boolean wallpaper = !isSettings && HomeWallpaperFeature.isEnabled();
+        boolean wallpaper = !isSettings && WallpaperUnderlay.find(list) != null;
         saved.canvasColor = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
 
         if (!isMe && !isContacts && !isSettings) {
@@ -779,7 +779,7 @@ public final class DiscoverPageCards {
             density = 1f;
         }
         boolean dark = SettingsTheme.isDark(list.getContext());
-        boolean wallpaper = !isSettings && HomeWallpaperFeature.isEnabled();
+        boolean wallpaper = !isSettings && WallpaperUnderlay.find(list) != null;
 
         if (isSettings) {
             int rowInsetH = Math.round(CARD_MARGIN_H_DP * density);
@@ -1736,17 +1736,17 @@ public final class DiscoverPageCards {
 
         for (int i = 0; i < n; i++) {
             View child = children[i];
+            if (isMultiRowContactGroup(child, density)) {
+                kinds[i] = KIND_MULTI_ROW_GROUP;
+                startsGroup[i] = true;
+                continue;
+            }
             View[] inlinePair = splitInlineHeaderItem(child, density);
             if (inlinePair != null) {
                 kinds[i] = KIND_INLINE_HEADER_ITEM;
                 startsGroup[i] = true;
                 inlineHeaders[i] = inlinePair[0];
                 inlineRows[i] = inlinePair[1];
-                continue;
-            }
-            if (isMultiRowContactGroup(child, density)) {
-                kinds[i] = KIND_MULTI_ROW_GROUP;
-                startsGroup[i] = true;
                 continue;
             }
             kinds[i] = classifyContactsChild(child, density);
@@ -1869,15 +1869,11 @@ public final class DiscoverPageCards {
     }
 
     private static boolean isMultiRowContactGroup(View child, float density) {
-        if (!(child instanceof LinearLayout)) {
-            return false;
-        }
-        LinearLayout ll = (LinearLayout) child;
-        if (ll.getOrientation() != LinearLayout.VERTICAL) {
-            return false;
-        }
+        if (!(child instanceof ViewGroup ll)) return false;
+        if (child instanceof LinearLayout linear && linear.getOrientation() != LinearLayout.VERTICAL) return false;
         int minRowH = Math.round(36f * density);
         int entryRows = 0;
+        int lastBottom = -1;
         int count = ll.getChildCount();
         for (int i = 0; i < count; i++) {
             View sub = ll.getChildAt(i);
@@ -1890,6 +1886,8 @@ public final class DiscoverPageCards {
             }
             boolean[] flags = inspectRowContent(sub);
             if (flags[0] && flags[1] && sub instanceof ViewGroup) {
+                if (!(child instanceof LinearLayout) && sub.getTop() < lastBottom) return false;
+                lastBottom = sub.getTop() + h;
                 entryRows++;
             }
         }
@@ -2030,7 +2028,31 @@ public final class DiscoverPageCards {
         outerSaved.addSubView(rowChild);
 
         if (headerChild.getVisibility() == View.VISIBLE) styleSectionHeader(headerChild, density, rowInsetH);
-        styleItemRow(rowChild, posType, density, dark, wallpaper, rowInsetH, divStartDp);
+        if (divStartDp == CONTACTS_DIVIDER_START_DP && isMultiRowContactGroup(rowChild, density)) {
+            styleMultiRowGroup(rowChild, density, dark, wallpaper, rowInsetH, false);
+        } else styleItemRow(rowChild, posType, density, dark, wallpaper, rowInsetH, divStartDp);
+    }
+
+    // The enterprise header is itself a child of the shortcuts column on 8.0.76.
+    // Its title and entries share a wrapper, with one native selector per entry.
+    private static boolean styleEnterpriseSection(View section, float density, boolean dark,
+                                                  boolean wallpaper, int inset) {
+        View title = section.findViewById(0x7f0908ed);
+        if (title == null || !(title.getParent() instanceof ViewGroup wrapper)) return false;
+        View entries = wrapper.findViewById(0x7f0915da);
+        if (!(entries instanceof ViewGroup rows) || rows.getParent() != wrapper
+                || rows.findViewById(0x7f091d6d) == null) return false;
+        if (wrapper != section) {
+            ensureSavedContainer(section).addSubView(wrapper);
+            clearBackgroundToTransparent(section);
+        }
+        SavedContainerState state = ensureSavedContainer(wrapper);
+        state.addSubView(title);
+        state.addSubView(rows);
+        clearBackgroundToTransparent(wrapper);
+        styleSectionHeader(title, density, inset);
+        styleMultiRowGroup(rows, density, dark, wallpaper, inset, false);
+        return true;
     }
 
     private static void styleMultiRowGroup(View container, float density, boolean dark,
@@ -2050,13 +2072,17 @@ public final class DiscoverPageCards {
                 continue;
             }
             outerSaved.addSubView(sub);
+            if (!settingsMode && styleEnterpriseSection(sub, density, dark, wallpaper, rowInsetH)) continue;
             int h = viewHeight(sub);
             boolean[] flags = inspectRowContent(sub);
             boolean isItem = settingsMode
                     ? ((flags[0] || hasInteractiveControl(sub)) && sub instanceof ViewGroup)
-                    : (flags[0] && flags[1] && sub instanceof ViewGroup);
+                    : (sub instanceof ViewGroup && ((flags[0] && flags[1])
+                            || (container.getId() == 0x7f0915da && sub.findViewById(0x7f091d6d) != null)));
             if ((h <= 0 || h >= minRowH) && isItem) {
                 itemChildren.add(sub);
+            } else if (!settingsMode && flags[0] && !flags[1]) {
+                styleSectionHeader(sub, density, rowInsetH);
             } else {
                 styleSpacer(sub, density);
             }
@@ -2251,7 +2277,9 @@ public final class DiscoverPageCards {
         int canvas = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
         if (saved.written == null || saved.top != top || saved.bottom != bottom || saved.inset != inset || saved.color != color || saved.canvas != canvas) {
             GradientDrawable fill = new GradientDrawable();fill.setColor(color);fill.setCornerRadius(CARD_RADIUS_DP * density);
-            saved.written = new LayerDrawable(new Drawable[]{new ColorDrawable(canvas),new InsetDrawable(fill,inset,top,inset,bottom)});
+            Drawable panel = wallpaper && WallpaperGlass.available(header)
+                    ? new WallpaperGlass(header, "page_cards", CARD_RADIUS_DP * density, dark) : fill;
+            saved.written = new LayerDrawable(new Drawable[]{new ColorDrawable(canvas),new InsetDrawable(panel,inset,top,inset,bottom)});
             saved.top=top;saved.bottom=bottom;saved.inset=inset;saved.color=color;saved.canvas=canvas;
         }
         if (header.getBackground()!=saved.written) setBackgroundKeepingPadding(header,saved.written);
@@ -2558,7 +2586,8 @@ public final class DiscoverPageCards {
         }
 
         int rowW = row.getWidth();
-        if (saved.cleanedWidth != rowW || rowW <= 0) {
+        if (saved.cleanedWidth != rowW || rowW <= 0 || (wallpaper && divStartDp == CONTACTS_DIVIDER_START_DP
+                && !(row.getBackground() instanceof CardRippleDrawable))) {
             cleanRowInternals(row, saved, density);
             if (rowW > 0) {
                 saved.cleanedWidth = rowW;
@@ -2588,6 +2617,7 @@ public final class DiscoverPageCards {
             }
         }
 
+        card.bindGlass(row);
         updateRowOutline(row, posType, radius, insetH);
     }
 
@@ -2723,7 +2753,8 @@ public final class DiscoverPageCards {
         }
     }
 
-    private static final class Session implements ViewTreeObserver.OnPreDrawListener {
+    private static final class Session implements ViewTreeObserver.OnPreDrawListener,
+            ViewTreeObserver.OnGlobalLayoutListener {
         private final WeakReference<Activity> activityRef;
         private final boolean settingsActivity;
         private final WeakReference<View> embeddedContent;
@@ -2819,11 +2850,18 @@ public final class DiscoverPageCards {
             }
             if (observer != null && observer.isAlive()) {
                 observer.removeOnPreDrawListener(this);
+                observer.removeOnGlobalLayoutListener(this);
             }
             observer = next != null && next.isAlive() ? next : null;
             if (observer != null) {
                 observer.addOnPreDrawListener(this);
+                if (!settingsActivity) observer.addOnGlobalLayoutListener(this);
             }
+        }
+
+        @Override public void onGlobalLayout() {
+            // Lazy tabs must be styled before their first draw, including a replacement list.
+            nextScan = 0L;
         }
 
         void forceScan() {
@@ -2843,6 +2881,7 @@ public final class DiscoverPageCards {
         void dispose() {
             if (observer != null && observer.isAlive()) {
                 observer.removeOnPreDrawListener(this);
+                observer.removeOnGlobalLayoutListener(this);
             }
             observer = null;
             restore();
@@ -2925,6 +2964,20 @@ public final class DiscoverPageCards {
         }
     }
 
+    // Redraw the aligned image above native page fills (notably the Me status panel).
+    private static final class ListWallpaper extends ColorDrawable {
+        ListWallpaper() { super(Color.TRANSPARENT); }
+
+        @Override public void draw(Canvas canvas) {
+            if (getCallback() instanceof View list) {
+                View image = WallpaperUnderlay.find(list);
+                if (image != null) FeedCards.drawWallpaper(canvas, list, image, false);
+            }
+        }
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     private static final class PageChrome {
         Drawable original;
         ColorDrawable fill;
@@ -2935,10 +2988,13 @@ public final class DiscoverPageCards {
             return fill != null && view.getBackground() == fill && fill.getColor() == appliedColor;
         }
 
-        void apply(View view, int color) {
-            if (!ownsBackground(view)) {
-                original = view.getBackground();
-                fill = new ColorDrawable(color);
+        void apply(View view, int color) { apply(view, color, false); }
+
+        void apply(View view, int color, boolean wallpaper) {
+            boolean owned = ownsBackground(view);
+            if (!owned || wallpaper != (fill instanceof ListWallpaper)) {
+                if (!owned) original = view.getBackground();
+                fill = wallpaper ? new ListWallpaper() : new ColorDrawable(color);
                 setBackgroundKeepingPadding(view, fill);
             } else if (appliedColor != color) {
                 fill.setColor(color);
@@ -3027,7 +3083,16 @@ public final class DiscoverPageCards {
 
         @Override public boolean onPreDraw() {
             ViewGroup list = listRef.get();
-            if (list != null && tree != null && SAVED_LISTS.get(list) == this) styleVisibleRows(list);
+            if (list != null && tree != null && SAVED_LISTS.get(list) == this) {
+                styleVisibleRows(list);
+                Integer slot = LIST_SLOTS.get(list);
+                if (Integer.valueOf(ME_SLOT).equals(slot) || Integer.valueOf(DISCOVER_SLOT).equals(slot)) {
+                    boolean wallpaper = WallpaperUnderlay.find(list) != null;
+                    canvasColor = wallpaper ? Color.TRANSPARENT
+                            : SettingsTheme.isDark(list.getContext()) ? 0xFF0F1012 : 0xFFF2F3F5;
+                    applyCanvas(list);
+                }
+            }
             return true;
         }
 
@@ -3049,14 +3114,19 @@ public final class DiscoverPageCards {
             // Both profile screens can show the status behind a transparent header and list.
             Session session = owner == null ? null : owner.get();
             if (session != null && !session.settingsActivity) session = null;
-            if (profileStatus) {
+            if (profileStatus && canvasColor != Color.TRANSPARENT) {
                 restoreCanvas(list);
                 if (session != null) session.restorePageChrome();
                 return;
             }
-            listCanvas.apply(list, canvasColor);
+            listCanvas.apply(list, canvasColor, canvasColor == Color.TRANSPARENT
+                    && Integer.valueOf(ME_SLOT).equals(LIST_SLOTS.get(list)));
             View pageRoot = pageRootRef == null ? null : pageRootRef.get();
-            if (pageRoot != null && pageRoot != list) pageCanvas.apply(pageRoot, canvasColor);
+            if (pageRoot != null && pageRoot != list) {
+                if (canvasColor != Color.TRANSPARENT && Integer.valueOf(ME_SLOT).equals(LIST_SLOTS.get(list))) {
+                    pageCanvas.restore(pageRoot);
+                } else pageCanvas.apply(pageRoot, canvasColor);
+            }
             if (session != null) session.stylePageChrome(list);
         }
 
@@ -3301,6 +3371,23 @@ public final class DiscoverPageCards {
         int divEndPx;
         int divHeightPx = 1;
 
+        private WallpaperGlass glass;
+        private float glassRadius;
+        private boolean glassDark;
+
+        void bindGlass(View row) {
+            float corner = radius;
+            if (glass != null && (!wallpaper || glassRadius != corner || glassDark != dark)) {
+                glass.release();
+                glass = null;
+            }
+            if (wallpaper && glass == null) {
+                glassRadius = corner;
+                glassDark = dark;
+                glass = new WallpaperGlass(row, "page_cards", corner, dark);
+            }
+        }
+
         CardRowDrawable() {
             fillPaint.setStyle(Paint.Style.FILL);
             strokePaint.setStyle(Paint.Style.STROKE);
@@ -3341,7 +3428,7 @@ public final class DiscoverPageCards {
             fillPaint.setColor(fillColor);
             strokePaint.setStrokeWidth(0.6f * d);
             strokePaint.setColor(dark ? 0x16FFFFFF : 0x0F000000);
-            dividerPaint.setColor(dark ? 0x16FFFFFF : 0x12000000);
+            dividerPaint.setColor(dark ? 0x66000000 : 0x33000000);
             divStartPx = Math.round(divStartDp * d);
             divEndPx = Math.round(DIVIDER_END_DP * d);
             divHeightPx = Math.max(1, Math.round(0.5f * d));
@@ -3366,7 +3453,13 @@ public final class DiscoverPageCards {
             fillRect.set(left, b.top, right, b.bottom);
             fillPath.reset();
             fillPath.addRoundRect(fillRect, radii, Path.Direction.CW);
-            canvas.drawPath(fillPath, fillPaint);
+            // Keep the optical edge beyond the clipped join between adjacent rows.
+            if (glass != null) {
+                float bleed = Math.max(radius, 24f * density);
+                if (posType == POS_MIDDLE || posType == POS_BOTTOM) fillRect.top -= bleed;
+                if (posType == POS_MIDDLE || posType == POS_TOP) fillRect.bottom += bleed;
+            }
+            if (glass == null || !glass.paint(canvas, fillRect, fillPath)) canvas.drawPath(fillPath, fillPaint);
 
             float sw = strokePaint.getStrokeWidth();
             float inset = sw * 0.5f;

@@ -201,7 +201,10 @@ final class BubbleGlass {
     }
 
     private static Source findSource(View bubble) {
-        View source = findWallpaper(bubble.getRootView(), bubble);
+        View scope = bubble;
+        while (scope.getParent() instanceof View parent
+                && !scope.getClass().getName().endsWith("ChattingUILayout")) scope = parent;
+        View source = findWallpaper(scope, bubble);
         Drawable drawable = source instanceof ImageView ? ((ImageView) source).getDrawable() : null;
         boolean image = drawable != null;
         if (source != null && drawable == null) {
@@ -217,6 +220,7 @@ final class BubbleGlass {
             if (canSample(candidate, background, bubble)) {
                 return new Source(candidate, background, false);
             }
+            if (candidate == scope) break;
             parent = candidate.getParent();
         }
         // Activity 级全局背景位于 DecorView 顶层，聊天内容可能因宿主 overlay 结构无法遍历到它。
@@ -602,11 +606,11 @@ final class BubbleGlass {
             View view = queue.removeFirst();
             Object tag = view.getTag();
             String className = view.getClass().getName();
-            boolean knownOverlay = "mdl_global_bg_overlay".equals(tag)
-                    || "wex_tab_bg_overlay".equals(tag);
+            // LauncherUI keeps the home wallpaper visible during the chat transition.
+            if ("wex_tab_bg_overlay".equals(tag) || "mdl_global_bg_overlay".equals(tag)) continue;
             boolean knownClass = WALLPAPER_CLASS.equals(className)
                     || className.endsWith("ChattingImageBGView");
-            if ((knownOverlay || knownClass) && overlaps(view, bubble)) {
+            if (knownClass && overlaps(view, bubble)) {
                 return view;
             }
             // Chat wallpaper is a sibling of the message list on WeChat 8.0.76.

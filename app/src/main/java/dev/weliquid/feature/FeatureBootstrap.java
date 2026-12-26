@@ -116,6 +116,8 @@ public final class FeatureBootstrap {
         start("消息菜单卡片", new Initializer() {
             @Override public void run() { MessageMenuCard.init(); }
         });
+        start("列表卡片", () -> FeedCards.init(selectedHostLoader(lpparam)));
+        start("删除确认与朋友圈玻璃", InteractionGlass::init);
         start("发现页卡片", new Initializer() {
             @Override public void run() { DiscoverPageCards.init(); }
         });

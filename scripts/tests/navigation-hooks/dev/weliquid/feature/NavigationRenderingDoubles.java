@@ -4,7 +4,9 @@ import android.graphics.*;
 import android.view.View;
 
 /** Rendering-only doubles. NavigationBarViews, Session, visibility and motion are production code. */
+final class WallpaperUnderlay { static View find(View host) { return null; } }
 final class ViewBackdropSampler {
+    void wallpaper(View image) { }
     boolean running, capturing;
     boolean sourceReady = true;
     final Rect requested = new Rect();

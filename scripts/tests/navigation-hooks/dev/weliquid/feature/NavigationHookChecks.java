@@ -128,16 +128,16 @@ public final class NavigationHookChecks {
         for(String name:new String[]{"a","setBottomBlurAreaHeight","dispatchDraw"})check(hooked(FrostedContentView.class,name),"frosted hook registered "+name);
         XposedBridge.invoke(home.frosted,"a",new Class<?>[]{boolean.class,int.class,float.class},true,210,10f);
         check(home.frosted.bottom==0,"real config callback suppresses final direct field result");
-        home.activity.onPause();check(!bar.lifecycleStarted&&bar.getVisibility()==View.INVISIBLE&&home.frosted.bottom==200,"pause hides overlay and restores frosted");
+        home.activity.onPause();check(!bar.lifecycleStarted&&bar.getVisibility()==View.INVISIBLE&&home.frosted.bottom==0,"home strip stays clear during the outgoing transition");
         home.activity.afterSuperResume=null;home.resume();
         check(bar.lifecycleStarted&&bar.getVisibility()==View.VISIBLE,"posted resume repairs existing hidden state immediately");
         XposedBridge.invoke(home.frosted,"setBottomBlurAreaHeight",new Class<?>[]{int.class},225);
         check(home.frosted.bottom==0,"setter callback reaches production Session");
-        home.activity.onPause();check(home.frosted.bottom==225,"latest native baseline restored");
+        home.activity.onPause();check(home.frosted.bottom==0,"home strip stays clear during the outgoing transition");
         home.resume();home.frosted.bottom=230;
         XposedBridge.invoke(home.frosted,"dispatchDraw",new Class<?>[]{Canvas.class},new Canvas());
         check(home.frosted.drawnBottom==0,"draw callback runs before host draw");
-        home.activity.onPause();check(home.frosted.bottom==230,"draw fallback baseline retained");
+        home.activity.onPause();check(home.frosted.bottom==0,"home strip stays clear during the outgoing transition");
         home.resume();home.frosted.failConfiguration=true;
         try{XposedBridge.invoke(home.frosted,"a",new Class<?>[]{boolean.class,int.class,float.class},true,260,0f);throw new AssertionError("host exception swallowed");}
         catch(IllegalStateException expected){check(home.frosted.bottom==260,"failed config unchanged until draw");}

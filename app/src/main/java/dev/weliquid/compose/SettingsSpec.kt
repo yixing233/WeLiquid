@@ -165,6 +165,9 @@ private val glassComponents = listOf(
     "moments_top" to "朋友圈顶栏",
     "native_top" to "通用页面顶栏",
     "conversation_tabs" to "会话分组",
+    "conversation_cards" to "独立会话卡片",
+    "moments_cards" to "朋友圈动态卡片",
+    "page_cards" to "通讯录、发现与我的卡片",
     "plus_menu" to "首页加号菜单",
     "chat_header" to "聊天顶栏",
     "chat_footer" to "聊天输入栏",
@@ -183,7 +186,7 @@ internal const val MATERIAL_PAGE = "material"
 internal fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
     PageGroup("首页", listOf(topBarPage(), bottomBarPage(), discoverCardsPage(), groupingPage(), conversationMenuPage(), sidePanelPage(), markReadPage())),
     PageGroup("聊天", listOf(chatHeaderPage(state), chatToolbarPage(), chatFooterPage(state), bubblePage(state), messageAppearancePage())),
-    PageGroup("外观", listOf(materialPage(state), componentMaterialsPage(), backgroundPage(), avatarCornerPage())),
+    PageGroup("外观", listOf(materialPage(state), componentMaterialsPage(), backgroundPage(state), avatarCornerPage())),
     PageGroup("隐私与诊断", listOf(networkPage(), diagnosticsPage())),
 )
 
@@ -314,8 +317,20 @@ private fun groupingPage() = SettingsPage(
 private fun discoverCardsPage() = SettingsPage(
     id = "discover_cards",
     title = "页面分组卡片",
-    summary = "将通讯录、发现、「我」、设置子页与常用功能列表优化为圆角分组卡片",
+    summary = "会话列表、朋友圈、通讯录、发现与设置页面的卡片样式",
     sections = listOf(
+        Section("会话列表提示", rows = listOf(
+            Setting.Flag("device_card_enabled", "已登录设备卡片"),
+            Setting.Flag("fold_card_enabled", "折叠置顶聊天玻璃"),
+        )),
+        Section("会话列表", rows = listOf(
+            Setting.Range("conversation_cards_corner_dp", "会话卡片圆角", 0, 40, dp()),
+            componentMaterialLink("conversation_cards", "会话卡片材质"),
+        ), master = Setting.Flag("conversation_cards_enabled", "独立会话卡片")),
+        Section("朋友圈", rows = listOf(
+            Setting.Range("moments_cards_corner_dp", "动态卡片圆角", 0, 40, dp()),
+            componentMaterialLink("moments_cards", "动态卡片材质"),
+        ), master = Setting.Flag("moments_cards_enabled", "朋友圈动态卡片")),
         Section(
             "页面范围",
             "适配设置子页、用户资料、聊天信息及常用功能列表。",
@@ -323,6 +338,7 @@ private fun discoverCardsPage() = SettingsPage(
                 Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
                 Setting.Flag("discover_cards_enabled", "发现页卡片"),
                 Setting.Flag("me_cards_enabled", "「我」页卡片"),
+                componentMaterialLink("page_cards", "通讯录、发现与我的卡片材质"),
                 Setting.Flag("settings_cards_enabled", "设置与功能列表卡片"),
             ),
         ),
@@ -361,7 +377,8 @@ private fun messageAppearancePage() = SettingsPage(
             Setting.Flag("chat_avatar_grouping_enabled", "连续消息合并头像", "同一发送者仅最后一条显示头像"),
             Setting.Flag("chat_avatar_bottom_align_enabled", "头像与气泡底边对齐"),
         )),
-        Section("长按菜单", null, listOf(
+        Section("长按菜单与删除", null, listOf(
+            Setting.Flag("delete_card_enabled", "单条消息删除确认卡片"),
             Setting.Flag("chat_message_menu_glass_enabled", "消息菜单玻璃卡片"),
             componentMaterialLink("message_menu"),
         )),
@@ -539,11 +556,19 @@ private fun bubblePage(state: SettingsState): SettingsPage {
 private fun componentMaterialsPage() = SettingsPage(
     id = "component_materials",
     title = "组件玻璃材质",
-    summary = "各组件独立调节，默认跟随全局",
-    sections = listOf(Section(null, rows = buildList {
-        glassComponents.forEach { (id, title) -> add(componentMaterialLink(id, title)) }
-        add(Setting.Link("bubble", "消息气泡"))
-    })),
+    summary = "搜索框、菜单与转发面板开关，以及各组件的材质参数",
+    sections = listOf(
+        Section("搜索与弹窗", rows = listOf(
+            Setting.Flag("mini_search_enabled", "小程序搜索框液态玻璃"),
+            Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "服务管理、朋友圈详情等菜单"),
+            Setting.Flag("sheet_motion_enabled", "菜单从入口展开和收回", "需开启独立菜单玻璃"),
+            Setting.Flag("forward_sheet_enabled", "转发面板玻璃"),
+        )),
+        Section("组件材质参数", rows = buildList {
+            glassComponents.forEach { (id, title) -> add(componentMaterialLink(id, title)) }
+            add(Setting.Link("bubble", "消息气泡"))
+        }),
+    ),
 )
 
 private fun componentMaterialPage(state: SettingsState, component: String, title: String): SettingsPage {
@@ -604,7 +629,7 @@ private fun materialPage(state: SettingsState): SettingsPage {
             else "$mode · 模糊 ${s.number("nav_bar_blur_radius", 0)} dp · 不透明度 ${surfaceOpacity(s)}%"
         },
         sections = buildList {
-            add(Section(null, rows = listOf(Setting.Link("component_materials", "组件独立材质"))))
+            add(Section(null, rows = listOf(Setting.Link("component_materials", "组件玻璃材质"))))
             add(Section(null, null, listOf(Setting.Pick("nav_bar_glass_mode", "表面效果", glassModes))))
             if (glass) {
                 add(
@@ -651,7 +676,7 @@ private fun materialPage(state: SettingsState): SettingsPage {
     )
 }
 
-private fun backgroundPage() = SettingsPage(
+private fun backgroundPage(state: SettingsState) = SettingsPage(
     id = "background",
     title = "背景与壁纸",
     summary = "全局背景作用于所有页面，首页壁纸只作用于首页四页",
@@ -662,7 +687,7 @@ private fun backgroundPage() = SettingsPage(
             "在所有页面（黑名单除外）叠加一张全屏背景图",
             listOf(
                 Setting.Photo("global_bg_path", "背景图"),
-                Setting.Range("global_bg_opacity", "不透明度", 1, 80, percent()),
+                Setting.Range("global_bg_opacity", "不透明度", 1, 100, percent()),
                 Setting.Flag("global_bg_transparent_status_bar", "透明状态栏", "背景图延伸到状态栏区域"),
             ),
             master = Setting.Flag("global_bg_enabled", "启用全局背景"),
@@ -670,11 +695,12 @@ private fun backgroundPage() = SettingsPage(
         Section(
             "首页壁纸",
             "首页四页共用同一张图与不透明度；扫一扫、拍摄与聊天页不显示",
-            listOf(
-                Setting.Photo("tab_bg_global", "壁纸"),
-                Setting.Range("tab_bg_alpha", "蒙层不透明度", 0, 100, percent()),
-                Setting.Note("调到 0% 即不显示。"),
-            ),
+            buildList {
+                add(Setting.Photo("tab_bg_global", "壁纸"))
+                add(Setting.Flag("tab_bg_original", "原图显示", "保留壁纸亮度和清晰度"))
+                if (!state.flag("tab_bg_original"))
+                    add(Setting.Range("tab_bg_alpha", "壁纸不透明度", 0, 100, percent()))
+            },
             master = Setting.Flag("tab_bg_enabled", "启用首页壁纸"),
         ),
     ),

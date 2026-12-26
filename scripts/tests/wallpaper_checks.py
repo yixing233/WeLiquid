@@ -7,6 +7,17 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 SOURCES = {
+    "android/graphics/drawable/GradientDrawable.java": "package android.graphics.drawable; public class GradientDrawable extends Drawable {}",
+    "dev/weliquid/feature/SettingsTheme.java": "package dev.weliquid.feature; class SettingsTheme { static boolean isDark(android.content.Context c) { return false; } }",
+    "dev/weliquid/feature/NavigationBarFeature.java": "package dev.weliquid.feature; class NavigationBarFeature { static class Config { boolean enabled=true, floating=true; } static Config config(){ return new Config(); } }",
+    "android/widget/ListView.java": """package android.widget;
+public class ListView extends AbsListView {
+    public ListView(android.content.Context c) { super(c); }
+    public int getHeaderViewsCount() { return 1; }
+    public int getFirstVisiblePosition() { return 0; }
+}""",
+    "android/widget/AbsListView.java": "package android.widget; public class AbsListView extends android.view.ViewGroup { public AbsListView(android.content.Context c) { super(c); } }",
+    "android/graphics/drawable/ColorDrawable.java": "package android.graphics.drawable; public class ColorDrawable extends Drawable { final int color; public ColorDrawable(int c) {color=c;} public int getColor(){return color;} }",
     "android/R.java": """package android;
 public final class R {
     public static final class id { public static final int content = 16908290; }
@@ -121,6 +132,11 @@ public class Canvas {
 }""",
     "android/graphics/drawable/Drawable.java": """package android.graphics.drawable;
 public class Drawable {
+    public static abstract class ConstantState { public abstract Drawable newDrawable(); }
+    public ConstantState getConstantState() { return null; }
+    public boolean isStateful() { return false; }
+    public Drawable mutate() { return this; }
+    public void setAlpha(int alpha) {}
     public void setBounds(int l, int t, int r, int b) { }
 }""",
     "android/graphics/drawable/BitmapDrawable.java": """package android.graphics.drawable;
@@ -139,6 +155,10 @@ public interface ViewParent { }""",
     "android/view/ViewTreeObserver.java": """package android.view;
 import java.util.*;
 public class ViewTreeObserver {
+    public interface OnPreDrawListener { boolean onPreDraw(); }
+    public final List<OnPreDrawListener> draws = new ArrayList<>();
+    public void addOnPreDrawListener(OnPreDrawListener l) { draws.add(l); }
+    public void removeOnPreDrawListener(OnPreDrawListener l) { draws.remove(l); }
     public interface OnGlobalLayoutListener { void onGlobalLayout(); }
     public final List<OnGlobalLayoutListener> globals = new ArrayList<>();
     public boolean isAlive() { return true; }
@@ -152,6 +172,9 @@ public class ViewTreeObserver {
 import android.content.Context;
 import java.util.*;
 public class View implements ViewParent {
+    private android.graphics.drawable.Drawable background;
+    public android.graphics.drawable.Drawable getBackground() { return background; }
+    public void setBackground(android.graphics.drawable.Drawable value) { background=value; }
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
     public static final int IMPORTANT_FOR_ACCESSIBILITY_NO = 2;
     public final Context context;
@@ -212,6 +235,12 @@ public class View implements ViewParent {
     public void setClickable(boolean v) { clickable = v; }
     public void setFocusable(boolean v) { focusable = v; }
     public void setImportantForAccessibility(int mode) { importantForAccessibility = mode; }
+    public int x, invalidations;
+    public void getLocationInWindow(int[] at) { at[0] = x; at[1] = 0; }
+    public void invalidate() { invalidations++; }
+    public void postInvalidateOnAnimation() { invalidate(); }
+    public float translationZ;
+    public void setTranslationZ(float z) { translationZ = z; }
     public void setElevation(float e) { elevation = e; }
     public void setAlpha(float a) { alpha = a; }
     public float getAlpha() { return alpha; }
@@ -258,7 +287,10 @@ public class ViewGroup extends View {
     public int getChildCount() { return children.size(); }
     public View getChildAt(int i) { return children.get(i); }
     public void addView(View v) {
-        children.add(v);
+        addView(v, children.size());
+    }
+    public void addView(View v, int index) {
+        children.add(index, v);
         v.parent = this;
         if (attached) v.dispatchAttached();
     }
@@ -289,6 +321,9 @@ public class ImageView extends View {
     public ScaleType scaleType;
     public int drawableWrites;
     public ImageView(Context c) { super(c); }
+    private int imageAlpha = 255;
+    public void setImageAlpha(int value) { imageAlpha = value; }
+    public int getImageAlpha() { return imageAlpha; }
     public void setScaleType(ScaleType st) { scaleType = st; }
     public ScaleType getScaleType() { return scaleType; }
     public void setImageDrawable(Drawable d) { drawable = d; drawableWrites++; }
@@ -430,6 +465,7 @@ def main():
             files.append(file)
         files += [
             ROOT / "app/src/main/java/dev/weliquid/feature/GlobalWallpaper.java",
+            ROOT / "app/src/main/java/dev/weliquid/feature/WallpaperUnderlay.java",
             ROOT / "app/src/main/java/dev/weliquid/feature/HomeWallpaperFeature.java",
             ROOT / "app/src/main/java/dev/weliquid/feature/GlobalBackgroundFeature.java",
             ROOT / "scripts/tests/wallpaper/dev/weliquid/feature/WallpaperChecks.java",
