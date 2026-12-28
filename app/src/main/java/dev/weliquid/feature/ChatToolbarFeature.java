@@ -84,6 +84,7 @@ public final class ChatToolbarFeature {
     private static final String CHAT_ACTIVITY = "com.tencent.mm.ui.chatting.ChattingUI";
     private static WeakReference<Activity> resumed = new WeakReference<>(null);
     private static ToolbarDiscovery discovery;
+    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_POSTED = new java.util.concurrent.atomic.AtomicBoolean();
     private static final WeakHashMap<ViewGroup, InputWatch> INPUT_WATCHES = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, Runnable> LOAD_TASKS = new WeakHashMap<>();
     private static final WeakHashMap<View, Drawable> ORIGINAL_BACKGROUNDS =
@@ -161,7 +162,7 @@ public final class ChatToolbarFeature {
             if (!HOOKED.contains(attached)) {
                 XposedBridge.hookMethod(attached, new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof ViewGroup) observeFooter((ViewGroup) param.thisObject);
+                        if (param.thisObject instanceof ViewGroup) observeFooter((ViewGroup) param.thisObject, true);
                     }
                 });
                 HOOKED.add(attached);
@@ -265,14 +266,21 @@ public final class ChatToolbarFeature {
     }
 
     private static void observeFooter(final ViewGroup footer) {
+        observeFooter(footer, false);
+    }
+
+    private static void observeFooter(final ViewGroup footer, boolean afterAttach) {
         if (footer == null || !CLS_FOOTER.equals(footer.getClass().getName())) return;
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            WeakReference<ViewGroup> ref = new WeakReference<>(footer); MAIN.post(() -> observeFooter(ref.get())); return;
+            WeakReference<ViewGroup> ref = new WeakReference<>(footer);
+            MAIN.post(() -> observeFooter(ref.get(), afterAttach));
+            return;
         }
         ChatToolbarLifecycle existing = FOOTERS.get(footer);
         if (existing != null) {
-            InputWatch watch = INPUT_WATCHES.get(footer); if (watch != null) watch.sync();
-            existing.refresh();
+            InputWatch watch = INPUT_WATCHES.get(footer);
+            if (watch != null) watch.refresh();
+            if (afterAttach && existing.isPending()) existing.refreshAfterAttach();
             return;
         }
         Object nativeTag = footer.getTag(TAG_LIFECYCLE);
@@ -307,15 +315,12 @@ public final class ChatToolbarFeature {
             @Override
             public boolean post(Runnable task, long delay) {
                 ViewGroup view = ref.get();
-                return view != null && view.postDelayed(task, delay);
+                return view != null && (delay == 0L ? MAIN.post(task) : MAIN.postDelayed(task, delay));
             }
 
             @Override
             public void cancel(Runnable task) {
-                ViewGroup view = ref.get();
-                if (view != null) {
-                    view.removeCallbacks(task);
-                }
+                MAIN.removeCallbacks(task);
             }
 
             @Override
@@ -337,7 +342,7 @@ public final class ChatToolbarFeature {
             @Override
             public void onViewAttachedToWindow(View v) {
                 log("输入组件已附着，开始同步工具栏");
-                inputWatch.sync(); lifecycle.refresh();
+                inputWatch.refresh();
             }
 
             @Override
@@ -361,102 +366,93 @@ public final class ChatToolbarFeature {
                 }
             }
         });
-        inputWatch.sync(); lifecycle.refresh();
+        inputWatch.refresh();
     }
 
-    /** Retry on input identity or mounted-shell loss, never on every layout frame. */
-    private static final class InputWatch implements android.view.ViewTreeObserver.OnGlobalLayoutListener, Runnable {
+    /** Follow the mounted views' parent chains before asking for another tree scan. */
+    private static final class InputWatch implements android.view.ViewTreeObserver.OnGlobalLayoutListener {
         final WeakReference<ViewGroup> footerRef;
         final ChatToolbarLifecycle lifecycle;
         WeakReference<ViewGroup> input = new WeakReference<>(null);
+        WeakReference<View> editor = new WeakReference<>(null);
+        WeakReference<View> shell = new WeakReference<>(null);
         android.view.ViewTreeObserver observer;
-        boolean ready, mounted;
-        boolean probeScheduled, settling;
         InputWatch(ViewGroup footer, ChatToolbarLifecycle lifecycle) { footerRef = new WeakReference<>(footer); this.lifecycle = lifecycle; }
-        void sync() {
+        void refresh() {
             ViewGroup footer = footerRef.get();
-            if (!isEnabled() || footer == null || !footer.isAttachedToWindow()) { stop(); return; }
+            if (!isEnabled() || footer == null || !footer.isAttachedToWindow()) {
+                stop();
+                lifecycle.detach();
+                return;
+            }
             android.view.ViewTreeObserver next = footer.getViewTreeObserver();
             if (observer != next) {
                 stop();
                 if (next.isAlive()) {
                     observer = next;
                     observer.addOnGlobalLayoutListener(this);
-                    schedule(0L);
                 }
             }
+            onGlobalLayout();
         }
-        void verifyAfterMount() {
-            if (!settling) {
-                settling = true;
-                schedule(300L);
-            }
-        }
-        private void schedule(long delay) {
-            if (probeScheduled || !isEnabled()) return;
-            probeScheduled = true;
-            if (!MAIN.postDelayed(this, delay)) probeScheduled = false;
+        void remember(ViewGroup host, View mountedShell) {
+            input = new WeakReference<>(host);
+            editor = new WeakReference<>(ChatToolbarViews.findEditor(host));
+            shell = new WeakReference<>(mountedShell);
         }
         void stop() {
             if (observer != null && observer.isAlive()) observer.removeOnGlobalLayoutListener(this);
-            MAIN.removeCallbacks(this);
-            observer = null; input.clear(); ready = false; mounted = false;
-            probeScheduled = false; settling = false;
+            observer = null;
+            input.clear(); editor.clear(); shell.clear();
         }
         @Override public void onGlobalLayout() {
-            schedule(0L);
-        }
-        @Override public void run() {
-            probeScheduled = false;
+            if (lifecycle.isPending()) return;
             ViewGroup footer = footerRef.get();
-            if (!isEnabled() || footer == null || !footer.isAttachedToWindow()) { stop(); return; }
-            ViewGroup current = findInputContainer(footer);
-            View shell = current == null ? null : footer.findViewWithTag(TAG_TOOLBAR);
-            boolean present = visuallyMounted(current, shell);
-            input = new WeakReference<>(current); ready = current != null;
-            if (present) {
-                mounted = true;
-                if (settling) {
-                    settling = false;
-                } else {
-                    verifyAfterMount();
-                }
-                return;
+            ViewGroup host = input.get();
+            View currentShell = shell.get();
+            if (host instanceof LinearLayout && ((LinearLayout) host).getOrientation() == LinearLayout.VERTICAL
+                    && currentShell != null && currentShell.getParent() == host
+                    && currentShell.isAttachedToWindow() && currentShell.getVisibility() == View.VISIBLE
+                    && currentShell.getAlpha() > 0f && currentShell.getWidth() > 0 && currentShell.getHeight() > 0
+                    && visibleDescendant(host, footer) && visibleDescendant(editor.get(), host)) return;
+            if (footer != null && footer.isAttachedToWindow() && footer.isShown()) lifecycle.refresh();
+        }
+        private static boolean visibleDescendant(View child, View ancestor) {
+            if (ancestor == null) return false;
+            for (View current = child; current != null;
+                    current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+                if (current.getVisibility() != View.VISIBLE) return false;
+                if (current == ancestor) return true;
             }
-            // Chat entrance animates visibility and the input column arrives late on a
-            // cold start, after a notification launch and on every re-entry. Ask again
-            // until the shell is really mounted instead of counting a few tries.
-            mounted = false;
-            settling = false;
-            if (!lifecycle.isPending()) lifecycle.refresh();
+            return false;
         }
     }
 
     public static void refresh() {
-        MAIN.post(new Runnable() {
+        if (!REFRESH_POSTED.compareAndSet(false, true)) return;
+        if (!MAIN.post(new Runnable() {
             @Override
             public void run() {
+                REFRESH_POSTED.set(false);
                 if (!isEnabled()) {
                     synchronized (PANEL_ACTIONS) {
                         PANEL_ACTIONS.clear();
                     }
                     restoreBackgrounds(null);
                 }
-                for (InputWatch watch : new ArrayList<InputWatch>(INPUT_WATCHES.values())) watch.sync();
-                for (ChatToolbarLifecycle lifecycle : new ArrayList<ChatToolbarLifecycle>(FOOTERS.values())) {
-                    lifecycle.refresh();
-                }
+                for (InputWatch watch : new ArrayList<InputWatch>(INPUT_WATCHES.values())) watch.refresh();
                 Activity activity = resumed.get();
                 if (!isEnabled() || !chatActivity(activity)) { cancelDiscovery(); return; }
                 if (discovery == null) { discovery = new ToolbarDiscovery(activity); MAIN.post(discovery); }
             }
-        });
+        })) REFRESH_POSTED.set(false);
     }
 
     private static void hookActivity(Class<?> type) {
         XC_MethodHook entered = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof Activity) || param.hasThrowable() || !chatActivity((Activity) param.thisObject)) return;
+                if (resumed.get() != param.thisObject) cancelDiscovery();
                 resumed = new WeakReference<>((Activity) param.thisObject);
                 logEntry(param);
                 refresh();
@@ -667,11 +663,9 @@ public final class ChatToolbarFeature {
                 removeTaggedToolbars(footer, previousToolbar);
                 if (previousToolbar.getVisibility() != View.VISIBLE) previousToolbar.setVisibility(View.VISIBLE);
                 if (previousToolbar.getAlpha() <= 0f) previousToolbar.setAlpha(1f);
-                previousToolbar.invalidate();
                 InputWatch watch = INPUT_WATCHES.get(footer);
                 boolean mounted = visuallyMounted(host, previousToolbar);
-                if (watch != null) watch.mounted = mounted;
-                if (watch != null && mounted) watch.verifyAfterMount();
+                if (watch != null && mounted) watch.remember(host, previousToolbar);
                 diagnoseMount(footer, host, previousToolbar, mounted ? "MOUNTED" : "NOT_VISIBLE");
                 return mounted;
             }
@@ -712,8 +706,7 @@ public final class ChatToolbarFeature {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             InputWatch watch = INPUT_WATCHES.get(footer);
             boolean mounted = visuallyMounted(host, shell);
-            if (watch != null) watch.mounted = mounted;
-            if (watch != null) watch.verifyAfterMount();
+            if (watch != null && mounted) watch.remember(host, shell);
             diagnoseMount(footer, host, shell, mounted ? "MOUNTED" : "NOT_VISIBLE");
             if (hostBg instanceof android.graphics.drawable.ColorDrawable) {
                 keepViewTransparent(host);

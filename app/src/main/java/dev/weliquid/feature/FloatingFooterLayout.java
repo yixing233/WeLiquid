@@ -6,7 +6,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.RelativeLayout;
 
-import java.lang.ref.WeakReference;
+import java.util.WeakHashMap;
 
 /** Structural helpers used by the floating footer; no host classes are required. */
 final class FloatingFooterLayout {
@@ -16,20 +16,19 @@ final class FloatingFooterLayout {
     // content can reach behind the gesture pill, which also means getRootWindowInsets()
     // reports nav = 0 for the card. Remember the band the window really reported before
     // it was stripped; without it the card cannot know what it has to clear.
-    private static WeakReference<View> bandRoot = new WeakReference<>(null);
-    private static int bandBottom;
+    private static final WeakHashMap<View, Integer> BANDS = new WeakHashMap<>();
 
     static void rememberBand(View view, int nav) {
         if (view == null || nav <= 0) return;
-        bandRoot = new WeakReference<>(view.getRootView());
-        bandBottom = nav;
+        BANDS.put(view.getRootView(), nav);
     }
 
-    static void forgetBand() { bandRoot.clear(); bandBottom = 0; }
+    static void forgetBand(View view) {
+        if (view != null) BANDS.remove(view.getRootView());
+    }
 
     static int rememberedBand(View view) {
-        if (view == null || bandBottom <= 0) return 0;
-        return bandRoot.get() == view.getRootView() ? bandBottom : 0;
+        return view == null ? 0 : BANDS.getOrDefault(view.getRootView(), 0);
     }
 
     static boolean reparent(View footer, View panel) {
@@ -219,10 +218,10 @@ final class FloatingFooterLayout {
         if (insets == null) {
             nav = rememberedBand(view);
         } else {
-            if (insets.getInsets(WindowInsets.Type.ime()).bottom > 0) { forgetBand(); return 0; }
+            if (insets.getInsets(WindowInsets.Type.ime()).bottom > 0) { forgetBand(view); return 0; }
             // A tappable three-button bar is laid out, not overlapped: the host already
             // ends above it, so only the gesture band needs an extra clearance.
-            if (insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0) { forgetBand(); return 0; }
+            if (insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0) { forgetBand(view); return 0; }
             nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
             if (nav <= 0) nav = rememberedBand(view);
         }
