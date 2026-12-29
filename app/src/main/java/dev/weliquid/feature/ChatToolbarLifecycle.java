@@ -29,20 +29,32 @@ final class ChatToolbarLifecycle implements Runnable {
     private final Target target;
     private int attempts;
     private boolean pending;
+    private boolean delayed;
 
     ChatToolbarLifecycle(Target target) {
         this.target = target;
     }
 
     void refresh() {
-        target.cancel(this);
-        pending = false;
-        attempts = 0;
         if (!target.isEnabled() || !target.isAttached()) {
-            target.unmount();
+            detach();
             return;
         }
-        pending = target.post(this, 0L);
+        if (!pending) post(0L);
+    }
+
+    /** Attachment can complete host inflation while a slow retry is waiting. */
+    void refreshAfterAttach() {
+        if (pending && delayed) {
+            target.cancel(this);
+            pending = false;
+        }
+        refresh();
+    }
+
+    private void post(long delay) {
+        delayed = delay > 0L;
+        pending = target.post(this, delay);
     }
 
     void detach() {
@@ -72,12 +84,13 @@ final class ChatToolbarLifecycle implements Runnable {
             return;
         }
         if (target.mount()) {
+            attempts = 0;
             return;
         }
         attempts++;
         if (attempts == SLOW_RETRY_ATTEMPTS) target.onExhausted();
         long delay = Math.min(RETRY_MAX_MS, RETRY_MS << Math.min(attempts / 4, 4));
-        pending = target.post(this, delay);
+        post(delay);
     }
 
     static Activity findActivity(Context context) {

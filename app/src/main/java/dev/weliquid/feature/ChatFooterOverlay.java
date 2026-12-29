@@ -38,6 +38,9 @@ final class ChatFooterOverlay {
     private View animationParent, animationRoot;
     private float startTop, animationFrom, animationFraction, animationShift;
     private boolean animateNext;
+    private boolean holding;
+    private float heldTranslation, hostTranslation;
+    private final int[] screenLocation = new int[2];
     private int settlingFrames;
     private float nativeShift;
     private boolean returningToIme;
@@ -177,6 +180,10 @@ final class ChatFooterOverlay {
         returningToIme = mode == 1 && applied != null && applied.open;
         nativeShift = 0f;
         animateNext = (opening || returningToIme) && witnessed && footer.isLaidOut() && ValueAnimator.areAnimatorsEnabled();
+        if (animateNext) {
+            animationParent = footer.getParent() instanceof View ? (View) footer.getParent() : null;
+            animationRoot = footer.getRootView();
+        }
         settlingFrames = 0;
         restoreMore();
         if (mode != 2 && mode != 3) translationOwned = false;
@@ -192,7 +199,8 @@ final class ChatFooterOverlay {
     void afterNativeScroll() {
         // The native scroller writes translation during draw, after preDraw.
         // Keep the active interpolation authoritative for that very first frame.
-        if (expansion != null) positionExpansion();
+        if (animateNext) holdPosition();
+        else if (expansion != null) positionExpansion();
     }
 
     void nativePortChanged(View app, int height) {
@@ -210,6 +218,7 @@ final class ChatFooterOverlay {
     boolean apply(int mode, int depth, int natural, int gapDp, int sideDp, boolean preDraw) {
         changed = false;
         if (!preDraw || depth > 0 || footer.getHeight() <= 0) return false;
+        if (animateNext) holdPosition();
         if (expansion != null) positionExpansion();
         if (applied != null && !animateNext && !footer.isLayoutRequested()) updateTail();
         View panel = component(footer, PANEL);
@@ -229,19 +238,21 @@ final class ChatFooterOverlay {
         View host = footer.getParent() instanceof View ? (View) footer.getParent() : footer;
         next.gap += Math.max(FloatingFooterLayout.remainingBottom(host), FloatingFooterLayout.pillClearance(host))
                 - FloatingFooterLayout.bottomCorrection(host);
-        if (open && footer.getTranslationY() != animationShift) {
-            originalTranslation = footer.getTranslationY(); translationOwned = true;
-            translationParent = footer.getParent() instanceof View ? (View) footer.getParent() : null;
-            translationRoot = footer.getRootView();
-            footer.setTranslationY(animationShift);
-        }
+        if (open && !animateNext) clearNativeLift();
         if (footer.isLayoutRequested()) { stable = 0; return awaitGeometry(); }
         if (!next.same(candidate)) { candidate = next; stable = 0; return awaitGeometry(); }
         if (++stable < 2) return awaitGeometry();
         if (open && resizePanel(panel, natural, mode, panelLimit(card, next.gap))) {
             candidate = null; stable = 0; changed = true; return true;
         }
-        if (!(footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return false;
+        if (!(footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
+            if (animateNext) { animateNext = false; cancelExpansion(); }
+            return false;
+        }
+        if (animateNext) {
+            releasePosition();
+            if (open) clearNativeLift();
+        }
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) footer.getLayoutParams();
         int top = -(next.visible + next.gap), bottom = -next.height - top;
         boolean firstCommit = applied == null;
@@ -270,15 +281,49 @@ final class ChatFooterOverlay {
         // Hide only the bounded native re-layout before the first animated frame.
         // A panel that never becomes measurable must not hold the window's drawing.
         if (animateNext && settlingFrames++ < 12) changed = true;
-        else animateNext = false;
+        else if (animateNext) {
+            animateNext = false;
+            cancelExpansion();
+        }
         retry();
         return changed;
     }
 
     private float screenTop() {
-        int[] location = new int[2];
-        footer.getLocationOnScreen(location);
-        return location[1];
+        footer.getLocationOnScreen(screenLocation);
+        return screenLocation[1];
+    }
+
+    private void clearNativeLift() {
+        if (footer.getTranslationY() == animationShift) return;
+        originalTranslation = footer.getTranslationY(); translationOwned = true;
+        translationParent = footer.getParent() instanceof View ? (View) footer.getParent() : null;
+        translationRoot = footer.getRootView();
+        footer.setTranslationY(animationShift);
+    }
+
+    // The host can resize the window and scroll the footer several times before
+    // panel geometry settles. Correct only the rendered position, never its layout.
+    private void holdPosition() {
+        if (footer.getParent() != animationParent || footer.getRootView() != animationRoot) {
+            animateNext = false;
+            cancelExpansion();
+            return;
+        }
+        float current = footer.getTranslationY();
+        if (!holding || current != heldTranslation) hostTranslation = current;
+        heldTranslation = current + (startTop - screenTop());
+        holding = heldTranslation != hostTranslation;
+        if (heldTranslation != current) footer.setTranslationY(heldTranslation);
+    }
+
+    private void releasePosition() {
+        if (!holding) return;
+        holding = false;
+        if (footer.getTranslationY() == heldTranslation) {
+            boolean sameHost = footer.getParent() == animationParent && footer.getRootView() == animationRoot;
+            footer.setTranslationY(sameHost ? hostTranslation : 0f);
+        }
     }
 
     private void startExpansion(float from) {
@@ -313,13 +358,14 @@ final class ChatFooterOverlay {
     private void positionExpansion() {
         // IME resize and ancestor translations can change the final screen position
         // after the panel switch. Rebase each pre-draw without moving the origin.
-        float target = screenTop() - footer.getTranslationY() + nativeShift;
+        float target = screenTop() - Math.round(footer.getTranslationY()) + nativeShift;
         animationShift = (animationFrom - target) * (1f - animationFraction);
         footer.setTranslationY(nativeShift + animationShift);
         updatePanelClip(component(footer, PANEL), applied != null && applied.open);
     }
 
     private void cancelExpansion() {
+        releasePosition();
         ValueAnimator previous = expansion;
         expansion = null;
         if (previous != null) previous.cancel();

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-DEFAULT_CERT_SHA256 = "5336c26ab2ec4eebebb4facc3e0f2d03d075f6a758e0ae135efa956493e581bf"
+DEFAULT_CERT_SHA256 = "c7a67d45660e019746675f99c14156191550f08fc4398b5cef552c9808c9bbda"
 
 REQUIRED_ENTRIES = (
     "META-INF/xposed/java_init.list",

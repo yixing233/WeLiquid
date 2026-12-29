@@ -136,6 +136,7 @@ public class View implements ViewParent {
  public interface OnAttachStateChangeListener{void onViewAttachedToWindow(View v);void onViewDetachedFromWindow(View v);}
  public int getId(){return -1;} public View findViewById(int id){return null;}
  public View parent;public ViewParent getParent(){return parent;}
+ public void invalidate(){}
  public Drawable background;public int l=4,t=5,r=6,b=7,width=100,height=60,x,y;public View root=this;public boolean attached=true;public final Resources resources=new Resources();
  public Drawable getBackground(){return background;}public void setBackground(Drawable d){background=d;Rect p=new Rect();if(d!=null&&d.getPadding(p))setPadding(p.left,p.top,p.right,p.bottom);}
  public void setPadding(int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;}

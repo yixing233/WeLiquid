@@ -30,6 +30,8 @@ public final class ChatFooterOverlayChecks {
         linearPanelExpansion();
         panelShrinkKeepsBottomAnchored();
         panelReturnsToImeWithoutJump();
+        delayedPanelKeepsInputStill();
+        pendingPanelReleasesPosition();
         resizedWindowKeepsAnimationOrigin();
         voiceInputKeepsUnderlay();
         panelBackdropsUnifiedWithInputCard();
@@ -139,6 +141,88 @@ public final class ChatFooterOverlayChecks {
                 "completed transition preserves the native keyboard lift");
         check(!overlay.nativeImeScroll(320), "settled IME resumes native keyboard movement");
         overlay.restore(); android.animation.ValueAnimator.enabled = false;
+    }
+
+    private static void delayedPanelKeepsInputStill() {
+        Tree tree = new Tree(); RecyclerView list = messageList(tree);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        tree.footer.setTranslationY(-300);
+        settleMessages(tree, list, overlay, 1, 874, 356);
+        android.animation.ValueAnimator.enabled = true;
+        overlay.transition(2);
+        tree.panel.setVisibility(View.VISIBLE);
+        tree.panel.layoutRequested = true;
+        int[] at = new int[2];
+        for (int top : new int[]{720, 612, 518, 518}) {
+            tree.footer.layout(0, top, 400, top + 472);
+            overlay.apply(2, 0, 356, 10, 12, true);
+            tree.footer.getLocationOnScreen(at);
+            check(at[1] == 574, "delayed panel layout holds the IME screen position at native top " + top);
+            tree.footer.setTranslationY(0);
+            overlay.afterNativeScroll();
+            tree.footer.getLocationOnScreen(at);
+            check(at[1] == 574, "native draw-time scroll cannot expose an intermediate position");
+        }
+        tree.panel.layoutRequested = false;
+        tree.row.layout(0, 0, 400, 106);
+        tree.row.getChildAt(0).layout(0, 40, 400, 100);
+        tree.panel.layout(0, 116, 400, 472);
+        tree.app.layout(0, 0, 400, 356);
+        for (int i = 0; i < 7; i++) {
+            overlay.apply(2, 0, 356, 10, 12, true);
+            tree.footer.getLocationOnScreen(at);
+            check(at[1] == 574, "geometry confirmation and panel resize retain the same origin");
+        }
+        android.animation.ValueAnimator animation = android.animation.ValueAnimator.last;
+        animation.frame(.33f);
+        float translation = tree.footer.getTranslationY();
+        overlay.afterNativeScroll();
+        check(tree.footer.getTranslationY() == translation, "repeating a fractional animation frame never drifts");
+        animation.frame(.5f); tree.footer.getLocationOnScreen(at);
+        check(at[1] == 546, "settled geometry animates directly toward the panel");
+        overlay.transition(1);
+        check(overlay.nativeImeScroll(300), "interrupted movement accepts the next keyboard target");
+        tree.footer.layout(0, 874, 400, 1346);
+        tree.row.layout(0, 0, 400, 106);
+        tree.row.getChildAt(0).layout(0, 40, 400, 100);
+        tree.footer.setTranslationY(-300);
+        tree.panel.setVisibility(View.GONE);
+        overlay.apply(1, 0, 356, 10, 12, true);
+        tree.footer.getLocationOnScreen(at);
+        check(at[1] == 546, "reverse transition holds the last rendered position");
+        overlay.restore();
+        check(tree.footer.getTranslationY() == -300, "release during measurement restores native IME lift");
+        android.animation.ValueAnimator.enabled = false;
+    }
+
+    private static void pendingPanelReleasesPosition() {
+        android.animation.ValueAnimator.enabled = true;
+        for (int scenario = 0; scenario < 3; scenario++) {
+            Tree tree = new Tree(); RecyclerView list = messageList(tree);
+            ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+            settleMessages(tree, list, overlay, 0, 874, 356);
+            overlay.transition(3);
+            tree.footer.layout(0, 654, 400, 990);
+            tree.footer.setTranslationY(-40);
+            overlay.apply(3, 0, 356, 10, 12, true);
+            check(tree.footer.getTranslationY() == 220, "waiting for a hidden panel keeps the old position");
+            if (scenario == 0) {
+                for (int i = 0; i < 12; i++) overlay.apply(3, 0, 356, 10, 12, true);
+                check(!overlay.changed && tree.footer.getTranslationY() == -40, "timeout releases the native offset");
+            } else if (scenario == 1) {
+                tree.footer.setTranslationY(-90);
+                overlay.restore();
+                check(tree.footer.getTranslationY() == -90, "cleanup preserves a newer native scroll");
+            } else {
+                tree.root.removeView(tree.footer);
+                ViewGroup parent = new ViewGroup(tree.footer.getContext());
+                parent.addView(tree.footer); parent.attach();
+                overlay.restore();
+                check(tree.footer.getTranslationY() == 0, "pending lift never leaks into a new window");
+            }
+            overlay.restore();
+        }
+        android.animation.ValueAnimator.enabled = false;
     }
 
     private static void resizedWindowKeepsAnimationOrigin() {

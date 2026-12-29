@@ -527,7 +527,7 @@ public final class ChatFooterHookChecks {
         check(FloatingFooterLayout.pillClearance(host) == 48, "band memory is re-learned on the next gesture frame");
         host.layout(0, 1000, 400, 1000);
         check(FloatingFooterLayout.pillClearance(host) == 0, "unmeasured host defers to the host measurement");
-        FloatingFooterLayout.forgetBand();
+        FloatingFooterLayout.forgetBand(host);
         stop(activity);
         if (!optionalPresent) return;
         enable(true);
@@ -557,7 +557,7 @@ public final class ChatFooterHookChecks {
         tree.settle();
         check(tree.params.bottomMargin >= plainMargin + 48, "plus panel clears the gesture band: "
                 + tree.params.bottomMargin + " vs closed " + plainMargin + " card=" + cardBottom(tree));
-        FloatingFooterLayout.forgetBand();
+        FloatingFooterLayout.forgetBand(tree.scroll);
         stop(tree.activity);
         System.out.println("GREEN gesture pill band: readable, remembered, smiley baseline untouched");
     }
@@ -585,12 +585,36 @@ public final class ChatFooterHookChecks {
         check(seen != given && given.nav == 60, "strip builds a separate insets object instead of mutating caller state");
         seen = (WindowInsets) XposedBridge.invoke(tree.scroll, "onApplyWindowInsets", new Class<?>[]{WindowInsets.class}, given);
         check(seen.nav == 0, "repeated dispatches strip idempotently");
+        // A notification can open another chat Activity while the old decor is still attached.
+        FooterTree incoming = new FooterTree();
+        XposedBridge.constructed(incoming.footer); incoming.settle();
+        WindowInsets incomingNav = band(32, 0, 0);
+        seen = (WindowInsets) XposedBridge.invoke(incoming.scroll, "onApplyWindowInsets", new Class<?>[]{WindowInsets.class}, incomingNav);
+        check(seen.nav == 0 && FloatingFooterLayout.rememberedBand(incoming.scroll) == 32,
+                "notification window remembers its own gesture inset");
+        check(FloatingFooterLayout.rememberedBand(tree.scroll) == 60,
+                "dispatch into the notification window leaves the previous gesture inset intact");
+        ViewGroup dialog = new ViewGroup(incoming.activity);
+        dialog.attach();
+        seen = (WindowInsets) XposedBridge.invoke(dialog, "onApplyWindowInsets", new Class<?>[]{WindowInsets.class}, incomingNav);
+        check(seen == incomingNav && FloatingFooterLayout.rememberedBand(dialog) == 0,
+                "a separate window using the chat Activity context keeps native insets");
         given.ime = 300;
         seen = (WindowInsets) XposedBridge.invoke(tree.scroll, "onApplyWindowInsets", new Class<?>[]{WindowInsets.class}, given);
         check(seen.nav == 60 && seen.ime == 300, "IME open keeps the native keyboard inset path");
+        check(FloatingFooterLayout.rememberedBand(tree.scroll) == 0
+                        && FloatingFooterLayout.rememberedBand(incoming.scroll) == 32,
+                "late IME insets from the old window clear only its own gesture band");
         given.ime = 0; given.tap = 24;
         seen = (WindowInsets) XposedBridge.invoke(tree.scroll, "onApplyWindowInsets", new Class<?>[]{WindowInsets.class}, given);
         check(seen.nav == 60, "three-button navigation keeps its solid bar");
+        check(FloatingFooterLayout.rememberedBand(incoming.scroll) == 32,
+                "three-button insets from the old window preserve the notification window's band");
+        root(incoming.activity).insets = band(0, 0, 0);
+        incoming.settle();
+        check(FloatingFooterLayout.pillClearance(incoming.scroll) == 32,
+                "notification window still clears its gesture band after the old window dispatches");
+        stop(incoming.activity);
         given.tap = 0;
         enable(false); tree.settle();
         seen = (WindowInsets) XposedBridge.invoke(tree.scroll, "onApplyWindowInsets", new Class<?>[]{WindowInsets.class}, given);

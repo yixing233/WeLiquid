@@ -66,6 +66,7 @@ public final class FloatingChatFooterFeature {
     private static boolean keyboardHook, scrollHook;
     private static WeakReference<Activity> resumedActivity = new WeakReference<>(null);
     private static Discovery discovery;
+    private static final java.util.concurrent.atomic.AtomicBoolean REFRESH_POSTED = new java.util.concurrent.atomic.AtomicBoolean();
     private static final int DISCOVERY_LIMIT = 768, DISCOVERY_ATTEMPTS = 8;
     private static final String LAUNCHER_ACTIVITY = "com.tencent.mm.ui.LauncherUI";
     private static final String CHAT_ACTIVITY = "com.tencent.mm.ui.chatting.ChattingUI";
@@ -230,7 +231,7 @@ public final class FloatingChatFooterFeature {
                     Activity activity = (Activity) param.thisObject;
                     if (!chatActivity(activity)) return;
                     // A notification may enter a new window before the old one pauses.
-                    cancelDiscovery();
+                    if (resumedActivity.get() != activity) cancelDiscovery();
                     resumedActivity = new WeakReference<>(activity);
                     logEntry(param);
                     // Even an inherited base onResume may run before host inflation finishes.
@@ -298,7 +299,9 @@ public final class FloatingChatFooterFeature {
     }
 
     public static void refresh() {
-        MAIN.post(() -> {
+        if (!REFRESH_POSTED.compareAndSet(false, true)) return;
+        if (!MAIN.post(() -> {
+            REFRESH_POSTED.set(false);
             try {
                 config = new Config();
                 for (WeakReference<State> reference : new ArrayList<>(STATES.values())) {
@@ -314,7 +317,7 @@ public final class FloatingChatFooterFeature {
                     discovery.schedule();
                 }
             } catch (Throwable error) { unavailable("refresh", error); }
-        });
+        })) REFRESH_POSTED.set(false);
     }
 
     private static void cancelDiscovery() {
@@ -1753,20 +1756,19 @@ public final class FloatingChatFooterFeature {
      * the gesture pill. The caller's insets object is never mutated. */
     private static WindowInsets stripHostNavigation(View view, WindowInsets insets) {
         try {
-            if (!config.enabled || insets == null) return insets;
-            if (insets.getInsets(WindowInsets.Type.ime()).bottom > 0) {
-                // The keyboard owns the bottom now; the next gesture frame reports the
-                // band again before anything is stripped.
-                FloatingFooterLayout.forgetBand(); return insets;
-            }
+            if (!config.enabled || insets == null || !view.isAttachedToWindow()) return insets;
             int nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-            if (insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0) {
-                FloatingFooterLayout.forgetBand(); return insets;
-            }
-            if (nav <= 0) return insets;
+            boolean nativeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom > 0
+                    || insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0;
+            if (nav <= 0 && !nativeBottom) return insets;
             Activity activity = ChatToolbarLifecycle.findActivity(view.getContext());
-            if (activity == null || activity.getWindow() == null
-                    || !ChatWindowInsetsCoordinator.isBottomOwned(activity.getWindow())) return insets;
+            Window window = activity == null ? null : activity.getWindow();
+            if (window == null || !ChatWindowInsetsCoordinator.isBottomOwned(window)
+                    || view.getRootView() != window.peekDecorView()) return insets;
+            if (nativeBottom) {
+                FloatingFooterLayout.forgetBand(view);
+                return insets;
+            }
             // The strip removes the very value the card needs, so record it first.
             FloatingFooterLayout.rememberBand(view, nav);
             return new WindowInsets.Builder(insets)

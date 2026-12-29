@@ -241,7 +241,43 @@ public final class BubbleImageChecks {
         WexStore.INSTANCE.putBool("bubble_enabled",false);invoke(stop,s,true);
         viewPadding(view,4,5,6,7,"zero padding has the same nonaccumulating restore lifecycle");
     }
+    private static void firstDrawChecks() throws Exception {
+        MMNeat7extView view = new MMNeat7extView();
+        Drawable original = new StateListDrawable();
+        view.background = original;
+        view.width = 0;
+        android.view.ViewTreeObserver.OnPreDrawListener listener =
+                (android.view.ViewTreeObserver.OnPreDrawListener) state(view);
+        WexStore.INSTANCE.putString("bubble_mode", "3");
+        BubbleApply.onBackground(view);
+        check(listener.onPreDraw() && view.background == original, "unmeasured bubbles do not block drawing");
+        view.width = 100;
+        check(listener.onPreDraw() && view.background instanceof BubbleLiveGlass,
+                "first measured draw installs glass without a handler turn");
+        BubbleLiveGlass first = (BubbleLiveGlass) view.background;
+        listener.onPreDraw();
+        check(view.background == first, "steady frames reuse live glass");
+        Drawable replacement = new StateListDrawable();
+        view.background = replacement;
+        BubbleApply.onBackground(view);
+        listener.onPreDraw();
+        check(first.disposed && view.background instanceof BubbleLiveGlass, "rebind replaces host background before draw");
+        BubbleLiveGlass rebound = (BubbleLiveGlass) view.background;
+        WexStore.INSTANCE.putString("bubble_mode", "0");
+        BubbleApply.onBackground(view);
+        listener.onPreDraw();
+        check(rebound.disposed && view.background instanceof BubbleLiveGlass, "pending frosted mode bypasses old live glass");
+        WexStore.INSTANCE.putString("bubble_mode", "2");
+        listener.onPreDraw();
+        check(view.background instanceof android.graphics.drawable.GradientDrawable, "transparent mode applies in this draw");
+        WexStore.INSTANCE.putString("bubble_mode", "3");
+        BubbleApply.onBackground(view);
+        view.attached = false;
+        listener.onPreDraw();
+        check(view.background == replacement, "detach cancels pending material and restores latest host background");
+    }
     private static void liveModeChecks() throws Exception {
+        firstDrawChecks();
         MMNeat7extView view=new MMNeat7extView();view.background=new StateListDrawable();Object s=state(view);
         View root=new View();root.width=500;root.x=120;view.root=root;view.x=450;
         View row=new View();view.parent=row;

@@ -1520,17 +1520,29 @@ public final class ChatHeaderToolbarChecks {
         flags(false,true);
         ChattingUI activity = new ChattingUI(); root(activity).attach();
         ChatFooter footer = new ChatFooter(activity); root(activity).addView(footer); XposedBridge.constructed(footer);
-        for (int i=0;i<14;i++) Handler.tick();
+        for (int i=0;i<14;i++) {
+            XposedBridge.constructed(footer);
+            footer.getViewTreeObserver().global();
+            Handler.tick();
+        }
         check(countToolbar(footer) == 0 && Handler.pending() == 1,
                 "slow retry keeps exactly one pending attempt while the input column is missing");
+        check(XposedBridge.logs.stream().anyMatch(s -> s.contains("转为慢速重试")),
+                "repeated observation does not reset the backoff counter");
         LinearLayout first = input(activity); ColorDrawable original = new ColorDrawable(0xFFF0F0F0); first.setBackground(original); footer.addView(first);
         Handler.tick();
         check(countToolbar(footer) == 1 && first.findViewWithTag(TOOLBAR) != null,
                 "slow retry mounts when the late input column finally appears");
         int additions = first.additions;
-        for (int i=0;i<20;i++) footer.getViewTreeObserver().global(); Handler.drain();
+        for (int i=0;i<20;i++) {
+            footer.getViewTreeObserver().global();
+            XposedBridge.constructed(footer);
+            check(Handler.pending() == 1, "stable footer schedules no verification work alongside the initial panel load");
+            Handler.drain();
+        }
         check(first.additions == additions && countToolbar(footer) == 1, "stable layout events do not restart or add duplicate toolbar");
-        check(Handler.pending() == 2, "stable layouts retain one load task and one settle probe");
+        Handler.tick();
+        check(Handler.pending() == 0, "stable layouts retain no periodic settle probe after the initial panel load");
         View lostShell = first.findViewWithTag(TOOLBAR);
         first.removeView(lostShell);
         footer.getViewTreeObserver().global(); Handler.tick(); Handler.drain();

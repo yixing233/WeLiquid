@@ -155,17 +155,14 @@ public final class BubbleApply {
         ViewTreeObserver observer;
         Future<?> work;
         long token;
-        /** 异步结果回来时若位置已过期，置脏由下一帧 onPreDraw 立刻接手。 */
+        /** 图片结果过期时由下一次 preDraw 重新提交。 */
         boolean dirty;
         int mode;
         int width;
         int height;
-        int x;
-        int y;
         int attempts;
         int groupPosition;
         boolean queued;
-        final int[] location = new int[2];
         int paddingLeft, paddingTop, paddingRight, paddingBottom;
         int appliedPaddingLeft, appliedPaddingTop, appliedPaddingRight, appliedPaddingBottom;
         boolean ownsPadding;
@@ -191,6 +188,7 @@ public final class BubbleApply {
             }
             attempts = 0;
             queue(0L);
+            if (mode != 1) view.invalidate();
         }
 
         void retryDropped(){View view=ref.get();work=null;if(view!=null&&view.isAttachedToWindow()&&BubbleSettings.enabled()){dirty=true;if(!queued)queue(16L);}}
@@ -205,12 +203,13 @@ public final class BubbleApply {
                 work.cancel(true);
                 work = null;
             }
-            MAIN.removeCallbacks(this);
+            if (queued && mode == 1) MAIN.removeCallbacks(this);
             mode = BubbleSettings.mode();
             token = generation.next(BubbleSettings.enabled(), mode);
+            // Only image work needs a Handler turn. Never re-enter setBackground from its hook.
             queued = true;
             dirty = false;
-            MAIN.postDelayed(this, delay);
+            if (mode == 1) MAIN.postDelayed(this, delay);
         }
 
         void stop(boolean restore) {
@@ -276,22 +275,20 @@ public final class BubbleApply {
                 stop(true);
                 return true;
             }
-            if (applied instanceof BubbleLiveGlass && view.getBackground() == applied
-                    && mode == BubbleSettings.mode()) {
+            int currentMode = BubbleSettings.mode();
+            if (!queued && mode == currentMode && BubbleSettings.isGlass(mode)
+                    && applied instanceof BubbleLiveGlass && view.getBackground() == applied) {
                 BubbleLiveGlass glass = (BubbleLiveGlass) applied;
                 if (mode == 3) glass.setOutgoing(ChatMessageDirection.isOutgoing(view));
                 glass.update();
                 return true;
             }
-            boolean resized = width != view.getWidth() || height != view.getHeight();
-            if (resized || mode != BubbleSettings.mode() || groupPosition != ChatMessageGrouping.position(view) || dirty) {
-                // 位置/尺寸变化，或异步结果因过期被置脏：立刻重排。
-                // 同一帧内多次 onPreDraw 由 queued 合并，不会重复提交。
-                if (!queued) {
-                    attempts = 0;
-                    queue(0L);
-                }
+            if (mode != currentMode || (!queued && (dirty || width != view.getWidth()
+                    || height != view.getHeight() || groupPosition != ChatMessageGrouping.position(view)))) {
+                attempts = 0;
+                queue(0L);
             }
+            if (queued && mode != 1 && view.getWidth() > 0 && view.getHeight() > 0) run();
             return true;
         }
 
@@ -305,9 +302,6 @@ public final class BubbleApply {
             }
             width = view.getWidth();
             height = view.getHeight();
-            view.getLocationInWindow(location);
-            x = location[0];
-            y = location[1];
             if (width <= 0 || height <= 0) {
                 if (++attempts <= 8) {
                     // 尺寸还没算出来：下一帧再来，不用固定 120ms。
@@ -405,7 +399,6 @@ public final class BubbleApply {
                 if (background instanceof BubbleLiveGlass) ((BubbleLiveGlass) background).dispose();
                 return;
             }
-            view.getLocationInWindow(location);
             if (view.getWidth() != width || view.getHeight() != height || groupPosition != ChatMessageGrouping.position(view)) {
                 if (background instanceof BubbleLiveGlass) ((BubbleLiveGlass) background).dispose();
                 // 结果算完时气泡已移动：置脏。下一帧 onPreDraw 会立刻重新排队，

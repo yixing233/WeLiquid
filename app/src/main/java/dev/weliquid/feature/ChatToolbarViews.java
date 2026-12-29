@@ -73,12 +73,16 @@ final class ChatToolbarViews {
     }
 
     private static boolean containsEditText(ViewGroup group) {
+        return findEditor(group) != null;
+    }
+
+    static EditText findEditor(ViewGroup group) {
         ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(group); int admitted = 1;
         int scanned = 0;
         while (!queue.isEmpty()) {
             View view = queue.removeFirst();
             if (view.getVisibility() != View.VISIBLE || panel(view)) continue;
-            if (view instanceof EditText) return true;
+            if (view instanceof EditText) return (EditText) view;
             if (view instanceof ViewGroup) {
                 ViewGroup parent = (ViewGroup) view;
                 if (parent.getChildCount() > CHILD_LIMIT - scanned) continue;
@@ -90,7 +94,7 @@ final class ChatToolbarViews {
                 }
             }
         }
-        return false;
+        return null;
     }
 
     private static boolean panel(View view) {
