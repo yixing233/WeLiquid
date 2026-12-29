@@ -12,7 +12,7 @@ final class QuoteFooterMotion implements ViewTreeObserver.OnPreDrawListener, Vie
     private final ViewTreeObserver observer;
     private final int initialTop, initialHeight;
     private final float originalAlpha;
-    private int appliedTop, offset;
+    private int appliedTop;
     private float progress;
     private final Runnable expiry = this::close;
 
@@ -43,15 +43,10 @@ final class QuoteFooterMotion implements ViewTreeObserver.OnPreDrawListener, Vie
             return true;
         }
         View row = ChatFooterOverlay.quote(footer);
-        // WeChat writes translationY during computeScroll, even after pre-draw.
-        // Keep the correction in layout coordinates and rebase after each layout.
-        int top = footer.getTop();
-        int nativeTop = top == appliedTop ? top - offset : top;
-        int delta = row == null ? 0 : row.getHeight() - initialHeight;
-        int shift = Math.max(Math.min(delta, 0), Math.min(Math.max(delta, 0), initialTop - nativeTop));
-        offset = Math.round(shift * (1f - progress));
-        appliedTop = nativeTop + offset;
-        if (appliedTop != top) footer.offsetTopAndBottom(appliedTop - top);
+        // The footer overlay already owns the native layout transition. Moving the footer a
+        // second time here made its parent, wallpaper and every avatar redraw on alternating
+        // frames during a left-swipe quote. Keep this listener as an alpha/visibility gate only.
+        appliedTop = footer.getTop();
         return true;
     }
 
@@ -79,9 +74,6 @@ final class QuoteFooterMotion implements ViewTreeObserver.OnPreDrawListener, Vie
         footer.removeCallbacks(expiry);
         footer.removeOnAttachStateChangeListener(this);
         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
-        if (offset != 0 && footer.getParent() == parent && footer.getTop() == appliedTop) {
-            footer.offsetTopAndBottom(-offset);
-        }
         footer.setAlpha(originalAlpha);
         footer.invalidate();
     }

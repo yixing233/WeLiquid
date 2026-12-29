@@ -467,7 +467,11 @@ final class ChatFooterOverlay {
             boolean inPanel = applied.open && child instanceof ViewGroup && top >= applied.card - 12;
             if (background != null && !(background instanceof ChatGlassSurface)
                     && !(background instanceof ColorDrawable && ((ColorDrawable) background).getColor() == 0)
-                    && (inCard && background instanceof ColorDrawable || inPanel)
+                    // The editor row also uses GradientDrawable/RippleDrawable on newer WeChat
+                    // builds. Keeping those native fills leaves a second opaque card around the
+                    // glass footer. All opaque descendants inside the card must share the one
+                    // ChatGlassSurface, while the restore map preserves the host backgrounds.
+                    && (inCard || inPanel)
                     && background != cleared.get(child)) {
                 backgrounds.put(child, background);
                 Drawable replacement = new ColorDrawable(0);

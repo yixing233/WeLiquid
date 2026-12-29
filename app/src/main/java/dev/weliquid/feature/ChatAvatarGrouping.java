@@ -35,6 +35,42 @@ final class ChatAvatarGrouping {
 
     private ChatAvatarGrouping() { }
 
+    /**
+     * The normal message holder uses bk1, while a few group/media holders in 8.0.76
+     * inflate the same avatar into a different generated id. Prefer the stable id and
+     * then resolve the avatar from its touch slot so those members are included too.
+     */
+    private static View findAvatar(View row) {
+        View fixed = row == null ? null : row.findViewById(AVATAR);
+        if (fixed instanceof ImageView && (fixed.isShown() || HIDDEN.containsKey(fixed))) return fixed;
+        View slot = row == null ? null : row.findViewById(AVATAR_SLOT);
+        View candidate = avatarIn(slot, 0, row == null ? 1f
+                : row.getResources().getDisplayMetrics().density);
+        if (candidate != null) return candidate;
+        View body = row == null ? null : row.findViewById(MESSAGE_BODY);
+        return avatarIn(body, 0, row == null ? 1f
+                : row.getResources().getDisplayMetrics().density);
+    }
+
+    private static View avatarIn(View view, int depth, float density) {
+        if (view == null || depth > 5 || view.getVisibility() != View.VISIBLE) return null;
+        if (view instanceof ImageView && view.getWidth() > 0 && view.getHeight() > 0) {
+            int min = Math.round(20f * density), max = Math.round(96f * density);
+            if (view.getWidth() >= min && view.getHeight() >= min
+                    && view.getWidth() <= max && view.getHeight() <= max
+                    && Math.abs(view.getWidth() - view.getHeight()) <= Math.round(12f * density)) {
+                return view;
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = avatarIn(group.getChildAt(i), depth + 1, density);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     static void init(ClassLoader loader) throws ReflectiveOperationException {
         refresh();
         ChatMessageCards.init(loader);
@@ -73,7 +109,7 @@ final class ChatAvatarGrouping {
                 Message current=access.at(param.thisObject,position,size);
                 Message previous=access.at(param.thisObject,position-1,size);
                 Message next=access.at(param.thisObject,position+1,size);
-                View avatar=row.findViewById(AVATAR);
+                View avatar=findAvatar(row);
                 boolean hasAvatar=avatar instanceof ImageView&&avatar.getVisibility()==View.VISIBLE;
                 boolean joinsPrevious=hasAvatar&&previous!=null&&previous.continuesWith(current)&&!hasTimeLabel(row);
                 boolean joinsNext=hasAvatar&&current!=null&&current.continuesWith(next);
@@ -252,7 +288,7 @@ final class ChatAvatarGrouping {
     private static void restoreAvatar(View row) {
         ChatMessageGrouping.restore(row);
         ChatMessageCards.restore(row);
-        View avatar = row.findViewById(AVATAR);
+        View avatar = findAvatar(row);
         if (avatar instanceof ImageView) {
             setHidden(avatar, false);
             restoreAlignment(row);
@@ -450,7 +486,7 @@ final class ChatAvatarGrouping {
             for (int i = 0; i < visibleRows.size(); i++) {
                 int position = visibleRows.keyAt(i);
                 View row = visibleRows.valueAt(i);
-                View avatar = row.findViewById(AVATAR);
+                View avatar = findAvatar(row);
                 boolean hasAvatar=avatar instanceof ImageView && (avatar.getVisibility()==View.VISIBLE || HIDDEN.containsKey(avatar));
                 boolean next=hasAvatar && continuesWithNext(adapter,position,size);
                 boolean previous=hasAvatar && continuesWithNext(adapter,position-1,size);
@@ -474,7 +510,7 @@ final class ChatAvatarGrouping {
             if (current == null) return false;
             View nextRow = visibleRows.get(position + 1);
             if (nextRow != null) {
-                View nextAvatar = nextRow.findViewById(AVATAR);
+                View nextAvatar = findAvatar(nextRow);
                 if (hasTimeLabel(nextRow)) return false;
                 if (!(nextAvatar instanceof ImageView)
                         || (nextAvatar.getVisibility() != View.VISIBLE && !HIDDEN.containsKey(nextAvatar))) return false;
