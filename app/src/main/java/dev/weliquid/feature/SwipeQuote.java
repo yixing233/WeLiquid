@@ -25,6 +25,7 @@ import dev.weliquid.xposed.XposedBridge;
 /** Invoke the host's own quote action, never synthesize a sent message. */
 final class SwipeQuote extends XC_MethodHook {
     private static volatile boolean enabled;
+    private static volatile boolean suppressMessageLayout;
     private static final SwipeQuote gesture = new SwipeQuote();
     private WeakReference<View> target = new WeakReference<>(null);
     private WeakReference<View> row = new WeakReference<>(null);
@@ -50,6 +51,8 @@ final class SwipeQuote extends XC_MethodHook {
     }
 
     static void refresh() { enabled = WexStore.INSTANCE.getBool("chat_swipe_quote", false); }
+    /** Freeze row decoration while the quote gesture/transfer is painting its own overlay. */
+    static boolean suppressMessageLayout() { return suppressMessageLayout; }
     static void unbind(View view) {
         if (gesture.row.get() == view) {
             gesture.target.clear();
@@ -166,6 +169,7 @@ final class SwipeQuote extends XC_MethodHook {
     }
 
     private void startVisual(View view, View host) {
+        suppressMessageLayout = true;
         releaseClips(view, host);
         moving = view;
         baseX = view.getTranslationX();
@@ -259,6 +263,7 @@ final class SwipeQuote extends XC_MethodHook {
         indicatorHost = null;
         offset = 0f;
         armed = ticked = false;
+        suppressMessageLayout = false;
     }
 
     private static final class Arrow extends Drawable {

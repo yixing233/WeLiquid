@@ -119,7 +119,9 @@ final class ReplyMotion implements View.OnAttachStateChangeListener {
     private void clearFrames() {
         if (!inside(text, host) || !inside(panel, host)) return;
         for (View v = text; v != null; v = v.getParent() instanceof View parent ? parent : null) {
-            Drawable desired = (v == panel || v == text) ? pill : null;
+            // RemoteInputView already owns the capsule. Applying the same drawable to
+            // RemoteEditText created a second visible capsule around the field.
+            Drawable desired = v == panel ? pill : null;
             if (v.getBackground() != desired) {
                 if (!covers.containsKey(v)) covers.put(v, v.getBackground());
                 v.setBackground(desired);

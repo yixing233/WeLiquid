@@ -443,6 +443,7 @@ final class ChatAvatarGrouping {
         }
 
         @Override public boolean onPreDraw() {
+            if (SwipeQuote.suppressMessageLayout()) return true;
             if (!layoutDirty && lastBindingRevision == bindingRevision && sameRows()) {
                 for (int i = 0; i < drawnRows.size(); i++) ChatMessageCards.updateBackdrop(drawnRows.get(i));
                 return true;
