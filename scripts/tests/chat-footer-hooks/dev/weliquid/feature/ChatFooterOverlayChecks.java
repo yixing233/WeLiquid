@@ -27,6 +27,7 @@ public final class ChatFooterOverlayChecks {
         sourceEntry();
         nativePanelOrderStillOverlays();
         messagesFollowVisibleArea();
+        animatedTailKeepsAnchor();
         resizedImeDoesNotReserveTwice();
         linearPanelExpansion();
         panelShrinkKeepsBottomAnchored();
@@ -300,6 +301,33 @@ public final class ChatFooterOverlayChecks {
         check(list.scrollOffset == history, "opening a panel preserves the history reading position");
         check(list.getHeight() == 1000 && list.getPaddingBottom() == 0,
                 "message viewport still extends behind the floating footer");
+        overlay.restore();
+    }
+
+    private static void animatedTailKeepsAnchor() {
+        Tree tree = new Tree(); RecyclerView list = messageList(tree);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        settleMessages(tree, list, overlay, 0, 874, 356);
+        ChatTailSpacer spacer = ChatTailSpacer.obtain(list);
+        overlay.beforeContentResize();
+        // Replay native quote layout: a short viewport, restoration, then an IME lift.
+        list.layout(0, 0, 400, 870);
+        spacer.update(126, true); list.layoutItems(); spacer.update(126, true);
+        list.layout(0, 0, 400, 1000);
+        spacer.update(254, true); list.layoutItems(); spacer.update(254, true);
+        // Native layout repositions the last row after our previous end adjustment.
+        list.scrollOffset -= 40;
+        spacer.update(260, true); list.layoutItems(); spacer.update(260, true);
+        check(!list.canScrollVertically(1),
+                "quote/IME animation retains its end anchor across a native row rebase");
+        spacer.update(260, false);
+        list.scrollBy(0, -400); spacer.update(260, false);
+        int history = list.scrollOffset;
+        spacer.transition();
+        spacer.update(400, true); list.layoutItems(); spacer.update(400, true);
+        spacer.update(400, false);
+        check(list.scrollOffset == history,
+                "the same animated tail never pulls history readers to the end");
         overlay.restore();
     }
 

@@ -580,6 +580,9 @@ def main():
             classes = temp / variant / "classes"
             classes.mkdir(parents=True)
             variant_sources = dict(SOURCES)
+            variant_sources["dev/weliquid/feature/QuoteFooterMotion.java"] = (
+                "package dev.weliquid.feature; final class QuoteFooterMotion {"
+                "static float growth(android.view.View footer){return 1f;}static void position(android.view.View footer){}}")
             variant_sources["android/view/View.java"] = variant_sources["android/view/View.java"].replace(
                 "public boolean isClickable(){return clickable;}",
                 "public boolean isClickable(){return clickable;}public void invalidate(){outlines++;}"

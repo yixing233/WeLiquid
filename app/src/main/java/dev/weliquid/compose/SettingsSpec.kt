@@ -388,6 +388,7 @@ private fun messageAppearancePage() = SettingsPage(
         Section("消息操作", null, listOf(
             Setting.Link("notification_replies", "通知快捷回复"),
             Setting.Button("sampleMessage", "模拟消息", "3 秒后显示悬浮通知，可切到桌面测试。模拟回复不会发给联系人。"),
+            Setting.Flag("chat_jump_to_bottom", "回到最新消息", "上翻聊天记录后，向最新消息方向滚动时显示右下角按钮。"),
             Setting.Flag("chat_swipe_quote", "左滑引用消息", "在聊天气泡上向左滑动并松手，引用这条消息。"),
             Setting.Flag("message_keep_recalled", "消息防撤回", "在本机保留对方撤回的已接收消息，不影响自己撤回。无法恢复开启前已撤回的消息。"),
         )),

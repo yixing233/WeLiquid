@@ -32,6 +32,43 @@ final class InteractionGlass {
 
     private InteractionGlass() { }
 
+    private static void selectCall(View root, Activity activity, ChatToolbarFeature.CallChoice call) {
+        root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (!root.isAttachedToWindow() || !call.valid(activity)) return true;
+                View[] options = new View[2];
+                if (!collectCalls(root, options) || options[0] == null || options[1] == null) return true;
+                View target = options["视频通话".equals(call.label()) ? 0 : 1];
+                for (View v = target; v != null && v != root && v.isEnabled();
+                        v = v.getParent() instanceof View parent ? parent : null) {
+                    if (v.hasOnClickListeners()) return !v.performClick();
+                    if (v.getParent() instanceof android.widget.AdapterView<?> list) {
+                        int pos = list.getPositionForView(v);
+                        if (pos < 0 || pos >= list.getCount()) break;
+                        return !list.performItemClick(v, pos, list.getItemIdAtPosition(pos));
+                    }
+                }
+                return true;
+            }
+        });
+    }
+
+    private static boolean collectCalls(View view, View[] options) {
+        if (view.getVisibility() != View.VISIBLE) return true;
+        if (view instanceof android.widget.TextView text) {
+            String label = text.getText().toString().trim();
+            if (label.isEmpty() || "取消".equals(label)) return true;
+            int index = "视频通话".equals(label) ? 0 : "语音通话".equals(label) ? 1 : -1;
+            if (index < 0 || options[index] != null) return false;
+            options[index] = view;
+        } else if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++)
+                if (!collectCalls(group.getChildAt(i), options)) return false;
+        }
+        return true;
+    }
+
     static boolean menus, motion, deletion, forwarding;
     static void refresh() {
         menus = dev.weliquid.WexStore.INSTANCE.getBool("sheet_glass_enabled", false);
@@ -80,6 +117,8 @@ final class InteractionGlass {
                 if (activity == null || activity.getWindow() == null) return;
                 android.view.Window host = activity.getWindow();
                 View source = host.getDecorView();
+                var call = ChatToolbarFeature.claimCall(activity);
+                if (call != null) selectCall(content, activity, call);
                 boolean sns = moments(activity);
                 Dialog dialog = param.thisObject instanceof Dialog owner ? owner : null;
                 if (dialog != null) {

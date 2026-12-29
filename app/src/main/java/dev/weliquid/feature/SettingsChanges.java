@@ -72,6 +72,7 @@ public final class SettingsChanges {
     }
 
     static boolean needsRestart(String key) {
+        if ("chat_jump_to_bottom".equals(key)) return false;
         if ("chat_swipe_quote".equals(key) || "notification_quick_reply".equals(key) || "notification_pull".equals(key)
                 || "notification_hold".equals(key) || "notification_blur".equals(key)
                 || "notification_bubbles".equals(key)) return false;

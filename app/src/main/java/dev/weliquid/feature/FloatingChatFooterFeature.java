@@ -396,6 +396,23 @@ public final class FloatingChatFooterFeature {
         @Override public void onViewDetachedFromWindow(View view) { cancel(); }
     }
 
+    static void beforeQuote(View root) {
+        View footer = visibleFooter(root);
+        State state = footer == null ? null : existing(footer);
+        if (state != null && state.overlay != null) state.overlay.beforeContentResize();
+    }
+
+    static View visibleFooter(View root) {
+        View found = null;
+        for (View footer : STATES.keySet()) {
+            if (footer == null || footer.getRootView() != root || !footer.isShown() || footer.getAlpha() == 0f) continue;
+            if (found != null) return null;
+            found = footer;
+        }
+        if (found != null) return found;
+        return findActiveFooter(root, null);
+    }
+
     private static View findActiveFooter(View root, Activity activity) {
         View found = null;
         ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(root);
@@ -404,7 +421,7 @@ public final class FloatingChatFooterFeature {
             View view = queue.removeFirst();
             if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) continue;
             if (FOOTER.equals(view.getClass().getName())) {
-                if (view.isAttachedToWindow() && view.isShown() && ChatToolbarLifecycle.findActivity(view.getContext()) == activity) {
+                if (view.isAttachedToWindow() && view.isShown() && (activity == null || ChatToolbarLifecycle.findActivity(view.getContext()) == activity)) {
                     if (found != null) return null;
                     found = view;
                 }

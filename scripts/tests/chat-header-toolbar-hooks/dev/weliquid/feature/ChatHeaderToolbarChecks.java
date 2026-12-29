@@ -106,6 +106,27 @@ public final class ChatHeaderToolbarChecks {
             }
         }
 
+        LauncherUI callActivity = new LauncherUI();
+        ViewGroup callFooter = root(callActivity);
+        callFooter.attach();
+        var calls = new java.util.HashMap<String, Runnable>();
+        int[] launches = {0};
+        calls.put("视频通话", () -> launches[0]++);
+        for (String kind : new String[]{"语音通话", "视频通话"}) {
+            ChatToolbarFeature.resolveTool(calls, kind, callFooter).run();
+            check(ChatToolbarFeature.claimCall(new LauncherUI()) == null, "ignore unrelated window");
+            var choice = ChatToolbarFeature.claimCall(callActivity);
+            check(choice != null && kind.equals(choice.label()), "shared panel retains call type");
+            check(ChatToolbarFeature.claimCall(callActivity) == null, "call selection consumed once");
+        }
+        check(launches[0] == 2, "one launch per tap");
+        calls.put("语音通话", () -> launches[0] += 10);
+        ChatToolbarFeature.resolveTool(calls, "语音通话", callFooter).run();
+        check(launches[0] == 12 && ChatToolbarFeature.claimCall(callActivity) == null, "dedicated voice action");
+        calls.remove("视频通话");
+        check(ChatToolbarFeature.resolveTool(calls, "视频通话", callFooter) == null, "never substitute voice for video");
+        Handler.drain();
+
         // Trees already attached before feature init: neither constructor nor attach
         // callback observed them. Embedded Launcher has a separate home actionbar.
         LauncherUI lateActivity = new LauncherUI();

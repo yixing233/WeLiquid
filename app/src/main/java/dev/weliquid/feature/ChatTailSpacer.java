@@ -108,13 +108,14 @@ final class ChatTailSpacer implements InvocationHandler {
         }
         if (!tailPending) promoteTail();
         if (followScroll > 0) {
-            if (followEnd) view.scrollBy(0, followScroll);
+            if (followEnd) view.scrollBy(0, Math.max(followScroll, view.getHeight()));
             followScroll = 0;
-            changing = false;
+            changing = animating;
             atEnd = !view.canScrollVertically(1);
         }
         int nextViewport = view.getHeight();
         if (pending != value || pendingViewport != nextViewport) {
+
             captureEnd(view);
             pending = value; pendingViewport = nextViewport; stable = 0;
             if (!animating) return false;
@@ -127,9 +128,14 @@ final class ChatTailSpacer implements InvocationHandler {
             boolean offsetsChanged = height != value;
             height = value; viewport = nextViewport;
             if (offsetsChanged) invalidate();
-            if (followEnd && distance > 0) { followScroll = distance; return false; }
+            if (followEnd && (distance > 0 || animating)) {
+                followScroll = Math.max(1, distance);
+                return false;
+            }
         }
-        changing = false;
+        // Native quote/IME layouts can temporarily move the last row away from
+        // the end between frames. Retain the pre-animation anchor until it settles.
+        changing = animating;
         atEnd = !view.canScrollVertically(1);
         return true;
     }
@@ -176,6 +182,7 @@ final class ChatTailSpacer implements InvocationHandler {
         // A resized viewport can make canScrollVertically true before this pass.
         // In that case the last stable frame still describes the user's anchor.
         followEnd = !view.canScrollVertically(1) || viewport >= 0 && viewport != view.getHeight() && atEnd;
+
         changing = true;
     }
 

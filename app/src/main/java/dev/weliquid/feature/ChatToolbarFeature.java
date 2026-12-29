@@ -1842,15 +1842,50 @@ public final class ChatToolbarFeature {
 
     // ------------------------------------------------------------ 点击
 
+    private static final String VIDEO = "视频通话", VOICE = "语音通话";
+    record CallChoice(View footer, String label, long until) {
+        boolean valid(Activity activity) {
+            return System.nanoTime() < until && footer.isAttachedToWindow()
+                    && ChatToolbarLifecycle.findActivity(footer.getContext()) == activity;
+        }
+    }
+    private static CallChoice pendingCall;
+
+    static CallChoice claimCall(Activity activity) {
+        CallChoice call = pendingCall;
+        if (call == null || !call.valid(activity)) return null;
+        pendingCall = null;
+        return call;
+    }
+
+    static Runnable resolveTool(Map<String, Runnable> clicks, String name, View footer) {
+        Runnable direct = clicks.get(name);
+        if (!VIDEO.equals(name) && !VOICE.equals(name)) return direct;
+        Runnable video = clicks.get(VIDEO);
+        if (video == null || clicks.containsKey(VOICE)) return direct;
+        // The single video entry opens WeChat's two-option call sheet.
+        return () -> {
+            CallChoice call = new CallChoice(footer, name, System.nanoTime() + 900_000_000L);
+            pendingCall = call;
+            footer.postDelayed(() -> { if (pendingCall == call) pendingCall = null; }, 900);
+            try { video.run(); }
+            catch (RuntimeException | Error error) {
+                if (pendingCall == call) pendingCall = null;
+                throw error;
+            }
+        };
+    }
+
     private static void dispatch(String name, View footer) {
         try {
             if (!isEnabled() || !footer.isAttachedToWindow()) {
                 return;
             }
+            pendingCall = null;
             ViewGroup panel = findAppPanel(footer);
             PanelActions actions = panel == null ? null : panelActions(panel, false);
             Runnable action = actions == null ? null
-                    : ("系统拍摄".equals(name) ? actions.systemCamera : actions.clicks.get(name));
+                    : ("系统拍摄".equals(name) ? actions.systemCamera : resolveTool(actions.clicks, name, footer));
             if (action != null) {
                 action.run();
                 return;
@@ -1870,7 +1905,7 @@ public final class ChatToolbarFeature {
                             : panelActions(currentPanel, false);
                     Runnable retry = current == null ? null
                             : ("系统拍摄".equals(tool)
-                            ? current.systemCamera : current.clicks.get(tool));
+                            ? current.systemCamera : resolveTool(current.clicks, tool, f));
                     if (retry != null) {
                         retry.run();
                     } else {

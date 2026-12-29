@@ -374,6 +374,7 @@ object DesktopUi {
         }
 
         var error by remember { mutableStateOf<String?>(null) }
+        var systemUi by remember { mutableStateOf(false) }
         var confirmRestart by remember { mutableStateOf(false) }
         var restarting by remember { mutableStateOf(false) }
         var restartSuccess by remember { mutableStateOf(false) }
@@ -396,12 +397,14 @@ object DesktopUi {
                     wechat = wechat,
                     xposed = xposed,
                     restarting = restarting,
+                    systemUi = systemUi,
                     restartSuccess = restartSuccess,
                     error = error,
                     restartError = restartError,
                     onWechatBadgeClick = { if (wechat != null) openAppSettings(activity, WECHAT) },
                     onOpenWechat = { error = openWechat(activity) },
-                    onRestartClick = {
+                    onRestartClick = { restartSystem ->
+                        systemUi = restartSystem
                         restartSuccess = false
                         restartError = null
                         confirmRestart = true
@@ -479,9 +482,10 @@ object DesktopUi {
             AlertDialog(
                 onDismissRequest = { confirmRestart = false },
                 icon = { Icon(LucideIcons.RotateCw, contentDescription = null) },
-                title = { Text("重启微信") },
+                title = { Text(if (systemUi) "重启系统界面" else "重启微信") },
                 text = {
-                    Text("微信会被结束并重新打开，正在编辑的内容可能丢失。\n\n需要 root 授权；首次使用时 root 管理器会弹窗询问。")
+                    Text(if (systemUi) "状态栏、导航栏和通知中心会短暂消失，随后由系统恢复。需要 root 授权。"
+                        else "微信会被结束并重新打开，正在编辑的内容可能丢失。\n\n需要 root 授权；首次使用时 root 管理器会弹窗询问。")
                 },
                 confirmButton = {
                     Button(onClick = {
@@ -489,7 +493,8 @@ object DesktopUi {
                         restarting = true
                         restartSuccess = false
                         restartError = null
-                        restartWechat(activity) { failure ->
+                        val restart = if (systemUi) ::restartSystemUi else ::restartWechat
+                        restart(activity) { failure ->
                             restarting = false
                             if (failure == null) restartSuccess = true else restartError = failure
                         }
@@ -507,12 +512,13 @@ object DesktopUi {
         wechat: String?,
         xposed: XposedStatus,
         restarting: Boolean,
+        systemUi: Boolean,
         restartSuccess: Boolean,
         error: String?,
         restartError: String?,
         onWechatBadgeClick: () -> Unit,
         onOpenWechat: () -> Unit,
-        onRestartClick: () -> Unit,
+        onRestartClick: (Boolean) -> Unit,
         onDismissSuccess: () -> Unit,
         onDismissError: () -> Unit,
         onOpenWechatAppInfo: () -> Unit,
@@ -631,11 +637,11 @@ object DesktopUi {
                     }
                     FilledTonalButton(
                         enabled = wechat != null && !restarting,
-                        onClick = onRestartClick,
+                        onClick = { onRestartClick(false) },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
-                        if (restarting) {
+                        if (restarting && !systemUi) {
                             CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(
@@ -645,8 +651,22 @@ object DesktopUi {
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        Text(if (restarting) "正在重启…" else "重启微信", maxLines = 1)
+                        Text(if (restarting && !systemUi) "正在重启…" else "重启微信", maxLines = 1)
                     }
+                }
+                FilledTonalButton(
+                    enabled = !restarting,
+                    onClick = { onRestartClick(true) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    if (systemUi && restarting) {
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(LucideIcons.RotateCw, contentDescription = null, modifier = Modifier.size(15.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (systemUi && restarting) "正在重启系统界面…" else "重启系统界面")
                 }
                 AnimatedVisibility(
                     visible = restartSuccess,
@@ -666,7 +686,7 @@ object DesktopUi {
                         ) {
                             Icon(LucideIcons.CircleCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(
-                                "已发送重启指令，正在重新打开微信",
+                                if (systemUi) "系统界面已重新启动" else "已发送重启指令，正在重新打开微信",
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f),
                             )
@@ -710,7 +730,7 @@ object DesktopUi {
                                     Icon(LucideIcons.X, contentDescription = "关闭", modifier = Modifier.size(13.dp))
                                 }
                             }
-                            if (restartError != null) {
+                            if (restartError != null && !systemUi) {
                                 TextButton(
                                     onClick = onOpenWechatAppInfo,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -1936,6 +1956,43 @@ object DesktopUi {
      * hooks register on a cold start. Runs off the main thread: the root manager may hold
      * {@code su} open for its grant dialog. {@code done} gets null on success or a message.
      */
+    private fun restartSystemUi(activity: Activity, done: (String?) -> Unit) {
+        Thread({
+            val failure = try {
+                val script = """
+                    old=$(pidof com.android.systemui) || exit 40
+                    case "${'$'}old" in ''|*[!0-9]*) exit 40 ;; esac
+                    kill -TERM "${'$'}old" || exit 41
+                    for i in 1 2 3 4 5 6 7 8 9 10; do
+                        sleep 1
+                        new=$(pidof com.android.systemui)
+                        if [ -n "${'$'}new" ] && [ "${'$'}new" != "${'$'}old" ]; then exit 0; fi
+                    done
+                    exit 42
+                """.trimIndent()
+                val process = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+                process.outputStream.close()
+                if (!process.waitFor(40, TimeUnit.SECONDS)) {
+                    process.destroy()
+                    "等待重启超时，请检查 root 授权和系统界面状态"
+                } else when (process.exitValue()) {
+                    0 -> null
+                    40 -> "无法确定系统界面进程"
+                    42 -> "已发送重启指令，尚未检测到系统界面恢复"
+                    else -> "无法重启系统界面，请检查 root 授权"
+                }
+            } catch (_: java.io.IOException) {
+                "无法运行 su，请检查 root 环境"
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                "等待重启时被中断"
+            }
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) done(failure)
+            }
+        }, "weliquid-restart-system-ui").start()
+    }
+
     private fun restartWechat(activity: Activity, done: (String?) -> Unit) {
         val component = activity.packageManager.getLaunchIntentForPackage(WECHAT)
             ?.component

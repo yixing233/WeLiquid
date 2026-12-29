@@ -12,7 +12,11 @@ public final class FeatureBootstrap {
     }
 
     private static final String TAG = "WEX: 新功能启动: ";
-    private static boolean initialized;
+    private static volatile boolean initialized;
+
+    static boolean isInitialized() {
+        return initialized;
+    }
 
     private FeatureBootstrap() {
     }
@@ -111,6 +115,7 @@ public final class FeatureBootstrap {
         });
         start("连续消息头像", () -> ChatAvatarGrouping.init(selectedHostLoader(lpparam)));
         start("消息防撤回", () -> MessageRecall.init(selectedHostLoader(lpparam), context));
+        start("回到最新消息", () -> ChatJumpToBottom.init(selectedHostLoader(lpparam)));
         start("左滑引用", SwipeQuote::init);
         start("通知快捷回复", () -> NotificationReply.init(selectedHostLoader(lpparam), context));
         start("加号菜单卡片", new Initializer() {

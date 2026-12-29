@@ -43,6 +43,7 @@ final class ChatFooterOverlay {
     private final int[] screenLocation = new int[2];
     private int settlingFrames;
     private float nativeShift;
+    private int tailFooterTop = Integer.MIN_VALUE, tailViewport = -1;
     private boolean returningToIme;
     private View clippedPanel;
     private Rect originalPanelClip, ownedPanelClip;
@@ -169,6 +170,11 @@ final class ChatFooterOverlay {
         child.getDrawingRect(result);
         ((ViewGroup) footer).offsetDescendantRectToMyCoords(child, result);
         return result;
+    }
+
+    void beforeContentResize() {
+        // Capture the end anchor before the native quote adds height or moves the IME.
+        if (tail != null) tail.transition();
     }
 
     void transition(int mode) {
@@ -546,6 +552,7 @@ final class ChatFooterOverlay {
         View list = ensureTailList();
         if (list == null || tail == null) return;
         ViewGroup parent = (ViewGroup) footer.getParent();
+        QuoteFooterMotion.position(footer);
         int[] footerAt = new int[2], listAt = new int[2];
         footer.getLocationOnScreen(footerAt); list.getLocationOnScreen(listAt);
         // Screen coordinates already include IME translation and viewport resize.
@@ -554,7 +561,11 @@ final class ChatFooterOverlay {
         // and following it made the bounce settle behind the card before the tail returned.
         int obstruction = Math.max(0, Math.min(list.getHeight(),
                 listAt[1] + ChatTailSpacer.pullOffset(list, parent) + list.getHeight() - footerAt[1]));
-        if (!tail.update(obstruction, expansion != null)) retry();
+        boolean moving = tailFooterTop != Integer.MIN_VALUE && (tailFooterTop != footerAt[1] || tailViewport != list.getHeight());
+        tailFooterTop = footerAt[1];
+        tailViewport = list.getHeight();
+        if (!tail.update(obstruction, expansion != null || moving)) retry();
+
         // The frame about to draw still shows the stale gap above a new message; skip it,
         // the decoration relayout redraws on the next frame.
         if (tail.takeRelayout()) changed = true;

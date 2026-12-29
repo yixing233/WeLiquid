@@ -39,6 +39,10 @@ final class SwipeQuote extends XC_MethodHook {
     private Arrow indicator;
     private ValueAnimator settle;
     private boolean armed, ticked;
+    private View quoteRoot;
+    private final Rect launch = new Rect();
+    private static int sequence;
+    private static Transfer transfer;
 
     static void init() {
         refresh();
@@ -96,6 +100,8 @@ final class SwipeQuote extends XC_MethodHook {
             if (x < 22*density || x > root.getWidth()-22*density) return;
             View found = hit(root, (int)x, (int)y, 0, null);
             if (found == null) return;
+            sequence++;
+            if (transfer != null) transfer.animation.cancel();
             slop = ViewConfiguration.get(activity).getScaledTouchSlop();
             target = new WeakReference<>(found);
             return;
@@ -198,21 +204,39 @@ final class SwipeQuote extends XC_MethodHook {
     private void finishVisual(View quote) {
         if (moving == null || settle != null) return;
         settle = ValueAnimator.ofFloat(offset, 0f);
-        settle.setDuration(155L);
-        settle.setInterpolator(new DecelerateInterpolator(1.7f));
+        settle.setDuration(quote == null ? 155L : 185L);
+        settle.setInterpolator(new DecelerateInterpolator(1.45f));
+        View host = row.get();
+        if (quote != null) quote.getGlobalVisibleRect(launch);
         settle.addUpdateListener(a -> updateVisual((float) a.getAnimatedValue()));
         settle.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator animation) {
-                if (settle != animation) return;
-                settle = null;
-                View host = row.get();
-                resetVisual();
-                if (quote == null || !enabled || !quote.isShown() || !quote.isAttachedToWindow()
-                        || !isInside(quote, host) || !ChatMessageDirection.bound(host)) return;
-                opening = true;
-                try { quote.performLongClick(); } finally { opening = false; }
+                if (settle == animation) { settle = null; resetVisual(); }
             }
         });
+        // Overlap native quote creation with the rebound; a recycled row must
+        // never dispatch its successor's action.
+        ValueAnimator rebound = settle;
+        if (quote != null) {
+            Runnable invoke = () -> {
+                if (settle != rebound || !enabled || !quote.isShown() || !quote.isAttachedToWindow()
+                        || !isInside(quote, host) || !ChatMessageDirection.bound(host)) return;
+                quoteRoot = quote.getRootView();
+                opening = true;
+                try { quote.performLongClick(); } finally { opening = false; quoteRoot = null; }
+            };
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                rebound.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    private boolean invoked;
+                    @Override public void onAnimationUpdate(ValueAnimator animator) {
+                        if (invoked || animator.getAnimatedFraction() < .52f) return;
+                        invoked = true;
+                        invoke.run();
+                    }
+                });
+            } else invoke.run();
+        }
+        if (settle != rebound) return;
         settle.start();
     }
 
@@ -286,13 +310,150 @@ final class SwipeQuote extends XC_MethodHook {
         View body = MessageMenuCard.findBody(content);
         if (body == null) return;
         gesture.opening = false;
+        View root = gesture.quoteRoot;
+        Rect from = new Rect(gesture.launch);
+        int request = sequence;
+        View action = quote(body);
+        while (action != null && action != body && (!action.isClickable() || !action.isEnabled())) {
+            action = action.getParent() instanceof View parent ? parent : null;
+        }
+        if (action == null || action == body) return;
+        View button = action;
+        // Only mask the popup created by this swipe once its native action exists.
+        View window = content.getRootView();
+        if (window == root) return;
+        float alpha = window.getAlpha();
+        window.setAlpha(0f);
+        class Restore implements View.OnAttachStateChangeListener, Runnable {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { run(); }
+            @Override public void run() {
+                window.removeOnAttachStateChangeListener(this);
+                window.removeCallbacks(this);
+                if (window.getAlpha() == 0f) window.setAlpha(alpha);
+            }
+        }
+        Restore restore = new Restore();
+        window.addOnAttachStateChangeListener(restore);
+        window.postDelayed(restore, 450);
         content.post(() -> {
-            if (!enabled || !popup.isShowing() || popup.getContentView() != content) return;
-            View label = quote(body);
-            for (View v = label; v != null && v != body; v = v.getParent() instanceof View p ? p : null) {
-                if (v.isClickable() && v.isEnabled()) { v.performClick(); return; }
+            if (!enabled || sequence != request || !popup.isShowing() || popup.getContentView() != content
+                    || !isInside(button, content) || !button.isEnabled()) {
+                restore.run();
+                return;
+            }
+            boolean animate = root != null && !from.isEmpty() && ValueAnimator.areAnimatorsEnabled();
+            FloatingChatFooterFeature.beforeQuote(root);
+            QuoteFooterMotion footer = animate ? QuoteFooterMotion.observe(root) : null;
+            if (button.performClick()) {
+                if (animate) awaitQuote(root, from, request, footer);
+            } else {
+                restore.run();
+                if (footer != null) footer.close();
             }
         });
+    }
+
+    private static void awaitQuote(View root, Rect from, int request, QuoteFooterMotion footer) {
+        // Measure the native row before its first draw, not on the following frame.
+        var observer = root.getViewTreeObserver();
+        if (!observer.isAlive()) {
+            if (footer != null) footer.close();
+            return;
+        }
+        class Await implements android.view.ViewTreeObserver.OnPreDrawListener, Runnable {
+            @Override public void run() {
+                stopWatching();
+                if (footer != null) footer.close();
+            }
+            private void stopWatching() {
+                if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                root.removeCallbacks(this);
+            }
+            @Override public boolean onPreDraw() {
+                if (!enabled || request != sequence || !root.isAttachedToWindow()) { run(); return true; }
+                View row = ChatFooterOverlay.quote(root);
+                View content = row == null ? null : row.findViewById(0x7f09551b);
+                if (content == null || content.getWidth() <= 0 || content.getHeight() <= 0 || !content.isShown()) return true;
+                if (content.getAnimation() != null || row.getAnimation() != null) return true;
+                if (transfer != null) transfer.animation.cancel();
+                stopWatching();
+                transfer = new Transfer(root, content, from, footer);
+                transfer.start();
+                return true;
+            }
+        }
+        Await await = new Await();
+        observer.addOnPreDrawListener(await);
+        root.postDelayed(await, 450);
+        root.invalidate();
+    }
+
+    // Draw the complete native quote, including media thumbnails, so the footer cannot
+    // clip its travel. Recompute the landing point while the IME moves the footer.
+    private static final class Transfer extends Drawable {
+        final ValueAnimator animation = ValueAnimator.ofFloat(0f, 1f);
+        final View root;
+        final View content;
+        final QuoteFooterMotion footer;
+        final Rect from;
+        final int[] pos = new int[2];
+        // Hide the native quote content during flight. Layout, hit testing and
+        // accessibility remain native. Clearing this animation restores it in one frame.
+        final android.view.animation.AlphaAnimation textMask = new android.view.animation.AlphaAnimation(0f, 0f);
+        float progress;
+        Transfer(View root, View content, Rect from, QuoteFooterMotion footer) {
+            this.footer = footer;
+            this.root = root;
+            this.content = content;
+            this.from = from;
+        }
+        void start() {
+            setBounds(0, 0, root.getWidth(), root.getHeight());
+            textMask.setDuration(320L);
+            textMask.setFillAfter(true);
+            content.startAnimation(textMask);
+            root.getOverlay().add(this);
+            animation.setDuration(320);
+            animation.setInterpolator(new android.view.animation.PathInterpolator(.32f, .04f, .25f, 1f));
+            animation.addUpdateListener(a -> {
+                if (content.getAnimation() != textMask || !content.isShown() || content.getRootView() != root || !root.isAttachedToWindow()) {
+                    a.cancel(); return;
+                }
+                progress = (float)a.getAnimatedValue();
+                if (footer != null) footer.update(progress);
+                invalidateSelf();
+            });
+            animation.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    if (footer != null) footer.close();
+                    if (content.getAnimation() == textMask) content.clearAnimation();
+                    root.getOverlay().remove(Transfer.this);
+                    if (transfer == Transfer.this) transfer = null;
+                }
+            });
+            animation.start();
+        }
+        @Override public void draw(Canvas c) {
+            if (content.getWidth() <= 0 || content.getHeight() <= 0) return;
+            root.getLocationInWindow(pos);
+            int rx = pos[0], ry = pos[1];
+            content.getLocationInWindow(pos);
+            float x = pos[0] - rx, y = pos[1] - ry;
+            float t = Math.max(0f, 1f - progress / .96f);
+            float width = content.getWidth(), height = content.getHeight();
+            float startX = Math.max(0f, Math.min(root.getWidth() - width, from.exactCenterX() - width / 2));
+            float startY = from.exactCenterY() - height / 2f;
+            int save = c.save();
+            c.translate(x + (startX - x) * t, y + (startY - y) * t);
+            c.scale(1f - .18f*t, 1f - .18f*t, width / 2, height / 2f);
+            c.saveLayerAlpha(0, 0, width, height, Math.round(255 * (1f - .65f * t)));
+            content.draw(c);
+            c.restoreToCount(save);
+        }
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter filter) { }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     private static View quote(View v) {

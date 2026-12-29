@@ -203,7 +203,8 @@ final class FloatingFooterSeparatedStyle {
         if (quote != null && placeQuote(footerGroup, quote, centerLeft, centerRight, density)) {
             boundsInFooter(footerGroup, quote, tmpRect);
             if (tmpRect.top >= pillTop && tmpRect.bottom <= visibleLimit && tmpRect.bottom > pillBottom) {
-                centerPill.bottom = Math.min(visibleLimit, tmpRect.bottom + 5f * density);
+                float fullHeight = Math.min(visibleLimit, tmpRect.bottom + 5f * density) - pillBottom;
+                centerPill.bottom = pillBottom + fullHeight * QuoteFooterMotion.growth(footer);
                 clearOpaqueBackground(quote);
             }
         }

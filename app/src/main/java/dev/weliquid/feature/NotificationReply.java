@@ -31,7 +31,8 @@ final class NotificationReply extends XC_MethodHook {
     private static NotificationReply instance;
     private static volatile boolean enabled;
     private static volatile boolean bubbles;
-    private final ThreadLocal<String> incoming = new ThreadLocal<>();
+    private record Incoming(String talker, String member) {}
+    private final ThreadLocal<Incoming> incoming = new ThreadLocal<>();
     private static volatile int gestures;
     private record Post(Notification original, String talker) {}
     private final ThreadLocal<Post> current = new ThreadLocal<>();
@@ -67,7 +68,8 @@ final class NotificationReply extends XC_MethodHook {
                 throw new IllegalStateException();
             instance = new NotificationReply();
             instance.captureIncoming();
-            instance.keepActiveBubble();
+            instance.resolveAvatar();
+            instance.observeCancellations();
         } catch (Throwable error) {
             enabled = false;
             bubbles = false;
@@ -123,20 +125,21 @@ final class NotificationReply extends XC_MethodHook {
         post.setAccessible(true);
     }
 
-    // Like ShadeReply, let SystemUI own dismissal once a shortcut became a bubble.
-    // Never intercept normal notifications, cancelAll, or an explicit inline reply.
-    private void keepActiveBubble() {
+    // Only delay an early app-side cancel for a newly posted background reply.
+    // User dismissal, cancelAll and completed replies never take this path.
+    private void observeCancellations() {
         try {
             Method cancel = NotificationManager.class.getDeclaredMethod("cancelAsUser", String.class,
                     int.class, android.os.UserHandle.class);
             XposedBridge.hookMethod(cancel, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    if (!bubbles || Boolean.TRUE.equals(closingReply.get())
+                    if ((!enabled && !bubbles) || Boolean.TRUE.equals(closingReply.get())
                             || !android.os.Process.myUserHandle().equals(p.args[2])) return;
                     NotificationManager nm = (NotificationManager) p.thisObject;
                     for (StatusBarNotification item : nm.getActiveNotifications()) {
                         if (item.getId() != (Integer) p.args[1] || !java.util.Objects.equals(item.getTag(), p.args[0])) continue;
-                        if (app.getPackageName().equals(item.getPackageName()) && ConversationBubble.active(item.getNotification()))
+                        if (!app.getPackageName().equals(item.getPackageName())) return;
+                        if ((bubbles && ConversationBubble.active(item.getNotification())) || deferEarlyCancel(nm, item))
                             p.setResult(null);
                         return;
                     }
@@ -145,6 +148,38 @@ final class NotificationReply extends XC_MethodHook {
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             android.util.Log.i("WeLiquidReply", "native bubble dismissal");
         }
+    }
+
+    private boolean deferEarlyCancel(NotificationManager manager, StatusBarNotification item) {
+        Notification n = item.getNotification();
+        if (!enabled || !"message_channel_new_id".equals(n.getChannelId()) || !item.isClearable()
+                || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return false;
+        String token = n.extras.getString(TOKEN);
+        if (token == null) return false;
+        long age = System.currentTimeMillis() - item.getPostTime();
+        if (age < 0 || age > 3200) return false;
+        synchronized (routes) {
+            if (!routes.containsKey(token)) return false; // consumed by a reply
+        }
+        var state = new android.app.ActivityManager.RunningAppProcessInfo();
+        android.app.ActivityManager.getMyMemoryState(state);
+        if (state.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                || !app.getSystemService(android.os.PowerManager.class).isInteractive()
+                || app.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return false;
+        int id = item.getId();
+        String tag = item.getTag();
+        long posted = item.getPostTime();
+        // Do not repost: retain the same alert, and never cancel a replacement in this slot.
+        return new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                StatusBarNotification current = active(manager, token);
+                if (current == null || current.getId() != id || current.getPostTime() != posted
+                        || !java.util.Objects.equals(tag, current.getTag())) return;
+                closingReply.set(true);
+                try { manager.cancel(tag, id); }
+                finally { closingReply.remove(); }
+            } catch (RuntimeException ignored) { android.util.Log.w("WeLiquidReply", "deferred cancel failed"); }
+        }, 6500 - age);
     }
 
     // Keep the host item intact. Bind the recipient only within this synchronous post.
@@ -160,6 +195,79 @@ final class NotificationReply extends XC_MethodHook {
         else current.remove();
     }
 
+    // ShadeReply WeChatMethods.avatar / WeChatNotifications.loadAvatar @270a570.
+    private static final java.util.regex.Pattern MEMBER = java.util.regex.Pattern.compile("^([a-zA-Z0-9_@.-]{1,100}):\\r?\\n");
+    private volatile Method avatar;
+    private Object loader;
+    private String avatarAccount;
+    private final LinkedHashMap<String, android.graphics.drawable.Icon> icons = new LinkedHashMap<>();
+
+    private void resolveAvatar() {
+        HostTargetResolver.resolveMethod("wechat.notification.memberAvatar", new HostTargetResolver.MethodSpec()
+                .parameterTypes("android.content.Context", "java.lang.String", "java.lang.String")
+                .returnType("android.graphics.Bitmap").usingExactStrings("MicroMsg.NotificationAvatar", "wcf://avatar/"),
+                new HostTargetResolver.MethodCallback() {
+                    public void onFailure(Throwable error) { android.util.Log.i("WeLiquidReply", "avatar unavailable"); }
+                    public void onResolved(Method method) { method.setAccessible(true); avatar = method; }
+                });
+    }
+
+    private synchronized android.graphics.drawable.Icon memberIcon(String account, String member) {
+        Method method = avatar;
+        if (method == null) return null;
+        if (!account.equals(avatarAccount)) { icons.clear(); loader = null; avatarAccount = account; }
+        if (icons.containsKey(member)) return icons.get(member);
+        try {
+            if (loader == null) {
+                var ctor = method.getDeclaringClass().getDeclaredConstructor(Context.class);
+                ctor.setAccessible(true);
+                loader = ctor.newInstance(app);
+            }
+            if (method.invoke(loader, app, member, "") instanceof android.graphics.Bitmap bitmap && !bitmap.isRecycled()) {
+                int side = Math.min(96, Math.min(bitmap.getWidth(), bitmap.getHeight()));
+                var icon = android.graphics.drawable.Icon.createWithBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, side, side, true));
+                icons.put(member, icon);
+                if (icons.size() > 48) icons.remove(icons.keySet().iterator().next());
+                return icon;
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        return null;
+    }
+
+    // dealNotify may pass formatted text for pictures/files. Resolve its message
+    // field once, as in ShadeReply.hookNotificationEntry, not on every delivery.
+    private record GroupSource(Field message, Field room, Field direction, Field from, Field content) {
+        private static Field field(Class<?> type, String name) throws NoSuchFieldException {
+            for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+                try {
+                    Field f = c.getDeclaredField(name);
+                    f.setAccessible(true);
+                    return f;
+                } catch (NoSuchFieldException ignored) { }
+            }
+            throw new NoSuchFieldException(name);
+        }
+        static GroupSource resolve(Class<?> wrapper) {
+            for (Field m : wrapper.getDeclaredFields()) {
+                Class<?> type = m.getType();
+                if (!type.getName().startsWith("com.tencent.mm.storage.") || java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                try {
+                    m.setAccessible(true);
+                    return new GroupSource(m, field(type, "field_talker"), field(type, "field_isSend"),
+                            field(type, "field_fromUsername"), field(type, "field_content"));
+                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+            return null;
+        }
+        String member(Object wrapper, String talker) {
+            try {
+                Object value = message.get(wrapper);
+                if (value == null || !talker.equals(room.get(value)) || direction.getInt(value) != 0) return null;
+                return ChatAvatarGrouping.groupSender(talker, (String) from.get(value), (String) content.get(value));
+            } catch (ReflectiveOperationException | RuntimeException ignored) { return null; }
+        }
+    }
+
     // ShadeReply's normal delivery path; light push may only have NotificationItem.
     private void captureIncoming() {
         HostTargetResolver.resolveMethod("wechat.notification.dealNotify", new HostTargetResolver.MethodSpec()
@@ -169,13 +277,23 @@ final class NotificationReply extends XC_MethodHook {
                     public void onFailure(Throwable error) { android.util.Log.i("WeLiquidReply", "item only"); }
                     public void onResolved(Method method) {
                         if (method.getParameterTypes()[1] != String.class) return;
+                        GroupSource groupSource = GroupSource.resolve(method.getParameterTypes()[0]);
                         XposedBridge.hookMethod(method, new XC_MethodHook() {
                             @Override protected void beforeHookedMethod(MethodHookParam p) {
                                 p.setObjectExtra(TOKEN, incoming.get());
-                                incoming.set((String) p.args[1]);
+                                String talker = (String)p.args[1];
+                                String member = null;
+                                if (talker != null && talker.endsWith("@chatroom")) {
+                                    if (p.args[2] instanceof String body) {
+                                        var match = MEMBER.matcher(body);
+                                        if (match.find() && !talker.equals(match.group(1))) member = match.group(1);
+                                    }
+                                    if (member == null && groupSource != null) member = groupSource.member(p.args[0], talker);
+                                }
+                                incoming.set(new Incoming(talker, member));
                             }
                             @Override protected void afterHookedMethod(MethodHookParam p) {
-                                if (p.getObjectExtra(TOKEN) instanceof String old) incoming.set(old);
+                                if (p.getObjectExtra(TOKEN) instanceof Incoming old) incoming.set(old);
                                 else incoming.remove();
                             }
                         });
@@ -191,7 +309,8 @@ final class NotificationReply extends XC_MethodHook {
                     || original.extras.containsKey("wekite.notification.CHAT_INTENT")
                     || original.extras.containsKey(TOKEN)) return;
             Post post = current.get();
-            String talker = incoming.get();
+            Incoming source = incoming.get();
+            String talker = source == null ? null : source.talker;
             if (post != null) {
                 if (post.original != original || (talker != null && !talker.equals(post.talker))) return;
                 talker = post.talker;
@@ -226,7 +345,7 @@ final class NotificationReply extends XC_MethodHook {
             }
             // Retry once without decoration, keeping the same notification tag and ID.
             Post previous = current.get();
-            String previousIncoming = incoming.get();
+            Incoming previousIncoming = incoming.get();
             incoming.remove();
             current.remove();
             try {
@@ -254,8 +373,14 @@ final class NotificationReply extends XC_MethodHook {
         boolean group = route.talker.endsWith("@chatroom");
         ReplyPreview preview = ReplyPreview.parse(title.toString(), body.toString(), group);
         body = preview.body();
-        android.app.Person person = new android.app.Person.Builder().setName(preview.sender()).build();
-        if (!group && original.getLargeIcon() != null) person = person.toBuilder().setIcon(original.getLargeIcon()).build();
+        var participant = new android.app.Person.Builder().setName(preview.sender());
+        Incoming source = incoming.get();
+        if (group && source != null && route.talker.equals(source.talker) && source.member != null) {
+            participant.setKey(source.member);
+            var icon = memberIcon(route.account, source.member);
+            if (icon != null) participant.setIcon(icon);
+        } else if (!group && original.getLargeIcon() != null) participant.setIcon(original.getLargeIcon());
+        android.app.Person person = participant.build();
         Notification.MessagingStyle style = new Notification.MessagingStyle(new android.app.Person.Builder()
                 .setName("我").build()).setGroupConversation(group);
         if (group) style.setConversationTitle(title);
@@ -272,13 +397,20 @@ final class NotificationReply extends XC_MethodHook {
             var messages = new java.util.ArrayList<Notification.MessagingStyle.Message>();
             for (android.os.Bundle entry : entries) {
                 if (entry == null || entry.getCharSequence("text") == null) continue;
-                messages.add(new Notification.MessagingStyle.Message(entry.getCharSequence("text"),
-                        entry.getLong("time"), entry.getParcelable("sender_person", android.app.Person.class)));
+                android.app.Person prior = entry.getParcelable("sender_person", android.app.Person.class);
+                // A cached placeholder on the first message can determine the avatar
+                // for the whole Android messaging group. Refresh only identical IDs.
+                if (group && prior != null && person.getKey() != null && person.getKey().equals(prior.getKey())) {
+                    if (person.getIcon() == null && prior.getIcon() != null) person = person.toBuilder().setIcon(prior.getIcon()).build();
+                    if (prior.getIcon() == null && person.getIcon() != null) prior = prior.toBuilder().setIcon(person.getIcon()).build();
+                }
+                messages.add(new Notification.MessagingStyle.Message(entry.getCharSequence("text"), entry.getLong("time"), prior));
             }
             int end = messages.size();
             if (end > 0 && messages.get(end-1).getTimestamp() == time
                     && android.text.TextUtils.equals(messages.get(end-1).getText(), body)
                     && messages.get(end-1).getSenderPerson() != null
+                    && java.util.Objects.equals(messages.get(end-1).getSenderPerson().getKey(), person.getKey())
                     && android.text.TextUtils.equals(messages.get(end-1).getSenderPerson().getName(), preview.sender())) end--;
             // HyperOS hides historic-only entries until the IME opens. Keep
             // unread entries in the expanded template even before focus.

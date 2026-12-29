@@ -513,13 +513,15 @@ final class SystemBarsCoordinator {
         }
         state.surface = pageColor(activity);
         state.momentsDetail = "com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI".equals(activity.getClass().getName());
-        if (ChatWindowInsetsCoordinator.isBottomOwned(window) && state.observer == null) {
+        state.works = "com.tencent.mm.plugin.brandservice.ui.flutter.BizMyWorksFlutterViewActivity".equals(activity.getClass().getName());
+        if (state.works) state.surface = SettingsTheme.isDark(activity) ? 0xFF191919 : 0xFFF7F7F7;
+        if ((state.works || ChatWindowInsetsCoordinator.isBottomOwned(window)) && state.observer == null) {
             final WeakReference<Window> owner = new WeakReference<>(window);
             state.observer = () -> {
                 Window current = owner.get();
-                if (current != null && ChatWindowInsetsCoordinator.isBottomOwned(current)) {
+                if (current != null) {
                     WindowState value = WINDOWS.get(current);
-                    if (value != null) applyNavigationBar(current, value);
+                    if (value != null && (value.works || ChatWindowInsetsCoordinator.isBottomOwned(current))) applyNavigationBar(current, value);
                 }
                 return true;
             };
@@ -537,7 +539,9 @@ final class SystemBarsCoordinator {
         // A transparent Window colour alone is not enough: gesture navigation has no tappable
         // buttons, and the EdgeToEdge wrapper draws its own strip from this same colour.
         // The Moments detail list ends above the navigation inset, exposing the black window backing.
-        boolean fillStrip = state.momentsDetail || (buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window));
+        // Works is Flutter: its surface ends at the safe area. Continue the page
+        // surface under the system handle instead of exposing the black backing.
+        boolean fillStrip = state.works || state.momentsDetail || (buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window));
         int color = fillStrip ? state.surface : Color.TRANSPARENT;
         if (state.applied) {
             if (window.getNavigationBarColor() != state.lastNavigation) state.navigation = window.getNavigationBarColor();
@@ -667,7 +671,7 @@ final class SystemBarsCoordinator {
         final ArrayDeque<View> wrapperQueue = new ArrayDeque<>();
         final WeakHashMap<View, WrapperState> wrapperColors = new WeakHashMap<>();
         int navigation, divider, appearance, surface;
-        boolean contrast, applied, momentsDetail;
+        boolean contrast, applied, momentsDetail, works;
         int lastNavigation, lastAppearance;
         boolean lastContrast;
         android.view.ViewTreeObserver tree;

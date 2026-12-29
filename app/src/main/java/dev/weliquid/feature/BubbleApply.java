@@ -78,10 +78,18 @@ public final class BubbleApply {
         return view.getId() == 0x7f090f51 && view.findViewById(0x7f0910c0) != null;
     }
 
+    // 8.0.76 payment layouts share a shell with other messages. Match their icon and title.
+    static boolean isPaymentCover(View view) {
+        if (view.getId() != 0x7f090f51) return false;
+        return (view.findViewById(0x7f0905a9) != null && view.findViewById(0x7f0905b6) != null)
+                || (view.findViewById(0x7f0905cb) != null && view.findViewById(0x7f0905ce) != null);
+    }
+
     /** View.setBackground 的 after 回调，只登记原有消息气泡。 */
     public static void onBackground(Object object) {
         if (APPLYING.get() != null || !(object instanceof View)
-                || (!BUBBLE_CLASS.equals(object.getClass().getName()) && !isCallBubble((View) object))) {
+                || (!BUBBLE_CLASS.equals(object.getClass().getName()) && !isCallBubble((View) object)
+                        && !isPaymentCover((View) object))) {
             return;
         }
         final View view = (View) object;
@@ -102,7 +110,7 @@ public final class BubbleApply {
             State state = STATES.get(view);
             Drawable background = view.getBackground();
             if (state == null) {
-                if (!(background instanceof StateListDrawable) && !(background != null && isCallBubble(view))) {
+                if (!(background instanceof StateListDrawable) && !(background != null && (isCallBubble(view) || isPaymentCover(view)))) {
                     return;
                 }
                 state = new State(view);
@@ -150,6 +158,7 @@ public final class BubbleApply {
             ViewTreeObserver.OnPreDrawListener {
         final WeakReference<View> ref;
         final BubbleGeneration generation = new BubbleGeneration();
+        final boolean paymentCover;
         Drawable original;
         Drawable applied;
         ViewTreeObserver observer;
@@ -169,6 +178,7 @@ public final class BubbleApply {
 
         State(View view) {
             ref = new WeakReference<View>(view);
+            paymentCover = isPaymentCover(view);
             original = view.getBackground();
         }
 
@@ -178,7 +188,7 @@ public final class BubbleApply {
                 stop(false);
                 return;
             }
-            if (!BubbleSettings.enabled() || !view.isAttachedToWindow()) {
+            if (!BubbleSettings.enabled() || !view.isAttachedToWindow() || (paymentCover && BubbleSettings.mode() != 3)) {
                 stop(true);
                 return;
             }
@@ -276,10 +286,14 @@ public final class BubbleApply {
                 return true;
             }
             int currentMode = BubbleSettings.mode();
+            if (paymentCover && currentMode != 3) {
+                stop(true);
+                return true;
+            }
             if (!queued && mode == currentMode && BubbleSettings.isGlass(mode)
                     && applied instanceof BubbleLiveGlass && view.getBackground() == applied) {
                 BubbleLiveGlass glass = (BubbleLiveGlass) applied;
-                if (mode == 3) glass.setOutgoing(ChatMessageDirection.isOutgoing(view));
+                if (mode == 3 && !paymentCover) glass.setOutgoing(ChatMessageDirection.isOutgoing(view));
                 glass.update();
                 return true;
             }

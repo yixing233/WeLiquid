@@ -94,6 +94,7 @@ public final class PlusMenuCard {
     private static final int STYLE_APPLIED = 1;
     private static final int STYLE_APPLIED_AND_RESIZED = 2;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Set<PopupWindow> OPEN_POPUPS = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<PopupWindow, View> SHOWN_HOSTS = new WeakHashMap<>();
     private static final Set<PopupWindow> KNOWN_MENU_POPUPS =
             Collections.newSetFromMap(new WeakHashMap<PopupWindow, Boolean>());
@@ -163,6 +164,7 @@ public final class PlusMenuCard {
                         return;
                     }
                     final PopupWindow popup = (PopupWindow) param.thisObject;
+                    OPEN_POPUPS.add(popup);
                     View anchor = (param.args != null && param.args.length > 0 && param.args[0] instanceof View)
                             ? (View) param.args[0]
                             : null;
@@ -189,6 +191,7 @@ public final class PlusMenuCard {
                         return;
                     }
                     PopupWindow popup = (PopupWindow) param.thisObject;
+                    OPEN_POPUPS.remove(popup);
                     LAST_POPUP_SIZE.remove(popup);
                     POPUP_ANCHORS.remove(popup);
                     View host = SHOWN_HOSTS.remove(popup);
@@ -201,6 +204,19 @@ public final class PlusMenuCard {
             });
         } catch (Throwable error) {
             log("init error=" + error.getClass().getSimpleName());
+        }
+    }
+
+    public static void dismissContaining(View item) {
+        for (PopupWindow popup : new java.util.ArrayList<>(OPEN_POPUPS)) {
+            if (!popup.isShowing()) continue;
+            View content = popup.getContentView();
+            for (View view = item; view != null; view = view.getParent() instanceof View parent ? parent : null) {
+                if (view == content) {
+                    popup.dismiss();
+                    return;
+                }
+            }
         }
     }
 
