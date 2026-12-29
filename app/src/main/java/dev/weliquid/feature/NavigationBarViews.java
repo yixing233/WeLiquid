@@ -520,9 +520,57 @@ final class NavigationBarViews {
         int dp(float value) { return Math.round(value * density); }
         float px(float value) { return value * scaledDensity; }
 
+        private boolean checkMute = true;
+        private final ViewTreeObserver.OnGlobalLayoutListener muteLayout = () -> checkMute = true;
+        private View muteHint;
+        private float muteAlpha;
+        private int mutePage = -1;
+        private final android.graphics.Rect hintBounds = new android.graphics.Rect();
+
+        private void restoreMuteHint() {
+            if (muteHint != null && muteHint.getAlpha() == 0f) muteHint.setAlpha(muteAlpha);
+            muteHint = null;
+        }
+
+        private void syncMuteHint() {
+            int page = !suspended && lifecycleStarted && session.config.floating ? selected : -1;
+            if (!checkMute && mutePage == page && (muteHint == null || muteHint.getAlpha() == 0f)) return;
+            mutePage = page;
+            checkMute = false;
+            if (page != 2 && page != 3) { restoreMuteHint(); return; }
+            View root = getRootView();
+            View hint = findMuteHint(root, root.getWidth(), root.getHeight(), 0);
+            if (hint != muteHint) restoreMuteHint();
+            if (hint != null && hint.getAlpha() > 0f) {
+                muteAlpha = hint.getAlpha();
+                muteHint = hint;
+                hint.setAlpha(0f);
+            }
+        }
+
+        private View findMuteHint(View view, int w, int h, int depth) {
+            if (view == this || depth > 30 || view.getVisibility() != VISIBLE
+                    || !view.getGlobalVisibleRect(hintBounds) || hintBounds.left > w / 3 || hintBounds.bottom < h * .74f) return null;
+            if ((view instanceof android.widget.TextView text && "静音播放".contentEquals(text.getText()))
+                    || "静音播放".equals(view.getContentDescription())) {
+                if (view.getWidth() > w / 3 || view.getHeight() > h / 5) return null;
+                if (view.getParent() instanceof ViewGroup holder && holder.getChildCount() <= 3
+                        && holder.getWidth() <= w / 2 && holder.getHeight() <= h / 4) return holder;
+                return view;
+            }
+            if (view instanceof ViewGroup group && !(view instanceof android.widget.AbsListView)) {
+                for (int i = group.getChildCount()-1; i >= 0; i--) {
+                    View hit = findMuteHint(group.getChildAt(i), w, h, depth + 1);
+                    if (hit != null) return hit;
+                }
+            }
+            return null;
+        }
+
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             observer = getViewTreeObserver(); observer.addOnPreDrawListener(this);
+            observer.addOnGlobalLayoutListener(muteLayout);
             requestApplyInsets(); syncCapture();
         }
 
@@ -533,6 +581,9 @@ final class NavigationBarViews {
 
         void stop() {
             session.releaseContacts();
+            restoreMuteHint();
+            checkMute = true;
+            if (observer != null && observer.isAlive()) observer.removeOnGlobalLayoutListener(muteLayout);
             if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
             observer = null; sampler.stop(); baseGlass.release(); indicatorGlass.release(); decoration.release(); gravity.stop(); activeCapture = false;
             combined.discardDisplayList(); lens.discardDisplayList();
@@ -570,6 +621,7 @@ final class NavigationBarViews {
             }
             sampler.wallpaper(session.config.floating && session.config.backdrop ? WallpaperUnderlay.find(this) : null);
             if (!pointerDown) syncSelected();
+            syncMuteHint();
             if (!session.nativeOwned && !hidden && isShown() && getWidth() > 0 && getHeight() > 0 && getAlpha() > 0f) {
                 session.ownNativeBar(); session.frosted.refresh();
             }

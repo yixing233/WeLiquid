@@ -58,6 +58,7 @@ public final class MessageMenuCard {
             }
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable() && param.thisObject instanceof PopupWindow) release((PopupWindow) param.thisObject);
+                else if (param.thisObject instanceof PopupWindow popup) SwipeQuote.onMenu(popup);
             }
         };
         XposedBridge.hookAllMethods(PopupWindow.class, "showAtLocation", show);

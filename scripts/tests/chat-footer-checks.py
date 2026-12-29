@@ -68,7 +68,7 @@ public class WindowInsets {public int nav,ime,tap; public android.graphics.Inset
 "android/view/View.java": r'''package android.view;
 import android.content.Context; import android.graphics.*; import android.graphics.drawable.Drawable; import java.util.*;
 public class View implements ViewParent {
- public static final int VISIBLE=0,INVISIBLE=4,GONE=8,NO_ID=-1; private static int nextId=100;
+ public static final int VISIBLE=0,INVISIBLE=4,GONE=8,NO_ID=-1,LAYOUT_DIRECTION_RTL=1; public int getLayoutDirection(){return 0;} private static int nextId=100;
  private final Context context; ViewParent parent; ViewGroup.LayoutParams params; private boolean attached;
  public final List<OnAttachStateChangeListener> attachListeners=new ArrayList<>(); private final ViewTreeObserver observer=new ViewTreeObserver();
   private Drawable background; private ViewOutlineProvider outline; private boolean clip; private float elevation,translationX,translationY,alpha=1;
@@ -438,6 +438,11 @@ public class TextView extends android.view.View {
 SOURCES["android/widget/LinearLayout.java"] = r'''package android.widget;
 public class LinearLayout extends android.view.ViewGroup {
  public static final int HORIZONTAL=0,VERTICAL=1;
+ public static class LayoutParams extends android.view.ViewGroup.MarginLayoutParams {
+  public LayoutParams(int w,int h){super(w,h);}
+  public LayoutParams(LayoutParams p){this(p.width,p.height);leftMargin=p.leftMargin;rightMargin=p.rightMargin;topMargin=p.topMargin;bottomMargin=p.bottomMargin;}
+  public void setMarginStart(int value){leftMargin=value;}public void setMarginEnd(int value){rightMargin=value;}
+ }
  private int orientation=VERTICAL;
  public LinearLayout(android.content.Context c){super(c);}
  public void setOrientation(int value){orientation=value;}

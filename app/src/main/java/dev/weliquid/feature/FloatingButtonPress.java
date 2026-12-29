@@ -9,7 +9,6 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 
 import java.util.ArrayDeque;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
@@ -145,19 +144,17 @@ final class FloatingButtonPress {
         }
 
         void prune(Set<View> liveClickables) {
-            Set<Binding> liveBindings = new HashSet<>();
             for (Iterator<Map.Entry<View, Binding>> it = bindings.entrySet().iterator(); it.hasNext(); ) {
                 Map.Entry<View, Binding> entry = it.next();
                 if (liveClickables == null || !liveClickables.contains(entry.getKey())) {
                     entry.getValue().detach();
                     it.remove();
-                } else {
-                    liveBindings.add(entry.getValue());
                 }
             }
             for (Iterator<Map.Entry<View, Binding>> it = targetToBinding.entrySet().iterator(); it.hasNext(); ) {
                 Map.Entry<View, Binding> entry = it.next();
-                if (!liveBindings.contains(entry.getValue())) {
+                // A toolbar has just a handful of bindings; avoid a set per frame.
+                if (!bindings.containsValue(entry.getValue())) {
                     BOUND.remove(entry.getKey());
                     it.remove();
                 }

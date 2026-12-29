@@ -813,7 +813,7 @@ public final class DiscoverPageCards {
             meta.reset(adapterCount);
         }
 
-        int[] visibleKinds = new int[childCount];
+        int[] visibleKinds = meta.visibleKinds(childCount);
         for (int i = 0; i < childCount; i++) {
             View child = lv.getChildAt(i);
             int pos = firstPos + i;
@@ -873,7 +873,7 @@ public final class DiscoverPageCards {
             meta.reset(adapterCount);
         }
 
-        int[] visibleKinds = new int[childCount];
+        int[] visibleKinds = meta.visibleKinds(childCount);
         for (int i = 0; i < childCount; i++) {
             View child = lv.getChildAt(i);
             int pos = firstPos + i;
@@ -3011,6 +3011,13 @@ public final class DiscoverPageCards {
 
     private static final class ListMeta {
         byte[] kind;
+        private int[] visible;
+
+        int[] visibleKinds(int count) {
+            // Neighbour lookups use the array length. Refill every entry on each pass.
+            if (visible == null || visible.length != count) visible = new int[count];
+            return visible;
+        }
 
         ListMeta(int count) {
             this.kind = new byte[count];
@@ -3023,6 +3030,7 @@ public final class DiscoverPageCards {
 
     private static final class SavedListState implements View.OnAttachStateChangeListener,
             ViewTreeObserver.OnPreDrawListener, View.OnLayoutChangeListener {
+        final Rect viewport = new Rect();
         final WeakReference<ViewGroup> listRef;
         WeakReference<ViewTreeObserver> tree;
         final boolean isListView;
@@ -3083,7 +3091,8 @@ public final class DiscoverPageCards {
 
         @Override public boolean onPreDraw() {
             ViewGroup list = listRef.get();
-            if (list != null && tree != null && SAVED_LISTS.get(list) == this) {
+            if (list != null && tree != null && SAVED_LISTS.get(list) == this
+                    && list.getVisibility() == View.VISIBLE && list.getGlobalVisibleRect(viewport)) {
                 styleVisibleRows(list);
                 Integer slot = LIST_SLOTS.get(list);
                 if (Integer.valueOf(ME_SLOT).equals(slot) || Integer.valueOf(DISCOVER_SLOT).equals(slot)) {

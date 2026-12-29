@@ -116,7 +116,7 @@ def static_checks():
         assert legacy not in manifest, "standard 入口不再声明 legacy 元数据: " + legacy
     assert not (ROOT / "app/src/main/assets/xposed_init").exists(), "legacy assets/xposed_init 应已删除"
     assert read("app/src/main/resources/META-INF/xposed/java_init.list").split() == ["dev.weliquid.xposed.ModuleEntry"]
-    assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm"]
+    assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm", "com.android.systemui"]
     assert "staticScope=true" in read("app/src/main/resources/META-INF/xposed/module.prop").split()
     hook_entry = read("app/src/main/java/dev/weliquid/xposed/HookEntry.java")
     assert "de.robv.android.xposed" not in hook_entry

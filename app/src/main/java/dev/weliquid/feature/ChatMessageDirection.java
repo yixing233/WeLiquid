@@ -13,7 +13,9 @@ final class ChatMessageDirection {
 
     static void bind(View row, boolean outgoing) { ROWS.put(row, outgoing); }
 
-    static void clear(View row) { ROWS.remove(row); }
+    static boolean bound(View row) { return ROWS.containsKey(row); }
+
+    static void clear(View row) { SwipeQuote.unbind(row); ROWS.remove(row); }
 
     static boolean isOutgoing(View bubble) {
         for (View view = bubble; view != null; ) {

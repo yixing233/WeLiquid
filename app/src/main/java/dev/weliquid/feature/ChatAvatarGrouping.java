@@ -57,6 +57,7 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
                 bindingRevision++;
                 restoreAvatar(row);
@@ -66,7 +67,7 @@ final class ChatAvatarGrouping {
                 if (param.hasThrowable() || !wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
                 int position = (Integer) param.args[1];
-                ChatMessageDirection.bind(row, access.outgoing(param.thisObject, position));
+                ChatMessageDirection.bind(row, access.outgoing(param.thisObject, position, row));
                 // The host must measure the final grouped geometry, including a new zero-size holder.
                 int size=(Integer)access.count.invoke(param.thisObject);
                 Message current=access.at(param.thisObject,position,size);
@@ -85,6 +86,7 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
                 bindingRevision++;
                 restoreAvatar(row);
@@ -153,10 +155,13 @@ final class ChatAvatarGrouping {
             return holder == null ? -1 : (Integer) position.invoke(holder);
         }
 
-        boolean outgoing(Object adapter, int index) throws ReflectiveOperationException {
+        boolean outgoing(Object adapter, int index, View row) throws ReflectiveOperationException {
             if (index < 0 || index >= (Integer) count.invoke(adapter)) return false;
             Object value = item.invoke(adapter, index);
-            return message.isInstance(value) && isSend.getInt(value) == 1;
+            if (!message.isInstance(value)) return false;
+            if (isSend.getInt(value) == 1) return true;
+            if (RecallBadge.enabled) RecallBadge.bind(row, (String) talker.get(value), msgId.getLong(value));
+            return false;
         }
 
         Message at(Object adapter, int index, int size) throws ReflectiveOperationException {

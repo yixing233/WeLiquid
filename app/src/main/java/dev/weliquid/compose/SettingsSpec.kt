@@ -192,6 +192,7 @@ internal fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
 
 internal fun SettingsState.pageOf(id: String): SettingsPage? =
     settingsGroups(this).firstNotNullOfOrNull { group -> group.pages.firstOrNull { it.id == id } }
+        ?: (if (id == "notification_replies") notificationRepliesPage() else null)
         ?: glassComponents.firstOrNull { "glass_component_${it.first}" == id }
             ?.let { componentMaterialPage(this, it.first, it.second) }
 
@@ -364,11 +365,32 @@ private fun markReadPage() = SettingsPage(
 
 // ---------------------------------------------------------------- 聊天
 
+private fun notificationRepliesPage() = SettingsPage(
+    id = "notification_replies",
+    title = "通知快捷回复",
+    summary = "顶部横幅和桌面聊天气泡可分别开启，对新消息生效。",
+    sections = listOf(
+        Section("顶部横幅", rows = listOf(
+            Setting.Flag("notification_pull", "下拉回复", "下拉横幅展开回复，上滑收起，再上滑关闭横幅。"),
+            Setting.Flag("notification_hold", "长按回复", "长按横幅或通知中心的微信卡片展开回复。"),
+            Setting.Flag("notification_blur", "回复模糊过渡", "回复框展开时从模糊过渡到清晰。"),
+        ), master = Setting.Flag("notification_quick_reply", "悬浮通知快捷回复", "在微信通知中直接输入回复。下拉和长按需要在 LSPosed 勾选系统界面，更新模块后重启手机。")),
+        Section("桌面气泡", rows = emptyList(),
+            master = Setting.Flag("notification_bubbles", "原生聊天气泡快捷回复", "点击桌面的悬浮头像，在小窗中聊天。需在系统通知设置中允许微信气泡；系统可能优先显示气泡。")),
+    ),
+)
+
 private fun messageAppearancePage() = SettingsPage(
     id = "chat_message_appearance",
     title = "消息样式",
-    summary = "连续消息、头像、图片与消息卡片",
+    summary = "通知快捷回复、左滑引用、消息防撤回、连续消息、头像、图片与消息卡片",
     sections = listOf(
+        Section("消息操作", null, listOf(
+            Setting.Link("notification_replies", "通知快捷回复"),
+            Setting.Button("sampleMessage", "模拟消息", "3 秒后显示悬浮通知，可切到桌面测试。模拟回复不会发给联系人。"),
+            Setting.Flag("chat_swipe_quote", "左滑引用消息", "在聊天气泡上向左滑动并松手，引用这条消息。"),
+            Setting.Flag("message_keep_recalled", "消息防撤回", "在本机保留对方撤回的已接收消息，不影响自己撤回。无法恢复开启前已撤回的消息。"),
+        )),
         Section("连续消息", null, listOf(
             Setting.Flag("chat_message_grouping_enabled", "连续消息分组样式", "首尾包裹，组内圆角与间距收紧"),
             Setting.Range("chat_message_group_gap_dp", "组内消息间距", 2, 12, dp()),

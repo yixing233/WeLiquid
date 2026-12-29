@@ -299,12 +299,11 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         if (token != windowToken) {
             resetCapture(); windowToken = token; generation++;
         }
-        source.getLocationInWindow(sourcePosition);
-        consumer.getLocationInWindow(consumerPosition);
-        offsetX = consumerPosition[0] - sourcePosition[0];
-        offsetY = consumerPosition[1] - sourcePosition[1];
         Reason safety = availability(source, content, consumer, sampleInConsumer);
         if (safety != Reason.READY) return unavailable(safety, source, consumer);
+        // availability already measured both views for this exact capture.
+        offsetX = consumerPosition[0] - sourcePosition[0];
+        offsetY = consumerPosition[1] - sourcePosition[1];
         if (availabilityBlocked) { availabilityBlocked = false; generation++; }
         observeHostContent(source, content);
         BackdropCaptureState.Key key = captureKey(source, token);
@@ -466,7 +465,11 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
             while (!scanQueue.isEmpty()) {
                 View view = scanQueue.removeFirst();
                 if (view == consumer || view == excludedRef.get() || !view.isShown() || view.getAlpha() <= 0f) continue;
-                boolean intersects = windowVisible(view, visible) && Rect.intersects(visible, requested);
+                boolean intersects = view.getGlobalVisibleRect(visible);
+                if (intersects) {
+                    visible.offset(rootPosition[0], rootPosition[1]);
+                    intersects = Rect.intersects(visible, requested);
+                }
                 ViewGroup group = view instanceof ViewGroup ? (ViewGroup) view : null;
                 // Unclipped groups can draw children outside their own bounds: descend conservatively.
                 if (!intersects && (group == null || group.getClipChildren())) continue;

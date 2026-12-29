@@ -9,6 +9,7 @@ spec = importlib.util.spec_from_file_location("menu_doubles", Path(__file__).wit
 menu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(menu)
 SOURCES = dict(menu.SOURCES)
+SOURCES["dev/weliquid/feature/RecallBadge.java"] = "package dev.weliquid.feature; final class RecallBadge { static boolean enabled; static void clear(android.view.View row) {} static void bind(android.view.View row,String session,long id) {} }"
 SOURCES["android/view/ViewTreeObserver.java"] = SOURCES["android/view/ViewTreeObserver.java"].replace(
     "public interface OnPreDrawListener", """public interface OnGlobalLayoutListener { void onGlobalLayout(); }
     private final java.util.List<OnGlobalLayoutListener> globals = new java.util.ArrayList<>();

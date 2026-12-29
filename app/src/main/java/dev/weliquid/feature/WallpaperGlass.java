@@ -44,14 +44,19 @@ final class WallpaperGlass extends Drawable {
         }
         @Override public boolean onPreDraw() {
             ImageView view = image.get();
-            if (view == null || clients.isEmpty()) return true;
+            if (view == null || clients.isEmpty() || !view.isShown()) return true;
             view.getLocationInWindow(at);
             boolean changed = stale(view);
             for (WallpaperGlass glass : clients.keySet()) {
                 View row = glass.owner.get();
-                if (row == null || !row.isAttachedToWindow()) continue;
+                if (row == null || !row.isAttachedToWindow() || !row.isShown()) continue;
                 row.getLocationInWindow(glass.at);
-                if (changed || glass.x != at[0] - glass.at[0] || glass.y != at[1] - glass.at[1]
+                // Adjacent tabs stay attached. Do not schedule redraws until they
+                // intersect the window; leave x/y at their last rendered values.
+                int dx = glass.at[0] - at[0], dy = glass.at[1] - at[1];
+                if (dx >= view.getWidth() || dy >= view.getHeight()
+                        || dx + row.getWidth() <= 0 || dy + row.getHeight() <= 0) continue;
+                if (changed || glass.drawnRevision != revision || glass.x != -dx || glass.y != -dy
                         || glass.materialRevision != GlassMaterialSettings.revision()) row.invalidate();
             }
             return true;
@@ -74,7 +79,7 @@ final class WallpaperGlass extends Drawable {
     private final WeakReference<View> owner;
     private final String key;
     private final LiquidGlassLayer layer = new LiquidGlassLayer();
-    private final LiquidGlassDecoration light = new LiquidGlassDecoration();
+    private LiquidGlassDecoration light;
     private final int[] at = new int[2];
     private final Rect visible = new Rect();
     private final RectF bounds = new RectF();
@@ -83,6 +88,7 @@ final class WallpaperGlass extends Drawable {
     private final float radius;
     private Source source;
     private long materialRevision = -1;
+    private long drawnRevision = -1;
     private int x, y, mode, tint;
     private float blur;
 
@@ -130,6 +136,7 @@ final class WallpaperGlass extends Drawable {
             source.clients.put(this, true);
         }
         source.record(image);
+        drawnRevision = source.revision;
         image.getLocationInWindow(source.at);
         view.getLocationInWindow(at);
         x = source.at[0] - at[0]; y = source.at[1] - at[1];
@@ -141,14 +148,18 @@ final class WallpaperGlass extends Drawable {
             LiquidGlassSettings optics = GlassMaterialSettings.optics(key);
             boolean sampled = layer.drawRecordedBackground(canvas, source.node, source.revision, x, y, rect,
                     visible, radius, blur, liquid, dark ? 0xff1d1e22 : 0xffffffff, density, tint, optics);
-            if (sampled && liquid) light.highlight(canvas, rect, radius, density, .75f + .25f * pressure, pressure, -1f, -45f, optics);
+            if (sampled && liquid && optics.highlight > 0f) {
+                if (light == null) light = new LiquidGlassDecoration();
+                light.highlight(canvas, rect, radius, density, .75f + .25f * pressure, pressure, -1f, -45f, optics);
+            }
             return true;
         } finally { canvas.restoreToCount(save); }
     }
     void release() {
         if (source != null) source.clients.remove(this);
         source = null;
-        layer.release(); light.release();
+        layer.release();
+        if (light != null) light.release();
     }
     @Override public void setAlpha(int alpha) { }
     @Override public void setColorFilter(ColorFilter filter) { }

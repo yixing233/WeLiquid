@@ -21,18 +21,21 @@ final class LiquidGlassDecoration {
             + "return color * smoothstep(radius, radius * 0.5, dist); }\n";
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), clear = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path();
-    private final RenderNode shadow = new RenderNode("WeLiquid-glass-inner-shadow");
-    private final RenderNode outer = new RenderNode("WeLiquid-glass-drop-shadow");
+    // Most list cards only draw highlights; allocate shadow layers on first use.
+    private RenderNode shadow, outer;
     private final RectF lastOuter = new RectF();
     private RuntimeShader bloom, touch;
     private boolean unavailable, darkShadow;
     private float shadowDensity;
+    private float bloomW, bloomH, bloomTop, bloomBottom, bloomDensity, bloomAlpha, bloomStrength;
+    private float bloomX, bloomY, bloomDegrees;
 
     LiquidGlassDecoration() { clear.setBlendMode(BlendMode.CLEAR); }
 
     void dropShadow(Canvas canvas, RectF rect, float radius, float density, boolean dark) {
         if (!canvas.isHardwareAccelerated()) return;
         try {
+        if (outer == null) outer = new RenderNode("WeLiquid-glass-drop-shadow");
         if (!lastOuter.equals(rect) || shadowDensity != density || darkShadow != dark || !outer.hasDisplayList()) {
             float padding = 30f * density;
             int left = (int) Math.floor(rect.left - padding), top = (int) Math.floor(rect.top - padding);
@@ -49,7 +52,7 @@ final class LiquidGlassDecoration {
         }
         canvas.drawRenderNode(outer);
         } catch (Throwable error) {
-            outer.discardDisplayList();
+            if (outer != null) outer.discardDisplayList();
             if (!unavailable) NavigationBarFeature.log("玻璃阴影不可用 " + error.getClass().getSimpleName());
         }
     }
@@ -70,25 +73,38 @@ final class LiquidGlassDecoration {
         alpha *= strength;
         if (unavailable || alpha <= 0f || !canvas.isHardwareAccelerated()) return;
         try {
-            if (bloom == null) bloom = new RuntimeShader(LiquidGlassShaders.BLOOM_DUAL);
+            boolean first = bloom == null;
+            if (first) {
+                bloom = new RuntimeShader(LiquidGlassShaders.BLOOM_DUAL);
+                bloom.setColorUniform("strokeColor", Color.WHITE);
+                light(bloom, "2", 0f, 0.1f, -0.5f, 0.4f);
+            }
             float halfW = rect.width() / 2f, halfH = rect.height() / 2f;
-            bloom.setFloatUniform("halfView", halfW, halfH);
-            bloom.setFloatUniform("halfViewFloor", (float) Math.floor(halfW), (float) Math.floor(halfH));
-            bloom.setFloatUniform("cornerRadii", topRadius, topRadius, bottomRadius, bottomRadius);
-            bloom.setFloatUniform("strokeWidth", Math.min(density, Math.min(halfW, halfH)));
-            bloom.setFloatUniform("innerBlurRadius", density * 2f);
-            bloom.setFloatUniform("innerBlurRadiusSq", density * density * 4f);
-            bloom.setFloatUniform("highlightAlpha", alpha);
-            bloom.setColorUniform("strokeColor", Color.WHITE);
-            bloom.setFloatUniform("strokeAlphaMul", 0.12f * strength);
-            float square = gravityX * gravityX + gravityY * gravityY;
-            float x = 0f, y = -1f;
-            if (square > 0.01f) { float inverse = 1f / (float) Math.sqrt(square); x = gravityX * inverse; y = gravityY * inverse; }
-            double radians = Math.toRadians(extraDegrees);
-            float lx = (float) Math.cos(radians) * x - (float) Math.sin(radians) * y;
-            float ly = (float) Math.sin(radians) * x + (float) Math.cos(radians) * y;
-            light(bloom, "1", lx, ly, -0.05f, 1f);
-            light(bloom, "2", 0f, 0.1f, -0.5f, 0.4f);
+            // Writing even an unchanged uniform invalidates Android's native shader.
+            if (first || bloomW != halfW || bloomH != halfH || bloomTop != topRadius
+                    || bloomBottom != bottomRadius || bloomDensity != density) {
+                bloomW = halfW; bloomH = halfH; bloomTop = topRadius; bloomBottom = bottomRadius; bloomDensity = density;
+                bloom.setFloatUniform("halfView", halfW, halfH);
+                bloom.setFloatUniform("halfViewFloor", (float) Math.floor(halfW), (float) Math.floor(halfH));
+                bloom.setFloatUniform("cornerRadii", topRadius, topRadius, bottomRadius, bottomRadius);
+                bloom.setFloatUniform("strokeWidth", Math.min(density, Math.min(halfW, halfH)));
+                bloom.setFloatUniform("innerBlurRadius", density * 2f);
+                bloom.setFloatUniform("innerBlurRadiusSq", density * density * 4f);
+            }
+            if (first || bloomAlpha != alpha) bloom.setFloatUniform("highlightAlpha", bloomAlpha = alpha);
+            if (first || bloomStrength != strength) {
+                bloomStrength = strength;
+                bloom.setFloatUniform("strokeAlphaMul", 0.12f * strength);
+            }
+            if (first || bloomX != gravityX || bloomY != gravityY || bloomDegrees != extraDegrees) {
+                bloomX = gravityX; bloomY = gravityY; bloomDegrees = extraDegrees;
+                float square = gravityX * gravityX + gravityY * gravityY;
+                float x = 0f, y = -1f;
+                if (square > 0.01f) { float inverse = 1f / (float) Math.sqrt(square); x = gravityX * inverse; y = gravityY * inverse; }
+                double radians = Math.toRadians(extraDegrees);
+                float cos = (float) Math.cos(radians), sin = (float) Math.sin(radians);
+                light(bloom, "1", cos * x - sin * y, sin * x + cos * y, -0.05f, 1f);
+            }
             paint.setColor(Color.WHITE); paint.setShader(bloom); paint.setBlendMode(BlendMode.PLUS);
             int save = canvas.save(); canvas.translate(rect.left, rect.top);
             canvas.drawRect(0f, 0f, rect.width(), rect.height(), paint); canvas.restoreToCount(save);
@@ -125,6 +141,7 @@ final class LiquidGlassDecoration {
     void innerShadow(Canvas canvas, RectF rect, float corner, float density, float progress) {
         if (progress <= 0.001f || !canvas.isHardwareAccelerated()) return;
         try {
+        if (shadow == null) shadow = new RenderNode("WeLiquid-glass-inner-shadow");
         float blur = 8f * density * progress;
         int width = Math.max(1, (int) Math.ceil(rect.width())), height = Math.max(1, (int) Math.ceil(rect.height()));
         shadow.setPosition(0, 0, width, height);
@@ -142,10 +159,13 @@ final class LiquidGlassDecoration {
         int save = canvas.save(); canvas.translate(rect.left, rect.top); canvas.clipPath(clip);
         canvas.drawRenderNode(shadow); canvas.restoreToCount(save);
         } catch (Throwable error) {
-            shadow.discardDisplayList();
+            if (shadow != null) shadow.discardDisplayList();
             if (!unavailable) NavigationBarFeature.log("玻璃内阴影不可用 " + error.getClass().getSimpleName());
         }
     }
 
-    void release() { shadow.discardDisplayList(); outer.discardDisplayList(); }
+    void release() {
+        if (shadow != null) shadow.discardDisplayList();
+        if (outer != null) outer.discardDisplayList();
+    }
 }

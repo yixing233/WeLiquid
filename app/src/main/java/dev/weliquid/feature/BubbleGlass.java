@@ -675,6 +675,9 @@ final class BubbleGlass {
         private final float stroke;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Path path = new Path();
+        private final Path outline = new Path();
+        private final RectF rect = new RectF(), target = new RectF(), bitmapBounds = new RectF();
+        private LinearGradient gradient;
         private int alpha = 255;
 
         GlassDrawable(Bitmap bitmap, Sample sample, float corner, float bottomCorner, int tint, boolean dark, float density) {
@@ -695,41 +698,49 @@ final class BubbleGlass {
         @Override
         public void draw(Canvas canvas) {
             Rect bounds = getBounds();
-            RectF rect = new RectF(bounds);
-            path.reset();
-            ChatMessageGrouping.radii(corners,corner,bottomCorner);
-            path.addRoundRect(rect,corners,Path.Direction.CW);
+            if (gradient == null || rect.left != bounds.left || rect.top != bounds.top
+                    || rect.right != bounds.right || rect.bottom != bounds.bottom) {
+                rect.set(bounds);
+                path.rewind();
+                ChatMessageGrouping.radii(corners, corner, bottomCorner);
+                path.addRoundRect(rect, corners, Path.Direction.CW);
+                target.set(rect);
+                target.inset(stroke / 2f, stroke / 2f);
+                outline.rewind();
+                ChatMessageGrouping.radii(corners, Math.max(0, corner-stroke/2f), Math.max(0, bottomCorner-stroke/2f));
+                outline.addRoundRect(target, corners, Path.Direction.CW);
+                if (bitmap != null && area != null) {
+                    target.set(bounds.left + bounds.width() * area.left, bounds.top + bounds.height() * area.top,
+                            bounds.left + bounds.width() * area.right, bounds.top + bounds.height() * area.bottom);
+                    bitmapBounds.set(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                }
+                int rgb = dark ? 0x00182022 : 0x00FFFFFF;
+                int top = bitmap == null ? Math.max(90, tint) : tint;
+                gradient = new LinearGradient(0, bounds.top, 0, bounds.bottom,
+                        new int[]{(top << 24) | rgb, ((top * 2 / 3) << 24) | rgb}, null, Shader.TileMode.CLAMP);
+            }
             int saved = canvas.save();
             canvas.clipPath(path);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
             paint.setAlpha(alpha);
             if (bitmap != null && crop != null && area != null) {
-                RectF target = new RectF(bounds.left + bounds.width() * area.left,
-                        bounds.top + bounds.height() * area.top, bounds.left + bounds.width() * area.right,
-                        bounds.top + bounds.height() * area.bottom);
                 int imageSave = canvas.save();
                 canvas.clipRect(target);
                 canvas.translate(target.left, target.top);
                 canvas.scale(target.width() / crop.width(), target.height() / crop.height());
                 canvas.translate(-crop.left, -crop.top);
-                canvas.drawBitmap(bitmap, null, new RectF(0, 0, bitmap.getWidth(), bitmap.getHeight()), paint);
+                canvas.drawBitmap(bitmap, null, bitmapBounds, paint);
                 canvas.restoreToCount(imageSave);
             }
-            int rgb = dark ? 0x00182022 : 0x00FFFFFF;
-            int top = bitmap == null ? Math.max(90, tint) : tint;
-            paint.setShader(new LinearGradient(0, bounds.top, 0, bounds.bottom,
-                    new int[]{(top << 24) | rgb, ((top * 2 / 3) << 24) | rgb},
-                    null, Shader.TileMode.CLAMP));
+            paint.setShader(gradient);
             canvas.drawRect(rect, paint);
             paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(stroke);
             paint.setColor(dark ? 0x55FFFFFF : 0x70FFFFFF);
             paint.setAlpha(Math.round(alpha * (dark ? 0x55 : 0x70) / 255f));
-            rect.inset(stroke / 2f, stroke / 2f);
-            path.reset();ChatMessageGrouping.radii(corners,Math.max(0,corner-stroke/2f),Math.max(0,bottomCorner-stroke/2f));
-            path.addRoundRect(rect,corners,Path.Direction.CW);canvas.drawPath(path,paint);
+            canvas.drawPath(outline, paint);
             canvas.restoreToCount(saved);
         }
 

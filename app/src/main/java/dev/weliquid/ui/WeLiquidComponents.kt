@@ -91,9 +91,6 @@ fun WeLiquidSectionHeader(title: String, summary: String? = null) {
                 summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -112,8 +109,7 @@ fun WeLiquidListRow(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge) },
         supportingContent = summary?.let { {
-            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(it, style = MaterialTheme.typography.bodySmall)
         } },
         leadingContent = leading,
         trailingContent = trailing,

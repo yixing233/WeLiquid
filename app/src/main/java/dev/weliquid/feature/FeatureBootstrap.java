@@ -110,6 +110,9 @@ public final class FeatureBootstrap {
             @Override public void run() { AvatarCornerFeature.init(selectedHostLoader(lpparam)); }
         });
         start("连续消息头像", () -> ChatAvatarGrouping.init(selectedHostLoader(lpparam)));
+        start("消息防撤回", () -> MessageRecall.init(selectedHostLoader(lpparam), context));
+        start("左滑引用", SwipeQuote::init);
+        start("通知快捷回复", () -> NotificationReply.init(selectedHostLoader(lpparam), context));
         start("加号菜单卡片", new Initializer() {
             @Override public void run() { PlusMenuCard.init(); }
         });

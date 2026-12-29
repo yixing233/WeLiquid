@@ -197,6 +197,21 @@ final class NativeTopBarCards {
                     || activity.getWindow() == null) return;
             View decor = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
             toolbar = findTopBar(decor);
+            if (HomeWallpaperFeature.isFolded(activity) && scopeRoot == null && (toolbar == null || !toolbar.isAttachedToWindow())
+                    && attempt == 0) {
+                // The folded list can attach after onPostResume; prepare its bar in the first traversal.
+                decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (WATCHERS.get(activity) != Watcher.this) return true;
+                        toolbar = findTopBar(decor);
+                        if (toolbar == null || !toolbar.isAttachedToWindow()) { discover(1); return true; }
+                        ensureObserver();
+                        return Watcher.this.onPreDraw();
+                    }
+                });
+                return;
+            }
             if (toolbar == null || !toolbar.isAttachedToWindow()) {
                 if (attempt < 10) MAIN.postDelayed(() -> discover(attempt + 1), 150L);
                 return;
@@ -792,6 +807,7 @@ final class NativeTopBarCards {
         final Activity activity;
         final View toolbar, decorView, scopeRoot;
         final boolean fullscreenGallery;
+        final boolean auxiliaryList;
         View container, content, overlayLayout, barBranch;
         ViewGroup sharedParent;
         final ProgressiveTopBlur band = new ProgressiveTopBlur();
@@ -800,6 +816,8 @@ final class NativeTopBarCards {
         final List<LiquidGlassDecoration> shadows = new ArrayList<>();
         final List<RectF> buttons = new ArrayList<>();
         final List<View> buttonIcons = new ArrayList<>();
+        private float[] centers = new float[3];
+        private final Set<View> activeIcons = new HashSet<>(), livePress = new HashSet<>();
         final List<ClipState> clips = new ArrayList<>();
         final WeakHashMap<View, IconShift> shifts = new WeakHashMap<>();
         final WeakHashMap<View, int[]> pads = new WeakHashMap<>();
@@ -838,6 +856,8 @@ final class NativeTopBarCards {
             this.scopeRoot = scopeRoot;
             this.decorView = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
             String page = activity.getClass().getName();
+            auxiliaryList = page.equals("com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI")
+                    || page.equals("com.tencent.mm.plugin.webwx.ui.WebWXLogoutUI");
             fullscreenGallery = page.equals("com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI")
                     || page.equals("com.tencent.mm.plugin.gallery.ui.ImagePreviewUI")
                     || page.equals("com.tencent.mm.plugin.subapp.ui.gallery.GestureGalleryUI")
@@ -1859,7 +1879,8 @@ final class NativeTopBarCards {
             float edge = 10f * density;
             float gap = 4f * density;
             int n = icons.size();
-            float[] nativeX = new float[n];
+            if (centers.length < n) centers = new float[n];
+            float[] nativeX = centers;
             for (int i = 0; i < n; i++) {
                 View icon = icons.get(i);
                 icon.getLocationInWindow(at);
@@ -1882,11 +1903,9 @@ final class NativeTopBarCards {
                 buttonIcons.clear();
                 while (!shadows.isEmpty()) shadows.remove(shadows.size() - 1).release();
                 restoreShifts();
-            press.clear();
-            buttonIcons.clear();
                 press.clear();
             } else {
-                float[] cx = new float[n];
+                float[] cx = centers;
                 for (int i = 0; i < n; i++) {
                     cx[i] = Math.max(edge + r, Math.min(toolbar.getWidth() - edge - r, nativeX[i]));
                 }
@@ -1900,8 +1919,8 @@ final class NativeTopBarCards {
                     }
                 }
                 boolean darkPress = overlayIsDark();
-                Set<View> activeIcons = new HashSet<>();
-                Set<View> livePress = new HashSet<>();
+                activeIcons.clear();
+                livePress.clear();
                 buttonIcons.clear();
                 for (int i = 0; i < n; i++) {
                     if (i == buttons.size()) {
@@ -1931,6 +1950,7 @@ final class NativeTopBarCards {
                     shadows.remove(shadows.size() - 1).release();
                 }
                 press.prune(livePress);
+                livePress.clear();
                 for (Iterator<Map.Entry<View, IconShift>> it = shifts.entrySet().iterator(); it.hasNext(); ) {
                     Map.Entry<View, IconShift> entry = it.next();
                     if (!activeIcons.contains(entry.getKey())) {
@@ -1938,6 +1958,7 @@ final class NativeTopBarCards {
                         it.remove();
                     }
                 }
+                activeIcons.clear();
             }
             if (overlay && progressiveEnabled()) dirty.set(0, top, toolbar.getWidth(), Math.max(toolbar.getHeight(), bottom));
             else dirty.set(0, 0, toolbar.getWidth(), toolbar.getHeight());
@@ -2034,7 +2055,7 @@ final class NativeTopBarCards {
                     boolean dark = overlayIsDark();
                     int material = ChatGlassSurface.mode("native_top");
                     int blur = ChatGlassSurface.blurRadiusDp("native_top", material);
-                    if (progressiveEnabled()) {
+                    if (progressiveEnabled() && !(auxiliaryList && FeedCards.wallpaper(toolbar) != null)) {
                         ViewBackdropSampler bandSampler = material != ChatGlassSurface.PLAIN
                                 ? glass.sharedSampler() : bandBackdrop.sharedSampler();
                         // When android.R.id.content also contains the toolbar, the sampler finds a

@@ -29,7 +29,11 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private static int chatRadius, postRadius, revision;
     private final ViewGroup list;
     private final boolean timeline;
-    private final ArrayList<Row> rows = new ArrayList<>();
+    private final java.util.IdentityHashMap<View, Row> rows = new java.util.IdentityHashMap<>();
+    private int frame;
+    private final boolean folded, deviceList;
+    private Drawable nativeDivider;
+    private int dividerHeight;
     private final ConversationDividerGuard divider = new ConversationDividerGuard();
     private ViewTreeObserver tree;
     private Drawable savedBase, base;
@@ -42,6 +46,108 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private WallpaperGlass searchFill;
     private final ArrayList<MessageMenuCard.Saved> searchInk = new ArrayList<>();
     private Row device;
+    private View embeddedChat, chatImage;
+    private View decorBar;
+    private float savedBarAlpha;
+
+    // HyperOS keeps a separate navigationBarBackground above both sliding panes.
+    private void exposeGestureArea(View root, boolean expose) {
+        if (decorBar != null && (!expose || decorBar.getParent() != root)) {
+            if (decorBar.getAlpha() == 0f) decorBar.setAlpha(savedBarAlpha);
+            decorBar = null;
+        }
+        if (!expose || !(root instanceof ViewGroup group)) return;
+        if (decorBar == null) {
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View child = group.getChildAt(i);
+                if (child.getId() != android.R.id.navigationBarBackground) continue;
+                decorBar = child;
+                savedBarAlpha = child.getAlpha();
+                break;
+            }
+        }
+        if (decorBar != null && decorBar.getAlpha() != 0f) {
+            savedBarAlpha = decorBar.getAlpha();
+            decorBar.setAlpha(0f);
+        }
+    }
+    private final GestureStrip listStrip = new GestureStrip(), chatStrip = new GestureStrip();
+    private final ViewTreeObserver.OnGlobalLayoutListener findChat = this::locateChat;
+
+    private void locateChat() {
+        View root = list.getRootView();
+        if (embeddedChat != null && embeddedChat.getRootView() == root && embeddedChat.isAttachedToWindow()
+                && chatImage != null && chatImage.isAttachedToWindow()) return;
+        View chat = root.findViewById(0x7f090f4b);
+        embeddedChat = chat != null && chat.getClass().getName().endsWith(".ChattingUILayout") ? chat : null;
+        chatImage = embeddedChat == null ? null : backgroundIn(embeddedChat, 0);
+    }
+
+    private static View backgroundIn(View view, int depth) {
+        String name = view.getClass().getName();
+        if (name.endsWith(".ChattingImageBGView")) return view;
+        if (depth > 10 || name.endsWith("RecyclerView") || view instanceof android.widget.AbsListView) return null;
+        if (view instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            View result = backgroundIn(group.getChildAt(i), depth + 1);
+            if (result != null) return result;
+        }
+        return null;
+    }
+
+    // The two pages slide independently. A decor overlay stays fixed even while
+    // WeChat is animating its children with RenderNode transforms.
+    private void syncGestureFill(View image) {
+        View root = list.getRootView();
+        android.view.WindowInsets insets = root.getRootWindowInsets();
+        int height = insets == null || insets.isVisible(android.view.WindowInsets.Type.ime())
+                || insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom != 0
+                ? 0 : insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars()).bottom;
+        View page = folded && image != null && image.getParent() instanceof View parent ? parent : root;
+        listStrip.update(page, image, height);
+        if (folded) {
+            chatStrip.update(embeddedChat, chatImage, height);
+            exposeGestureArea(root, listStrip.page != null || chatStrip.page != null);
+        }
+    }
+
+    private static final class GestureStrip extends ColorDrawable {
+        private View page, source;
+        GestureStrip() { super(0); }
+
+        void clear() {
+            if (page != null) page.getOverlay().remove(this);
+            page = source = null;
+        }
+
+        void update(View host, View image, int height) {
+            if (height <= 0 || host == null || image == null || !host.isAttachedToWindow()
+                    || !image.isShown() || image.getWidth() < host.getWidth() || host.getHeight() <= height
+                    || host.getHeight() != host.getRootView().getHeight()) {
+                clear();
+                return;
+            }
+            if (page != host || source != image) {
+                clear();
+                page = host;
+                source = image;
+                page.getOverlay().add(this);
+            }
+            setBounds(0, host.getHeight() - height, host.getWidth(), host.getHeight());
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (page == null || source == null) return;
+            int save = canvas.save();
+            try {
+                canvas.clipRect(getBounds());
+                source.getLocationInWindow(imageAt);
+                page.getLocationInWindow(hostAt);
+                int gap = hostAt[1] + page.getHeight() - imageAt[1] - source.getHeight();
+                if (gap > 0 && gap <= getBounds().height()) canvas.translate(0, gap);
+                drawWallpaper(canvas, page, source, false);
+            } finally { canvas.restoreToCount(save); }
+        }
+    }
 
     private void styleTaskBar(View header) {
         View bottom = header == null ? null : header.findViewById(0x7f090470);
@@ -58,10 +164,10 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         View box = label != null && label.getParent() instanceof android.widget.LinearLayout parent ? parent : null;
         if (searchBox != box || box != null && box.getBackground() != searchFill) {
             if (searchFill != null) searchFill.release();
-            searchFill = null;
             for (MessageMenuCard.Saved state : searchInk) state.restore();
             searchInk.clear();
             if (searchBox != null && searchBox.getBackground() == searchFill) searchBox.setBackground(originalSearch);
+            searchFill = null;
             searchBox = box;
             originalSearch = null;
         }
@@ -83,6 +189,29 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         ConversationListBridge.addListener((adapter, row, conversation, position, count, previous, next) -> {
             pinnedRows.put(row, ConversationGroupingFeature.pinned(conversation));
         });
+        XposedBridge.hookAllMethods(android.app.Activity.class, "onResume", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                if (!(param.thisObject instanceof android.app.Activity activity)) return;
+                boolean devicePage = HomeWallpaperFeature.isDevices(activity);
+                if (!devicePage && !HomeWallpaperFeature.isFolded(activity)) return;
+                View decor = activity.getWindow().getDecorView();
+                decor.post(() -> {
+                    if (!decor.isAttachedToWindow()) return;
+                    ViewGroup list = devicePage ? decor.findViewById(0x7f0941d7) : foldedList(decor.findViewById(android.R.id.content));
+                    if (list != null) watch(list, false);
+                });
+            }
+        });
+        XC_MethodHook observeTouch = new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                if (!chats || !(param.thisObject instanceof ListView list)) return;
+                WeakReference<FeedCards> ref = lists.get(list);
+                FeedCards session = ref == null ? null : ref.get();
+                if (session != null && !session.timeline) session.touch(list, (android.view.MotionEvent) param.args[0]);
+            }
+        };
+        XposedBridge.hookAllMethods(android.widget.AbsListView.class, "onInterceptTouchEvent", observeTouch);
+        XposedBridge.hookAllMethods(android.widget.AbsListView.class, "onTouchEvent", observeTouch);
         Class<?> type = Class.forName(CONVERSATIONS, false, loader);
         for (var constructor : type.getDeclaredConstructors()) {
             XposedBridge.hookMethod(constructor, new XC_MethodHook() {
@@ -141,14 +270,27 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private FeedCards(ViewGroup list, boolean timeline) {
         this.list = list;
         this.timeline = timeline;
+        android.app.Activity owner = timeline ? null : ChatToolbarLifecycle.findActivity(list.getContext());
+        folded = HomeWallpaperFeature.isFolded(owner);
+        deviceList = HomeWallpaperFeature.isDevices(owner);
     }
 
     @Override public void onViewAttachedToWindow(View view) {
         tree = list.getViewTreeObserver();
+        if (folded) {
+            locateChat();
+            tree.addOnGlobalLayoutListener(findChat);
+        }
         tree.addOnPreDrawListener(this);
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
+        if (folded && tree != null && tree.isAlive()) tree.removeOnGlobalLayoutListener(findChat);
+        listStrip.clear();
+        exposeGestureArea(null, false);
+        chatStrip.clear();
+        embeddedChat = null;
+        chatImage = null;
         if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
         tree = null;
         clear();
@@ -174,10 +316,115 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         if (device != null) device.press(target.isPressed());
     }
 
+    private View touchRow, releasedRow;
+    private float downX, downY;
+    private int touchSlop, touchPosition;
+    private long downTime;
+    private boolean tracking, moved;
+
+    // Observe the list's own events, including cancellation by a swipe or parent.
+    private void touch(ListView host, android.view.MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            if (tracking && downTime == event.getDownTime()) return;
+            finishTouch();
+            releasedRow = null;
+            downTime = event.getDownTime();
+            downX = event.getX();
+            downY = event.getY();
+            int position = host.pointToPosition((int) downX, (int) downY);
+            if (position < 0) return;
+            touchRow = host.getChildAt(position - host.getFirstVisiblePosition());
+            if (touchRow == null) return;
+            touchPosition = position;
+            tracking = true;
+            moved = false;
+            if (touchSlop == 0) touchSlop = android.view.ViewConfiguration.get(host.getContext()).getScaledTouchSlop();
+            Row row = rows.get(touchRow);
+            if (row != null) row.press(true);
+            return;
+        }
+        if (!tracking) return;
+        if (action == android.view.MotionEvent.ACTION_MOVE && !moved) {
+            float dx = event.getX() - downX, dy = event.getY() - downY;
+            if (dx * dx + dy * dy <= touchSlop * touchSlop) return;
+            moved = true;
+            Row row = rows.get(touchRow);
+            if (row != null) row.press(false);
+        } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL
+                || action == android.view.MotionEvent.ACTION_POINTER_DOWN) finishTouch();
+    }
+
+    private void finishTouch() {
+        if (touchRow != null) {
+            Row row = rows.get(touchRow);
+            if (row != null) row.press(false);
+        }
+        releasedRow = touchRow;
+        touchRow = null;
+        tracking = false;
+        moved = false;
+    }
+
+    private Row floatingFold;
+    private ViewGroup foldHost;
+    private int siblingCount = -1;
+
+    private void styleFloatingFold(View image) {
+        if (!(list.getParent() instanceof ViewGroup parent)) return;
+        if (siblingCount != parent.getChildCount() || foldHost != null && foldHost.getParent() != parent) {
+            siblingCount = parent.getChildCount();
+            foldHost = null;
+            for (int i = 0; i < siblingCount; i++) {
+                View sibling = parent.getChildAt(i);
+                if (sibling.getId() == 0x7f09451d && sibling instanceof ViewGroup group) {
+                    foldHost = group;
+                    break;
+                }
+            }
+        }
+        ViewGroup target = foldHost != null && foldHost.isShown() && foldHost.getHeight() > 0 ? foldHost : null;
+        if (floatingFold != null && (floatingFold.view != target || target.getBackground() != floatingFold.surface)) {
+            floatingFold.restore();
+            floatingFold = null;
+        }
+        if (target == null) return;
+        if (floatingFold == null) {
+            floatingFold = new Row(target, image, true);
+            View rule = target.findViewById(0x7f0969e6);
+            if (rule != null) floatingFold.replace(rule, null);
+        }
+        floatingFold.press(target.isPressed());
+    }
+
+    private static ViewGroup foldedList(View view) {
+        if (view instanceof ListView list) return list;
+        if (view instanceof ViewGroup container && view.getClass().getName().endsWith("RecyclerView")) return container;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ViewGroup found = foldedList(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     private void clear() {
+        if (deviceList) listStrip.clear();
+        finishTouch();
+        releasedRow = null;
+        if (floatingFold != null) floatingFold.restore();
+        floatingFold = null;
+        foldHost = null;
+        siblingCount = -1;
+        if (nativeDivider != null && list instanceof ListView nativeList && nativeList.getDivider() == null) {
+            nativeList.setDivider(nativeDivider);
+            nativeList.setDividerHeight(dividerHeight);
+        }
+        nativeDivider = null;
         styleDevice(0, null);
         styleTaskBar(null);
-        for (Row row : rows) row.restore();
+        for (Row row : rows.values()) row.restore();
         rows.clear();
         divider.restore();
         if (base != null && list.getBackground() == base) list.setBackground(savedBase);
@@ -187,37 +434,50 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     }
 
     @Override public boolean onPreDraw() {
-        View image = wallpaper(list);
-        if ((timeline ? !posts : !chats && !devices && !folds && image == null) || !list.isShown()) {
+        boolean shown = list.isShown();
+        View image = shown || folded ? wallpaper(list) : null;
+        boolean enabled = deviceList ? devices : timeline ? posts : chats || !folded && (devices || folds || image != null);
+        if (!shown || !enabled) {
             if (applied >= 0) clear();
+            if (folded) syncGestureFill(image);
             return true;
         }
+        boolean focused = list.hasWindowFocus();
+        if (tracking && (!focused || list instanceof ListView host
+                && host.getChildAt(touchPosition - host.getFirstVisiblePosition()) != touchRow)) finishTouch();
         boolean night = SettingsTheme.isDark(list.getContext());
         if (applied != revision || image != previousWallpaper || dark != night) {
             clear();
             dark = night;
             applied = revision;
             previousWallpaper = image;
-            if (timeline && image == null) {
+            if ((timeline || folded && chats) && image == null) {
                 savedBase = list.getBackground();
                 base = new ColorDrawable(dark ? 0xff101114 : 0xffeff1f6);
                 list.setBackground(base);
             }
         }
+        if (folded || deviceList) syncGestureFill(image);
         int first = 0, end = list.getChildCount();
         if (list instanceof ListView nativeList) {
             first = Math.max(0, nativeList.getHeaderViewsCount() - nativeList.getFirstVisiblePosition());
             end = Math.min(end, nativeList.getCount() - nativeList.getFooterViewsCount() - nativeList.getFirstVisiblePosition());
             if (!timeline) {
                 divider.hide(nativeList);
-                if (devices) styleDevice(first, image);
+                if (folded && chats && nativeList.getDivider() != null) {
+                    nativeDivider = nativeList.getDivider();
+                    dividerHeight = nativeList.getDividerHeight();
+                    nativeList.setDivider(null);
+                }
+                if (devices && !folded) styleDevice(first, image);
                 View header = image != null && first > 0 ? list.getChildAt(0) : null;
                 styleTaskBar(header != null && header.getClass().getName().equals("com.tencent.mm.plugin.taskbar.ui.TaskBarContainer")
                         ? header : null);
             }
         }
         View fold = null;
-        if (!timeline && folds) {
+        if (!timeline && folds && !folded && !deviceList) {
+            styleFloatingFold(image);
             float dp = list.getResources().getDisplayMetrics().density;
             for (int i = 0; i < list.getChildCount(); i++) {
                 View item = list.getChildAt(i);
@@ -225,30 +485,47 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                         && foldLabel(item, 0)) { fold = item; break; }
             }
         }
-        for (int i = rows.size() - 1; i >= 0; i--) {
-            Row row = rows.get(i);
-            int index = list.indexOfChild(row.view);
-            if (row.special != (row.view == fold) || !row.special && (index < first || index >= end) || row.view.getBackground() != row.surface
-                    || !row.special && row.pinned != pinned(row.view)) {
-                row.restore();
-                rows.remove(i);
-            }
-        }
+        frame++;
+        int visibleRows = 0;
         for (int i = fold == null ? first : 0; i < (fold == null ? end : list.getChildCount()); i++) {
             View child = list.getChildAt(i);
-            if (child != fold && (i < first || i >= end || !timeline && !chats && image == null)) continue;
+            View deviceHeader = null;
+            if (deviceList) {
+                deviceHeader = child.findViewById(0x7f09193c);
+                if (deviceHeader == null || !(deviceHeader.getParent() instanceof ViewGroup shell)) continue;
+                child = shell;
+            }
+            boolean special = deviceList || child == fold;
+            if (!special && (i < first || i >= end || !timeline && !chats && image == null)) continue;
             if (!(child instanceof ViewGroup group) || child.getVisibility() != View.VISIBLE
                     || child.getWidth() < list.getWidth() * .8f || child != fold && child.getHeight() < 44 * child.getResources().getDisplayMetrics().density) continue;
             if (timeline && child.findViewById(0x7f0902d1) == null && child.findViewById(0x7f0902e7) == null && child.findViewById(0x7f0902e9) == null
                     && child.findViewById(0x7f09031c) == null) continue;
-            Row styled = null;
-            for (Row row : rows) if (row.view == child) { styled = row; break; }
-            if (styled == null) {
-                styled = new Row(group, image, child == fold);
-                rows.add(styled);
+            Row styled = rows.get(child);
+            if (styled == null || styled.special != special || child.getBackground() != styled.surface
+                    || !styled.special && styled.pinned != pinned(child)) {
+                if (styled != null) styled.restore();
+                styled = new Row(group, image, special);
+                rows.put(child, styled);
             }
+            visibleRows++;
+            styled.seen = frame;
             if (timeline) styled.styleComments();
-            else if (chats) styled.press(child.isPressed());
+            else if (deviceList) styled.press(focused && deviceHeader.isPressed());
+            else if (chats) {
+                // AbsListView keeps its own pressed flag for a few frames after UP.
+                if (child == releasedRow && !child.isPressed()) releasedRow = null;
+                styled.press(focused && (tracking ? child == touchRow && !moved : child != releasedRow && child.isPressed()));
+            }
+        }
+        if (visibleRows == rows.size()) return true;
+        var iterator = rows.values().iterator();
+        while (iterator.hasNext()) {
+            Row row = iterator.next();
+            if (row.seen == frame) continue;
+            if (row.view == touchRow) finishTouch();
+            row.restore();
+            iterator.remove();
         }
         return true;
     }
@@ -269,6 +546,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     }
 
     private final class Row {
+        int seen;
         final boolean pinned, special;
         final ViewGroup view;
         final ArrayList<MessageMenuCard.Saved> saved = new ArrayList<>();
@@ -283,6 +561,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             this.view = view;
             float density = view.getResources().getDisplayMetrics().density;
             int side = Math.round((timeline ? 8 : 7) * density), gap = Math.round((timeline ? 5 : 3) * density);
+            if (deviceList) side = gap = 0; // Native device shells already have margins.
             float radius = (timeline ? postRadius : chatRadius) * density;
             String key = timeline ? "moments_cards" : "conversation_cards";
             int mode = ChatGlassSurface.mode(key);
@@ -308,7 +587,16 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             }
             replace(view, surface);
             // With wallpaper, the underlay tracks nested fills across adapter rebinds.
-            if (timeline || image == null || special) clearPanels(view, 0);
+            if (deviceList) {
+                for (int i = 0; i < view.getChildCount(); i++) {
+                    View panel = view.getChildAt(i);
+                    if (panel.getId() == 0x7f09193c || panel.getId() == 0x7f09193a) replace(panel, null);
+                }
+            } else if (timeline || folded || image == null || special) clearPanels(view, 0);
+            if (folded) {
+                View line = view.findViewById(0x7f091a0a);
+                if (line != null && line.getBackground() != null) replace(line, null);
+            }
         }
 
         private Drawable card(Drawable material, int side, int gap, float density) {
@@ -316,17 +604,22 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             return new InsetDrawable(material, side, gap, side, gap) {
                 final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
                 final android.graphics.Path pin = pinned ? pinOutline() : null;
-                final android.graphics.Matrix shift = new android.graphics.Matrix();
+                android.graphics.Matrix shift;
                 android.graphics.LinearGradient sheen;
+                int sheenWidth;
 
                 @Override public void draw(Canvas canvas) {
                     super.draw(canvas);
                     android.graphics.Rect bounds = material.getBounds();
                     if (progress > 0f && !bounds.isEmpty()) {
                         float span = bounds.width() * .68f;
-                        if (sheen == null) sheen = new android.graphics.LinearGradient(0, 0, span, span * .32f,
+                        if (sheen == null || sheenWidth != bounds.width()) {
+                            if (shift == null) shift = new android.graphics.Matrix();
+                            sheenWidth = bounds.width();
+                            sheen = new android.graphics.LinearGradient(0, 0, span, span * .32f,
                                 new int[]{0x00adfaff, 0x35b2efff, 0x88ffffff, 0x44e5e2ff, 0x00b4fff7},
                                 null, android.graphics.Shader.TileMode.CLAMP);
+                        }
                         shift.setTranslate(bounds.left - span * 1.1f + sweep * (bounds.width() + span * 1.5f), bounds.top);
                         float radius = chatRadius * density;
                         paint.setStyle(android.graphics.Paint.Style.FILL);
@@ -373,7 +666,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         private boolean pressed;
         private float progress, originalX, originalY;
 
-        // Observe ListView's native press state without taking over its gestures or animator.
+        // Keep the sweep moving through quick releases as well as long presses.
         void press(boolean down) {
             if (pressed == down) return;
             pressed = down;
@@ -384,22 +677,27 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             }
             if (shimmer != null) shimmer.cancel();
             if (down && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                shimmer = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                sweep = .2f;
+                shimmer = android.animation.ValueAnimator.ofFloat(.2f, 1.2f);
                 shimmer.setDuration(480);
                 shimmer.setRepeatCount(android.animation.ValueAnimator.INFINITE);
                 shimmer.setInterpolator(new android.view.animation.LinearInterpolator());
                 shimmer.addUpdateListener(frame -> {
-                    sweep = (float) frame.getAnimatedValue();
+                    sweep = (float) frame.getAnimatedValue() % 1f;
                     surface.invalidateSelf();
                 });
                 shimmer.start();
             }
-            motion = android.animation.ValueAnimator.ofFloat(progress, down ? 1f : 0f);
-            motion.setDuration(down ? 135 : 325);
-            motion.setInterpolator(down ? new android.view.animation.DecelerateInterpolator()
-                    : new android.view.animation.OvershootInterpolator(1.5f));
+            float releaseSweep = sweep;
+            // Light initial feedback; only a sustained hold reaches full pressure.
+            motion = down ? android.animation.ValueAnimator.ofFloat(progress, Math.max(progress, .28f), .58f, 1f)
+                    : android.animation.ValueAnimator.ofFloat(progress, 0f);
+            motion.setDuration(down ? 310 : moved ? 55 : 95);
+            motion.setInterpolator(down ? new android.view.animation.LinearInterpolator()
+                    : new android.view.animation.DecelerateInterpolator());
             motion.addUpdateListener(anim -> {
                 progress = (float) anim.getAnimatedValue();
+                if (!down) sweep = releaseSweep + (1f - releaseSweep) * anim.getAnimatedFraction();
                 view.setScaleX(originalX * (1f - .052f * progress));
                 view.setScaleY(originalY * (1f - .082f * progress));
                 if (glass != null) glass.press(progress);
@@ -450,7 +748,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 if (!(child instanceof ViewGroup group) || child.getWidth() < view.getWidth() * .8f
                         || child.getHeight() < view.getHeight() * .75f) continue;
                 Drawable fill = child.getBackground();
-                if (fill != null && (fill.isStateful() || fill instanceof ColorDrawable
+                if (fill != null && (view == foldHost || fill.isStateful() || fill instanceof ColorDrawable
                         || (special || timeline) && fill instanceof GradientDrawable)) replace(child, null);
                 if (depth < 3) clearPanels(group, depth + 1);
             }

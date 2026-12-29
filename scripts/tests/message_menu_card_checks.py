@@ -10,6 +10,7 @@ spec = importlib.util.spec_from_file_location("plus_doubles", Path(__file__).wit
 base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
 SOURCES = dict(base.SOURCES)
+SOURCES["dev/weliquid/feature/SwipeQuote.java"] = "package dev.weliquid.feature; final class SwipeQuote { static void onMenu(android.widget.PopupWindow popup) {} static void unbind(android.view.View row) {} }"
 SOURCES["android/graphics/drawable/Drawable.java"] = SOURCES["android/graphics/drawable/Drawable.java"].replace(
     "    public int getIntrinsicHeight()", "    public boolean getPadding(Rect bounds) { return false; }\n    public int getIntrinsicHeight()")
 SOURCES["android/graphics/drawable/InsetDrawable.java"] = """package android.graphics.drawable;

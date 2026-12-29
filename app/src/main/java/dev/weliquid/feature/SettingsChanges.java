@@ -72,10 +72,13 @@ public final class SettingsChanges {
     }
 
     static boolean needsRestart(String key) {
+        if ("chat_swipe_quote".equals(key) || "notification_quick_reply".equals(key) || "notification_pull".equals(key)
+                || "notification_hold".equals(key) || "notification_blur".equals(key)
+                || "notification_bubbles".equals(key)) return false;
         if ("device_card_enabled".equals(key) || "fold_card_enabled".equals(key)
                 || "mini_search_enabled".equals(key) || "forward_sheet_enabled".equals(key)
                 || "sheet_glass_enabled".equals(key) || "sheet_motion_enabled".equals(key)
-                || "delete_card_enabled".equals(key)) return false;
+                || "delete_card_enabled".equals(key) || "message_keep_recalled".equals(key)) return false;
         return !key.startsWith("bubble_") && !key.startsWith("top_")
                 && !key.startsWith("contacts_cards_") && !key.startsWith("discover_cards_")
                 && !key.startsWith("me_cards_") && !key.startsWith("settings_cards_")

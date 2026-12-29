@@ -95,6 +95,16 @@ final class ChatFooterOverlay {
         return null;
     }
 
+    static View quote(View footer) {
+        if (footer == null) return null;
+        // WeChat 8.0.76: the native quote row is a sibling immediately below the editor row.
+        View row = footer.findViewById(0x7f09493c);
+        if (!(row instanceof android.widget.LinearLayout) || !row.isShown() || row.getHeight() == 0
+                || !(row.findViewById(0x7f094939) instanceof TextView)
+                || row.findViewById(0x7f09493b) == null) return null;
+        return row;
+    }
+
     int inputHeight(View panel) {
         return inputHeight(footer, panel, input(footer));
     }
@@ -118,6 +128,8 @@ final class ChatFooterOverlay {
             if (contains(row, panel)) continue;
             card = Math.max(card, bandBottom(footer, row, footerHeight, panelTop, panelCollapsed, pad));
         }
+        View quote = quote(footer);
+        if (quote != null) card = Math.max(card, bandBottom(footer, quote, footerHeight, panelTop, panelCollapsed, pad));
         if (card == 0) {
             View host = shownHost != null ? shownHost : footer;
             if (host instanceof ViewGroup) {

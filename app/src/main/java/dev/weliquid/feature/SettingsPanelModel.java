@@ -59,6 +59,13 @@ final class SettingsPanelModel {
         flag("sheet_glass_enabled", false, InteractionGlass::refresh);
         flag("sheet_motion_enabled", false, InteractionGlass::refresh);
         flag("delete_card_enabled", false, InteractionGlass::refresh);
+        flag("message_keep_recalled", false, MessageRecall::refresh);
+        flag("chat_swipe_quote", false, SwipeQuote::refresh);
+        flag("notification_quick_reply", false, NotificationReply::refresh);
+        flag("notification_pull", false, NotificationReply::refresh);
+        flag("notification_hold", false, NotificationReply::refresh);
+        flag("notification_blur", false, NotificationReply::refresh);
+        flag("notification_bubbles", false, NotificationReply::refresh);
         number("conversation_cards_corner_dp", 16, 0, 40, FeedCards::refresh);
         flag("moments_cards_enabled", true, FeedCards::refresh);
         number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);
@@ -90,6 +97,7 @@ final class SettingsPanelModel {
         // top_nickname / top_status / top_dot_color 已无功能读取，面板不再提供；已保存的值保持原样。
         image("top_avatar_path");
         flag("mark_all_read_enabled", false);
+        actions.put("sampleMessage", () -> SampleMessage.schedule(activity));
         actions.put("markAllRead", () -> MarkAllReadFeature.markAllRead(activity));
 
         // ---------- 首页底栏 ----------

@@ -109,7 +109,7 @@ public final class FloatingChatFooterFeature {
         }, int.class, int.class);
         hookPanelContentTransitions(footer);
         hookActivity(Activity.class);
-        for (String name : new String[]{LAUNCHER_ACTIVITY, CHAT_ACTIVITY}) {
+        for (String name : new String[]{LAUNCHER_ACTIVITY, CHAT_ACTIVITY, "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI"}) {
             try { hookActivity(XposedHelpers.findClass(name, loader)); }
             catch (Throwable error) { unavailable("activity-class", error); }
         }
@@ -266,7 +266,8 @@ public final class FloatingChatFooterFeature {
 
     private static boolean chatActivity(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
-        if (LAUNCHER_ACTIVITY.equals(activity.getClass().getName())) return true;
+        if (LAUNCHER_ACTIVITY.equals(activity.getClass().getName())
+                || "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI".equals(activity.getClass().getName())) return true;
         for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
             String name = type.getName();
             if (CHAT_ACTIVITY.equals(name) || name.endsWith(".ChattingMainUI")) return true;

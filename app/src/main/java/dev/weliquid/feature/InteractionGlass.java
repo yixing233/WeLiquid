@@ -230,7 +230,6 @@ final class InteractionGlass {
         final View decor;
         final boolean detail;
         final ColorDrawable gap = new ColorDrawable();
-        final int[] position = new int[2];
         View bar;
         boolean filling;
 
@@ -275,6 +274,27 @@ final class InteractionGlass {
             for (int i = 0; i < group.getChildCount(); i++) findMenus(group.getChildAt(i));
         }
 
+        // The detail scroller moves the composer, but its clipped viewport and the
+        // reserve below it stay put. Walk layout coordinates, ignoring scrollY and
+        // transient translations. A full-page clipping parent can end before BAR.
+        private int detailBottom(int bottom, int limit) {
+            int edge = bar.getHeight();
+            int viewport = Integer.MAX_VALUE;
+            for (View v = bar; v != decor; ) {
+                if (!(v.getParent() instanceof ViewGroup parent)) return bottom;
+                edge += v.getTop();
+                if (viewport != Integer.MAX_VALUE) viewport += v.getTop();
+                if (parent != decor && parent.getClipChildren()
+                        && parent.getHeight() > decor.getHeight() / 2
+                        && parent.getWidth() >= decor.getWidth() * .9f) {
+                    viewport = Math.min(viewport, parent.getHeight());
+                }
+                v = parent;
+            }
+            if (viewport < bottom && viewport >= bottom - limit) return viewport;
+            return edge;
+        }
+
         @Override public boolean onPreDraw() {
             WindowInsets insets = decor.getRootWindowInsets();
             if (bar == null || !bar.isShown() || !bar.isAttachedToWindow() || insets == null
@@ -282,12 +302,12 @@ final class InteractionGlass {
                 clearGap();
                 return true;
             }
-            bar.getLocationInWindow(position);
-            int top = position[1] + bar.getHeight();
             int bottom = decor.getHeight() - insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+            int limit = Math.round(80f * decor.getResources().getDisplayMetrics().density);
+            int top = detailBottom(bottom, limit);
             // Only fill the short, empty keyboard reserve between the composer and system strip.
             // A raised emoji/photo panel owns its own space.
-            if (top <= 0 || bottom <= top || bottom - top > 80f * decor.getResources().getDisplayMetrics().density) {
+            if (top <= 0 || bottom <= top || bottom - top > limit) {
                 clearGap();
                 return true;
             }
@@ -296,7 +316,9 @@ final class InteractionGlass {
                 decor.getOverlay().add(gap);
                 filling = true;
             }
-            gap.setBounds(0, top, decor.getWidth(), bottom);
+            android.graphics.Rect bounds = gap.getBounds();
+            if (bounds.top != top || bounds.bottom != bottom || bounds.right != decor.getWidth())
+                gap.setBounds(0, top, decor.getWidth(), bottom);
             return true;
         }
 
