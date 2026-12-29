@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.graphics.Bitmap;
 import android.view.View;
 import java.lang.ref.WeakReference;
 
@@ -32,16 +33,44 @@ final class BubbleLiveGlass extends Drawable {
     BubbleLiveGlass material(String component) { materialComponent=component;return this; }
 
     BubbleLiveGlass(View view, boolean liquid, float corner, float blur, int tint, boolean dark, float density, boolean self) {
+        this(view, liquid, corner, blur, tint, dark, density, self, null);
+    }
+
+    BubbleLiveGlass(View view, boolean liquid, float corner, float blur, int tint, boolean dark,
+                    float density, boolean self, Drawable originalBackground) {
         owner = new WeakReference<>(view);
         backdrop = BubbleGlass.acquireLive(view);
         payment = liquid && BubbleApply.isPaymentCover(view);
-        // Payment messages use their own native red/brown/claimed artwork. Their glass
-        // surface must never add a module tint over that artwork.
-        this.liquid = liquid; this.corner = corner; this.blur = blur; this.tint = payment ? 0 : tint;
+        // Payment messages use their own native red/brown/claimed artwork. Sample that
+        // original drawable and use only a low-alpha surface tint, so the artwork's hue
+        // remains visible through the same glass lens instead of turning white or brown.
+        int nativeColor = payment ? sampleBackground(originalBackground, dark ? 0x252525 : 0xF7F7F7)
+                : (dark ? 0x191919 : 0xFFFFFF);
+        this.liquid = liquid; this.corner = corner; this.blur = blur;
+        this.tint = payment ? Math.max(48, Math.min(82, tint > 0 ? tint : 64)) : tint;
         this.density = density;
         neutralColor = dark ? 0x191919 : 0xFFFFFF;
         outgoingColor = dark ? 0x2AA146 : 0x95EC69;
-        tintColor = payment ? 0 : liquid && self ? outgoingColor : neutralColor;
+        tintColor = payment ? nativeColor : liquid && self ? outgoingColor : neutralColor;
+    }
+
+    private static int sampleBackground(Drawable source, int fallback) {
+        if (source == null) return fallback;
+        Bitmap bitmap = null;
+        Rect oldBounds = new Rect(source.getBounds());
+        try {
+            bitmap = Bitmap.createBitmap(3, 3, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+            source.setBounds(0, 0, 3, 3);
+            source.draw(canvas);
+            int color = bitmap.getPixel(1, 1);
+            return android.graphics.Color.alpha(color) < 24 ? fallback : color & 0xFFFFFF;
+        } catch (RuntimeException ignored) {
+            return fallback;
+        } finally {
+            source.setBounds(oldBounds);
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+        }
     }
 
     void setOutgoing(boolean outgoing) {

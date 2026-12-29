@@ -337,7 +337,7 @@ public final class BubbleApply {
                 if (BubbleSettings.isGlass(mode)) {
                     deliver(expected, expectedMode, new BubbleLiveGlass(view, mode == 3, corner,
                             GlassMaterialSettings.bubbleBlurDp() * density, tint, dark, density,
-                            mode == 3 && ChatMessageDirection.isOutgoing(view)));
+                            mode == 3 && ChatMessageDirection.isOutgoing(view), original));
                     return;
                 }
                 if (mode == 2) {
