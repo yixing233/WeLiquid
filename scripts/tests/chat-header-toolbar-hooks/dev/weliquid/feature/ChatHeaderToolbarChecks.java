@@ -468,11 +468,15 @@ public final class ChatHeaderToolbarChecks {
             check(dot0.getTranslationX() == 0f, "tiny red-dot badge is not shifted as primary action icon");
             check(!slot0.getClipChildren() && !menuHost.getClipChildren(),
                     "action slot ancestor clipping released while icon shift is active");
+            slot0.setVisibility(View.GONE);
+            state = apply.invoke(null, header, state, corner, gap, elevation);
+            check(slot0.getClipChildren() && !slot1.getClipChildren() && !menuHost.getClipChildren(),
+                    "hiding one action only restores its private clip");
 
             restore.invoke(null, state);
             check(icon0.getTranslationX() == 0f && icon1.getTranslationX() == 0f,
                     "restore resets shifted multi-button icon translations");
-            check(slot0.getClipChildren() && menuHost.getClipChildren(),
+            check(slot0.getClipChildren() && slot1.getClipChildren() && menuHost.getClipChildren(),
                     "restore returns action slot ancestor clips");
             decor.removeView(island); decor.detach();
         }
@@ -1015,6 +1019,29 @@ public final class ChatHeaderToolbarChecks {
                             + (ProgressiveTopBlur.lastBottom - ProgressiveTopBlur.lastTop));
             check(sheet.getClipToOutline() && sheet.getClipChildren(),
                     "half-screen sheet: preserves sheet rounded clipToOutline and clipChildren");
+            android.graphics.Path clip = ProgressiveTopBlur.lastClip;
+            check(clip != null && canvas.activeClip == null && clip.bounds.top + decAt[1] == 600
+                            && clip.bounds.left + decAt[0] == 0 && clip.bounds.width() == 1200,
+                    "sheet gradient is clipped at the sheet edge and restores the canvas");
+            check(java.util.Arrays.equals(clip.corners, new float[]{16,16,16,16,0,0,0,0}),
+                    "sheet without an outline radius rounds only the upper corners");
+            draw.invoke(decoration, canvas);
+            check(ProgressiveTopBlur.lastClip == clip && clip.builds == 1,
+                    "stationary sheet reuses the previous path");
+            sheet.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline out) {
+                    out.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 32f);
+                }
+            });
+            draw.invoke(decoration, canvas);
+            check(java.util.Arrays.equals(ProgressiveTopBlur.lastClip.corners, new float[]{32,32,32,32,0,0,0,0}),
+                    "sheet follows the native radius when its outline arrives");
+            chatLayout.layout(20, 4, 1180, 1800);
+            draw.invoke(decoration, canvas);
+            check(ProgressiveTopBlur.lastClip.bounds.left + decAt[0] == 20
+                            && ProgressiveTopBlur.lastClip.bounds.top + decAt[1] == 604
+                            && ProgressiveTopBlur.lastWidth == 1160 && canvas.activeClip == null,
+                    "inset chat background without clipToOutline supplies the sheet bounds");
 
             // Transitioning from half-screen sheet to full-screen restores full-window progressive blur.
             sheet.layout(0, 0, 1200, 2400);
@@ -1035,6 +1062,7 @@ public final class ChatHeaderToolbarChecks {
             check(ProgressiveTopBlur.draws == 1 && decAt[1] + ProgressiveTopBlur.lastTop == Math.max(0, 114 - 128),
                     "expanded sheet: progressive blur covers full top edge to window 0, got draws="
                             + ProgressiveTopBlur.draws + " top=" + (decAt[1] + ProgressiveTopBlur.lastTop));
+            check(ProgressiveTopBlur.lastClip == null, "expanded chat releases the rounded gradient clip");
             check(!sheet.getClipToOutline() && !sheet.getClipChildren(),
                     "expanded sheet: fullscreen un-clips parent for outdented shadow");
 

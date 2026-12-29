@@ -104,9 +104,21 @@ SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/fe
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public void stop(){stops++;}", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}")
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace(
     "public void stop(){stops++;}", "public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}public void stop(){stops++;}")
-SOURCES["android/graphics/Canvas.java"] = SOURCES["android/graphics/Canvas.java"].replace("public class Canvas {", "public class Canvas {public void drawPath(Path path,Paint paint){}")
+SOURCES["android/graphics/Outline.java"] = SOURCES["android/graphics/Outline.java"].replace(
+    "public float radius;", "public float radius;public float getRadius(){return radius;}"
+).replace("setEmpty(){", "setEmpty(){radius=0;")
+SOURCES["android/graphics/Path.java"] = SOURCES["android/graphics/Path.java"].replace(
+    "public void addRoundRect(RectF r,float[] radii,Direction dir){}",
+    "public RectF bounds=new RectF();public float[] corners;public int builds;"
+    "public void addRoundRect(RectF r,float[] radii,Direction dir){bounds.set(r);corners=radii.clone();builds++;}")
 SOURCES["android/graphics/Canvas.java"] = SOURCES["android/graphics/Canvas.java"].replace(
-    "public void restoreToCount", "public int saveLayerAlpha(float l,float t,float r,float b,int a){return save();}public void restoreToCount")
+    "public int save(){return 0;}public void restoreToCount(int count){}",
+    "public Path activeClip;private final java.util.List<Path> stack=new java.util.ArrayList<>();"
+    "public int save(){stack.add(activeClip);return stack.size();}"
+    "public void restoreToCount(int count){while(stack.size()>=count)activeClip=stack.remove(stack.size()-1);}"
+    "public int saveLayerAlpha(float l,float t,float r,float b,int a){return save();}"
+    "public void drawPath(Path path,Paint paint){}"
+).replace("public void clipPath(Path p){}", "public void clipPath(Path p){activeClip=p;}")
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public int getWidth()", "public int getLeft(){return l;}public int getRight(){return r;}public int getBottom(){return b;}"
     "public int getScrollX(){return 0;}public boolean getLocalVisibleRect(Rect rect){if(!getGlobalVisibleRect(rect))return false;"
@@ -125,8 +137,9 @@ SOURCES["dev/weliquid/feature/ProgressiveTopBlur.java"] = """package dev.weliqui
 public class ProgressiveTopBlur {
     static final float HEIGHT_FACTOR=1.18f;
     public static int draws,lastLeft,lastWidth,lastTop,lastBottom;
-    public static void reset(){draws=0;lastLeft=lastWidth=lastTop=lastBottom=0;}
-    void draw(android.graphics.Canvas c, ViewBackdropSampler s, int left, int w, int t, int b, float d, boolean dark, float a){draws++;lastLeft=left;lastWidth=w;lastTop=t;lastBottom=b;}
+    public static android.graphics.Path lastClip;
+    public static void reset(){draws=0;lastLeft=lastWidth=lastTop=lastBottom=0;lastClip=null;}
+    void draw(android.graphics.Canvas c, ViewBackdropSampler s, int left, int w, int t, int b, float d, boolean dark, float a){draws++;lastClip=c.activeClip;lastLeft=left;lastWidth=w;lastTop=t;lastBottom=b;}
     void release(){}
 }"""
 SOURCES["dev/weliquid/feature/LiquidGlassDecoration.java"] = '''package dev.weliquid.feature;

@@ -1294,13 +1294,8 @@ public final class FloatingChatFooterFeature {
             int remaining = 0;
             try {
                 remaining = FloatingFooterLayout.remainingBottom(host);
-                // The pill band is owned by the card: the host's own navigation padding
-                // was stripped so its content can run edge to edge, therefore that
-                // padding must not be counted as avoidance. Without this floor the closed
-                // keyboard and the "+" panel both parked the card on the gesture pill,
-                // while the smiley panel was re-fitted by its AppPanel resize.
-                // The smiley panel is the accepted baseline and is re-fitted by the
-                // native AppPanel resize, so its measurement is never overridden here.
+                // Recover stripped gesture insets after accounting for host padding
+                // and clipping. The native AppPanel already fits the smiley panel.
                 int clearance = panelMode == PANEL_SMILEY ? 0 : FloatingFooterLayout.pillClearance(host);
                 if (clearance > remaining) remaining = clearance;
             }

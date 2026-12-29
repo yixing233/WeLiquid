@@ -192,25 +192,32 @@ final class FloatingFooterLayout {
         return bounds;
     }
 
-    // A clipped/short ancestor can end above the immediate host. Move the card
-    // itself into that intersection rather than merely shortening its outline.
+    // Walk layout coordinates so a notification window sliding into view cannot
+    // turn temporary screen clipping into a persistent footer margin.
     static int bottomCorrection(View host) {
-        Rect bounds = new Rect();
-        if (!contentBounds(host, bounds)) return 0;
-        int[] location = new int[2]; host.getLocationOnScreen(location);
-        return Math.min(0, bounds.bottom - (location[1]+host.getHeight()-host.getPaddingBottom()));
+        if (host == null || host.getHeight() <= 0 || !host.isShown()) return 0;
+        int edge = host.getHeight() - host.getPaddingBottom();
+        int correction = 0;
+        for (View child = host; child.getParent() instanceof ViewGroup; ) {
+            ViewGroup parent = (ViewGroup) child.getParent();
+            edge += child.getTop() - parent.getScrollY();
+            child = parent;
+            if (parent.getHeight() <= 0) continue;
+            int padding = parent.getClipToPadding() ? parent.getPaddingBottom() : 0;
+            if (parent.getClipChildren() || padding > 0 || !(parent.getParent() instanceof View)) {
+                correction = Math.min(correction, parent.getHeight() - padding - edge);
+            }
+        }
+        return correction;
     }
 
     static int remainingBottom(View view) {
         if (view == null || view.getRootWindowInsets() == null) return 0;
         int nav = view.getRootWindowInsets().getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
-        return remainingNavigationBottom(windowBottom(view), avoidanceBottom(view), 0, nav);
+        return navigationOverlap(view, nav);
     }
 
-    /** Height of the gesture-pill band this window actually overlaps, in screen pixels.
-     *  Host consumers of the chat window see the navigation inset stripped so their
-     *  content can reach behind the pill, which means host padding is no longer evidence
-     *  of avoidance: the card itself has to keep clear of the pill. */
+    /** Remaining gesture clearance, including when the window stripped its inset. */
     static int pillClearance(View view) {
         if (view == null || view.getHeight() <= 0) return 0;
         WindowInsets insets = view.getRootWindowInsets();
@@ -225,9 +232,11 @@ final class FloatingFooterLayout {
             nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
             if (nav <= 0) nav = rememberedBand(view);
         }
-        if (nav <= 0) return 0;
-        int reach = windowBottom(view) - contentBottom(view);
-        return Math.max(0, nav - Math.max(0, reach));
+        return navigationOverlap(view, nav);
+    }
+
+    private static int navigationOverlap(View view, int nav) {
+        return nav <= 0 ? 0 : remainingNavigationBottom(windowBottom(view), avoidanceBottom(view), 0, nav);
     }
 
     static int remainingImeHeight(View view, int imeHeight) {
@@ -238,17 +247,7 @@ final class FloatingFooterLayout {
     }
 
     private static int avoidanceBottom(View view) {
-        int bottom = contentBottom(view) - view.getPaddingBottom();
-        // Use each ancestor's unscrolled layout boundary, not a translated visible
-        // rectangle: a keyboard animation must never masquerade as adjustResize.
-        for (View current = view.getParent() instanceof View ? (View) view.getParent() : null;
-                current != null; current = current.getParent() instanceof View ? (View) current.getParent() : null) {
-            if (current.getHeight() <= 0) continue;
-            if (current instanceof ViewGroup && !((ViewGroup) current).getClipChildren()
-                    && !((ViewGroup) current).getClipToPadding()) continue;
-            bottom = Math.min(bottom, contentBottom(current) - current.getPaddingBottom());
-        }
-        return bottom;
+        return contentBottom(view) - view.getPaddingBottom() + bottomCorrection(view);
     }
 
     // Footer-only geometry: margins own navigation, host scrolling owns the IME.

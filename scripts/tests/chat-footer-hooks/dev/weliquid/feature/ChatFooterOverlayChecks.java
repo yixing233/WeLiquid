@@ -23,6 +23,7 @@ public final class ChatFooterOverlayChecks {
         nativeVisibilityAndSmallWindow();
         movedFooterDoesNotRestoreOldLift();
         deepInputAndGestureBand();
+        notificationBottomAvoidance();
         sourceEntry();
         nativePanelOrderStillOverlays();
         messagesFollowVisibleArea();
@@ -657,6 +658,43 @@ public final class ChatFooterOverlayChecks {
                 "only the input card clears the gesture band and configured gap");
         check(lp.topMargin == -150 && tree.footer.getHeight() + lp.topMargin + lp.bottomMargin == 0,
                 "gesture clearance does not consume message viewport height");
+        overlay.restore();
+    }
+
+    private static void notificationBottomAvoidance() {
+        Tree tree = new Tree();
+        tree.root.insets = new android.view.WindowInsets(); tree.root.insets.nav = 48;
+        tree.root.setPadding(0, 0, 0, 20);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        for (int i = 0; i < 4; i++) overlay.apply(0, 0, 356, 10, 12, true);
+        check(overlay.applied != null && overlay.applied.gap == 38,
+                "notification chat clears only the remaining gesture band after host padding");
+        ViewGroup decor = new ViewGroup(tree.root.getContext());
+        decor.layout(0, 0, 400, 1000);
+        ViewGroup content = new ViewGroup(tree.root.getContext());
+        decor.addView(content);
+        content.layout(0, 0, 400, 1000);
+        content.setPadding(0, 0, 0, 48);
+        content.addView(tree.root);
+        decor.attach();
+        decor.insets = new android.view.WindowInsets();
+        FloatingFooterLayout.rememberBand(tree.root, 48);
+        for (int i = 0; i < 4; i++) overlay.apply(0, 0, 356, 10, 12, true);
+        check(overlay.applied.gap == 38 && FloatingFooterLayout.pillClearance(tree.root) == 0
+                        && FloatingFooterLayout.bottomCorrection(tree.root) == -28,
+                "ancestor clip already clears the remembered gesture band");
+        content.setPadding(0, 0, 0, 0);
+        content.setTranslationY(120);
+        for (int i = 0; i < 4; i++) overlay.apply(0, 0, 356, 10, 12, true);
+        check(overlay.applied.gap == 38 && FloatingFooterLayout.bottomCorrection(tree.root) == 0,
+                "notification entry motion must not become a permanent margin");
+        content.setTranslationY(0);
+        content.setPadding(0, 0, 0, 80);
+        content.setClipToPadding(false);
+        check(FloatingFooterLayout.pillClearance(tree.root) == 28
+                        && FloatingFooterLayout.bottomCorrection(tree.root) == 0,
+                "unclipped parent padding does not move the input card");
+        FloatingFooterLayout.forgetBand(tree.root);
         overlay.restore();
     }
 
