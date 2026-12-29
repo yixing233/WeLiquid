@@ -141,6 +141,7 @@ final class FloatingHeaderStyle {
         final EdgePosition back, menu;
         BackBadgeState backBadge;
         final java.util.Map<View, MenuIconShift> menuIcons = new java.util.WeakHashMap<>();
+        final java.util.Map<ViewGroup, ClipState> menuClips = new java.util.IdentityHashMap<>();
         final int[] iconRootOrigin = new int[2], iconAt = new int[2];
         final android.graphics.RectF badgeIconRect = new android.graphics.RectF();
         int geometryLogs; String geometrySignature;
@@ -210,8 +211,15 @@ final class FloatingHeaderStyle {
                 if (icon != null && icon != action) {
                     MenuIconShift shift = menuIcons.get(icon);
                     if (shift == null) {
-                        shift = new MenuIconShift(icon, root);
+                        shift = new MenuIconShift(icon);
                         menuIcons.put(icon, shift);
+                    }
+                    // Sibling icons share the menu host. Capture its original clip only once.
+                    for (View child = icon; child.getParent() instanceof ViewGroup && child.getParent() != root; ) {
+                        ViewGroup group = (ViewGroup) child.getParent();
+                        if (!active.add(group)) break;
+                        menuClips.computeIfAbsent(group, ClipState::new).apply(null);
+                        child = group;
                     }
                     shift.align(root, decoration.rightButtons.get(i), iconRootOrigin, iconAt);
                     active.add(icon);
@@ -225,6 +233,11 @@ final class FloatingHeaderStyle {
                     it.remove();
                 }
             }
+            menuClips.entrySet().removeIf(entry -> {
+                if (active.contains(entry.getKey())) return false;
+                entry.getValue().restore();
+                return true;
+            });
         }
 
         /** The host re-parents the header between frames (notification entry, panel
@@ -274,23 +287,12 @@ final class FloatingHeaderStyle {
     private static final class MenuIconShift {
         final View icon;
         float originalTx, appliedTx, originalTy, appliedTy;
-        final List<ClipState> clips = new ArrayList<>();
-        MenuIconShift(View icon, View root) {
+        MenuIconShift(View icon) {
             this.icon = icon;
             originalTx = appliedTx = icon.getTranslationX();
             originalTy = appliedTy = icon.getTranslationY();
-            for (View current = icon.getParent() instanceof View ? (View) icon.getParent() : null;
-                 current != null && current != root;
-                 current = current.getParent() instanceof View ? (View) current.getParent() : null) {
-                if (current instanceof ViewGroup) {
-                    ClipState state = new ClipState((ViewGroup) current);
-                    state.apply(null);
-                    clips.add(state);
-                }
-            }
         }
         void align(View root, android.graphics.RectF card, int[] rootOrigin, int[] at) {
-            for (ClipState state : clips) state.apply(null);
             root.getLocationInWindow(rootOrigin);
             icon.getLocationInWindow(at);
             FloatingButtonPress.unscale(root, icon, at);
@@ -322,8 +324,6 @@ final class FloatingHeaderStyle {
         void restore() {
             if (Math.abs(icon.getTranslationX() - appliedTx) < 0.1f) icon.setTranslationX(originalTx);
             if (Math.abs(icon.getTranslationY() - appliedTy) < 0.1f) icon.setTranslationY(originalTy);
-            for (ClipState state : clips) state.restore();
-            clips.clear();
         }
     }
 
@@ -1235,10 +1235,9 @@ final class FloatingHeaderStyle {
         int[] parentOrigin = new int[2];
         if (parent != null) parent.getLocationInWindow(parentOrigin);
         View backdrop = state.decoration.backdropRef.get();
-        boolean insetSheet = isInsetSheet(parent, backdrop, state.root);
-        int topReach = insetSheet
-                ? Math.max(0, rootOrigin[1] - sheetTopInWindow(parent, backdrop, state.root))
-                : rootOrigin[1];
+        int sheetTop = sheetTopInWindow(parent, backdrop, state.root);
+        boolean insetSheet = isInsetSheet(parent, sheetTop);
+        int topReach = insetSheet ? Math.max(0, rootOrigin[1] - sheetTop) : rootOrigin[1];
         int bandTop = -Math.max(0, Math.min(topReach, Math.round(128f * density)));
         int bandBottom = bandTop + Math.round((state.root.getHeight() - bandTop) * ProgressiveTopBlur.HEIGHT_FACTOR);
         int bandLeft = 0, bandRight = state.root.getWidth();
@@ -1331,6 +1330,8 @@ final class FloatingHeaderStyle {
             }
             for (MenuIconShift shift : state.menuIcons.values()) shift.restore();
             state.menuIcons.clear();
+            for (ClipState clip : state.menuClips.values()) clip.restore();
+            state.menuClips.clear();
             if (state.backBadge != null) {
                 state.backBadge.restore();
                 state.backBadge = null;
@@ -1394,7 +1395,14 @@ final class FloatingHeaderStyle {
         boolean holdBadge;
         float badgeWidth;
         WeakReference<View> backdropRef = new WeakReference<>(null);
-        int corner,gap,elevation,shadowPadding,offsetX,offsetY,windowY,bandTopReach,bandLeft,bandWidth; float strokeWidth; int strokeColor;
+        int corner,gap,elevation,shadowPadding,offsetX,offsetY,windowY,bandTopReach,bandLeft,bandWidth;
+        float strokeWidth; int strokeColor;
+        final android.graphics.Path sheetClip = new android.graphics.Path();
+        final android.graphics.RectF sheetClipRect = new android.graphics.RectF();
+        final float[] sheetClipRadii = new float[8];
+        final Outline sheetOutline = new Outline();
+        final int[] rootAt = new int[2], selfAt = new int[2], hostAt = new int[2];
+        boolean insetSheet;
         SeparatedDecoration(android.content.Context context,RelativeLayout root,View[] parts){super(context);this.root=root;setLayerType(LAYER_TYPE_HARDWARE,null);setClickable(false);backHost=parts[0];titleHost=parts[1];menuHost=parts[2];stroke.setStyle(android.graphics.Paint.Style.STROKE);}
         void update(int c,int g,int e,int padding){corner=c;gap=g;elevation=e;shadowPadding=padding;invalidate();}
         /** WeKit strokes pills 1dp 0x24FFFFFF in dark mode only; light mode keeps shadow-only definition. */
@@ -1403,7 +1411,6 @@ final class FloatingHeaderStyle {
         private boolean syncOffsets(){
             if(root==null||!root.isShown()||!root.isAttachedToWindow()||getWindowToken()!=root.getWindowToken()
                     ||root.getWidth()<=0||root.getHeight()<=0||getWidth()<=0||getHeight()<=0) return false;
-            int[] rootAt=new int[2],selfAt=new int[2];
             root.getLocationInWindow(rootAt); getLocationInWindow(selfAt);
             int x=rootAt[0]-selfAt[0],y=rootAt[1]-selfAt[1];
             if(x+root.getWidth()<=0||y+root.getHeight()<=0||x>=getWidth()||y>=getHeight()) return false;
@@ -1411,22 +1418,50 @@ final class FloatingHeaderStyle {
             View host = getParent() instanceof View && ((View) getParent()).getParent() instanceof View
                     ? (View) ((View) getParent()).getParent() : null;
             View backdrop = backdropRef.get();
-            if (host != null && host.getWidth() > 0) {
-                int[] hostAt = new int[2];
-                host.getLocationInWindow(hostAt);
-                int leftEdge = Math.min(x, hostAt[0] - selfAt[0]);
-                int rightEdge = Math.max(x + root.getWidth(), hostAt[0] - selfAt[0] + host.getWidth());
-                bandLeft = leftEdge;
-                bandWidth = rightEdge - leftEdge;
-                bandTopReach = isInsetSheet(host, backdrop, root)
-                        ? Math.max(0, rootAt[1] - sheetTopInWindow(host, backdrop, root))
-                        : rootAt[1];
+            insetSheet = false;
+            bandLeft = x;
+            bandWidth = root.getWidth();
+            bandTopReach = rootAt[1];
+            if (host == null || host.getWidth() <= 0) return true;
+
+            host.getLocationInWindow(hostAt);
+            int hostLeft = hostAt[0] - selfAt[0];
+            View surface = sheetSurface(host, backdrop, rootAt[1], hostAt);
+            int sheetTop = hostAt[1];
+            insetSheet = isInsetSheet(host, sheetTop);
+            if (insetSheet) {
+                bandTopReach = Math.max(0, rootAt[1] - sheetTop);
+                bandLeft = hostAt[0] - selfAt[0];
+                bandWidth = surface.getWidth();
+                updateSheetClip(surface, sheetTop - selfAt[1]);
             } else {
-                bandLeft = x;
-                bandWidth = root.getWidth();
-                bandTopReach = rootAt[1];
+                bandLeft = Math.min(x, hostLeft);
+                bandWidth = Math.max(x + root.getWidth(), hostLeft + host.getWidth()) - bandLeft;
             }
             return true;
+        }
+
+        private void updateSheetClip(View surface, int top) {
+            float radius = 0f;
+            ViewOutlineProvider provider = surface.getOutlineProvider();
+            if (provider != null) {
+                try {
+                    sheetOutline.setEmpty();
+                    provider.getOutline(surface, sheetOutline);
+                    radius = sheetOutline.getRadius();
+                } catch (RuntimeException ignored) { }
+            }
+            // A path outline or a background-only sheet may expose no uniform radius.
+            if (!(radius > 0f)) radius = 16f * getResources().getDisplayMetrics().density;
+            int right = bandLeft + bandWidth, bottom = getHeight();
+            if (sheetClipRect.left == bandLeft && sheetClipRect.top == top
+                    && sheetClipRect.right == right && sheetClipRect.bottom == bottom
+                    && sheetClipRadii[0] == radius) return;
+            sheetClipRect.set(bandLeft, top, right, bottom);
+            // Keep the lower corners square at the fade-out edge.
+            sheetClipRadii[0] = sheetClipRadii[1] = sheetClipRadii[2] = sheetClipRadii[3] = radius;
+            sheetClip.reset();
+            sheetClip.addRoundRect(sheetClipRect, sheetClipRadii, android.graphics.Path.Direction.CW);
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas){
@@ -1444,7 +1479,14 @@ final class FloatingHeaderStyle {
                 int material = ChatGlassSurface.mode("chat_header"), blur = ChatGlassSurface.blurRadiusDp("chat_header", material);
                 int top = -Math.max(0, Math.min(bandTopReach, Math.round(128f * d)));
                 int bottom = top + Math.round((root.getHeight() - top) * ProgressiveTopBlur.HEIGHT_FACTOR);
-                band.draw(canvas, bandBackdrop.sharedSampler(), bandLeft, bandWidth, offsetY + top, offsetY + bottom, d, dark, 1f);
+                int bandSave = insetSheet ? canvas.save() : -1;
+                try {
+                    if (insetSheet) canvas.clipPath(sheetClip);
+                    band.draw(canvas, bandBackdrop.sharedSampler(), bandLeft, bandWidth,
+                            offsetY + top, offsetY + bottom, d, dark, 1f);
+                } finally {
+                    if (bandSave >= 0) canvas.restoreToCount(bandSave);
+                }
                 if (strokeWidth > 0f) { stroke.setStrokeWidth(strokeWidth); stroke.setColor(strokeColor); }
                 float leftScale = FloatingButtonPress.scaleOf(backHost);
                 int leftSave = leftScale != 1f && !left.isEmpty() ? canvas.save() : Integer.MIN_VALUE;
@@ -1588,35 +1630,36 @@ final class FloatingHeaderStyle {
         WindowHeaderState(Activity activity, View overlay, Boolean mode, View body){this.activity=new WeakReference<>(activity);this.overlay=new WeakReference<>(overlay);this.overlayMode=mode;this.body=new WeakReference<>(body);this.bodyTop=body==null?0:body.getPaddingTop();}
     }
 
+    // Resolve the same sheet edge for layout and drawing, including windows
+    // where only the chat content is inset below a full-window action bar host.
+    private static View sheetSurface(View host, View backdrop, int headerY, int[] at) {
+        if (backdrop != null && backdrop.isAttachedToWindow() && backdrop.getWidth() > 0) {
+            int hostX = at[0], hostY = at[1];
+            backdrop.getLocationInWindow(at);
+            if (at[1] > hostY && at[1] <= headerY) return backdrop;
+            at[0] = hostX;
+            at[1] = hostY;
+        }
+        return host;
+    }
+
     static int sheetTopInWindow(View host, View backdrop, View header) {
-        int hostY = 0;
-        if (host != null && host.isAttachedToWindow()) {
-            int[] pos = new int[2];
-            host.getLocationInWindow(pos);
-            hostY = pos[1];
-        }
-        int rootY = 0;
-        if (header != null && header.isAttachedToWindow()) {
-            int[] pos = new int[2];
-            header.getLocationInWindow(pos);
-            rootY = pos[1];
-        }
-        int sheetTop = hostY;
-        if (backdrop != null && backdrop.isAttachedToWindow()) {
-            int[] pos = new int[2];
-            backdrop.getLocationInWindow(pos);
-            if (pos[1] > sheetTop && (header == null || pos[1] <= rootY)) {
-                sheetTop = pos[1];
-            }
-        }
-        return Math.max(0, sheetTop);
+        int[] at = new int[2];
+        if (header != null && header.isAttachedToWindow()) header.getLocationInWindow(at);
+        int headerY = header == null ? Integer.MAX_VALUE : at[1];
+        if (host != null && host.isAttachedToWindow()) host.getLocationInWindow(at);
+        else at[1] = 0;
+        sheetSurface(host, backdrop, headerY, at);
+        return Math.max(0, at[1]);
     }
 
     static boolean isInsetSheet(View host, View backdrop, View header) {
-        int sheetTop = sheetTopInWindow(host, backdrop, header);
-        if (sheetTop <= 0) return false;
         View ref = host != null ? host : (backdrop != null ? backdrop : header);
-        if (ref == null) return false;
+        return isInsetSheet(ref, sheetTopInWindow(host, backdrop, header));
+    }
+
+    private static boolean isInsetSheet(View ref, int sheetTop) {
+        if (ref == null || sheetTop <= 0) return false;
         float density = ref.getResources().getDisplayMetrics().density;
         if (density <= 0f) density = 1f;
         int statusBar = SystemBarsCoordinator.bars(ref).top;
