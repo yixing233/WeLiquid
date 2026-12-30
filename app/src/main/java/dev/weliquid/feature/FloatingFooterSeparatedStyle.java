@@ -34,7 +34,7 @@ import java.util.Set;
 
 /**
  * Renders the floating chat input area in separated mode:
- * left circle (voice/keyboard) + input card (editor + microphone) + action capsule (emoji + plus/send),
+ * left circle (voice/keyboard) + input card (editor + microphone + emoji) + right circle (plus/send),
  * plus an independent rounded glass card for the expanded bottom panel.
  */
 final class FloatingFooterSeparatedStyle {
@@ -42,6 +42,9 @@ final class FloatingFooterSeparatedStyle {
     private static final String APP_PANEL = "com.tencent.mm.pluginsdk.ui.chat.AppPanel";
     private static final String SMILEY_PANEL = "com.tencent.mm.view.SmileyPanel";
     private static final int SPEECH_ACTION = 0x7f0910a3;
+    private static final int SPEECH_ICON = 0x7f0962c3;
+    private static final int PLUS_ACTION = 0x7f090f3c;
+    private static final int VOICE_ACTION = 0x7f091047;
 
     private final SeparatedDrawable drawable;
     private final FloatingButtonPress.Group press = new FloatingButtonPress.Group();
@@ -51,8 +54,11 @@ final class FloatingFooterSeparatedStyle {
     private final Map<ViewGroup, boolean[]> unclippedGroups = new IdentityHashMap<>();
     private final Rect tmpRect = new Rect();
     private final EditorPadding editorPadding = new EditorPadding();
+    private final ActionOffset emojiOffset = new ActionOffset();
+    private final ActionOffset speechOffset = new ActionOffset();
     private final List<Slot> visibleSlots = new ArrayList<>(6);
     private SendButtonStyle sendButton;
+    private ActionIconDrawable plusIcon, voiceIcon;
 
     private WeakReference<View> styledPanelRef = new WeakReference<>(null);
     private ViewGroup.MarginLayoutParams panelParams;
@@ -66,7 +72,6 @@ final class FloatingFooterSeparatedStyle {
     private ViewOutlineProvider panelRoundedOutline;
     private float panelOutlineRadius;
     private int panelSurfaceColor;
-    private float singleLineCenterHeight = -1f;
 
     FloatingFooterSeparatedStyle(View footer) {
         this.drawable = new SeparatedDrawable(footer, press);
@@ -124,85 +129,72 @@ final class FloatingFooterSeparatedStyle {
             sendButton.apply();
         }
         boolean rightIsNativeText = hasRight && isOpaqueTextButton(parts.right);
-        boolean rightIsTransparentText = hasRight && !rightIsNativeText && isTextAction(parts.right);
-
-        RectF leftRect = new RectF();
+        // Measure the visible icons. Their wrappers can span the entire multiline row.
+        float leftX = 0f, rightX = footerWidth, actionY = 0f;
         if (hasLeft) {
-            boundsInFooter(footerGroup, parts.left, tmpRect);
-            leftRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
+            iconBounds(footerGroup, parts.left);
+            leftX = (tmpRect.left + tmpRect.right) / 2f;
+            actionY = (tmpRect.top + tmpRect.bottom) / 2f;
         }
-        RectF emojiRect = new RectF();
-        if (parts.emoji != null) {
-            boundsInFooter(footerGroup, parts.emoji, tmpRect);
-            emojiRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
-        }
-        RectF rightRect = new RectF();
         if (hasRight) {
-            boundsInFooter(footerGroup, parts.right, tmpRect);
-            rightRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
+            if (send != null && send.isShown()) boundsInFooter(footerGroup, send, tmpRect);
+            else iconBounds(footerGroup, parts.right);
+            rightX = (tmpRect.left + tmpRect.right) / 2f;
+            actionY = Math.max(actionY, (tmpRect.top + tmpRect.bottom) / 2f);
         }
-
-        float diameter = computeDiameter(footerWidth, rowRect, centerRect, leftRect, hasLeft,
-                rightRect, hasRight && !rightIsNativeText && !rightIsTransparentText, density);
+        float edgeRoom = Math.min(hasLeft ? leftX : footerWidth, hasRight ? footerWidth - rightX : footerWidth);
+        float diameter = Math.min(48f * density, Math.max(38f * density, 2f * edgeRoom));
+        // Leave room for text, the leading corner and the microphone before the emoji.
+        // Between the outside icon centers we need two half-circles and one emoji radius.
+        float contentWidth = (64f + 18f + 34f + 14f + 4f) * density;
+        if (parts.emoji != null && hasLeft) {
+            float available = rightX - leftX - contentWidth - 4f * density;
+            diameter = Math.min(diameter, Math.max(38f * density, available / 1.5f));
+        }
+        float rowSpace = Math.min(rowRect.height(), visibleLimit - Math.max(0f, rowRect.top));
+        diameter = Math.min(diameter, Math.min(rowSpace, footerWidth * .28f));
         if (diameter <= 1f) return false;
-
-        float pillBottom = computePillBottom(rowRect, centerRect, leftRect, hasLeft,
-                rightRect, hasRight, diameter, visibleLimit);
+        float pillBottom = clamp(actionY + diameter / 2f, Math.max(0f, rowRect.top) + diameter, visibleLimit);
         float pillTop = pillBottom - diameter;
-        if (pillTop < 0f) {
-            float shift = -pillTop;
-            pillTop = 0f;
-            pillBottom = Math.min(visibleLimit, pillBottom + shift);
-        }
-
         RectF leftPill = new RectF();
         if (hasLeft) {
-            float cx = buttonCenterX(footerGroup, parts.left, leftRect);
-            float left = clamp(cx - diameter / 2f, 0f, Math.max(0f, footerWidth - diameter));
+            float left = clamp(leftX - diameter / 2f, 0f, footerWidth - diameter);
             leftPill.set(left, pillTop, left + diameter, pillBottom);
         }
-
         RectF rightPill = new RectF();
-        float rightReserveLeft = footerWidth;
-        boolean drawRight = false;
         if (hasRight) {
-            float cx = buttonCenterX(footerGroup, parts.right, rightRect);
-            if (send != null && send.isShown()) {
-                boundsInFooter(footerGroup, send, tmpRect);
-                cx = (tmpRect.left + tmpRect.right) / 2f;
-            }
-            float left = clamp(cx - diameter / 2f, 0f, Math.max(0f, footerWidth - diameter));
+            float left = clamp(rightX - diameter / 2f, 0f, footerWidth - diameter);
             rightPill.set(left, pillTop, left + diameter, pillBottom);
-            rightReserveLeft = left;
-            drawRight = true;
-            if (parts.emoji != null && !emojiRect.isEmpty()) {
-                float emojiCenter = buttonCenterX(footerGroup, parts.emoji, emojiRect);
-                rightPill.left = Math.max(0f, Math.min(rightPill.left, emojiCenter - diameter / 2f));
-                rightReserveLeft = rightPill.left;
-                drawRight = true;
-            }
         }
 
         float requestedGap = componentGapDp * density;
         float centerLeft = leftPill.isEmpty() ? 0f : leftPill.right + requestedGap;
-        float centerRight = hasRight ? rightReserveLeft - requestedGap : footerWidth;
-        if (centerRight <= centerLeft + 8f * density) {
+        float centerRight = hasRight ? rightPill.left - requestedGap : footerWidth;
+        float minCenter = parts.emoji == null ? 8f * density : diameter / 2f + contentWidth;
+        if (centerRight < centerLeft + minCenter) {
             float fallbackGap = Math.min(requestedGap, 2f * density);
             centerLeft = leftPill.isEmpty() ? 0f : leftPill.right + fallbackGap;
-            centerRight = hasRight ? rightReserveLeft - fallbackGap : footerWidth;
+            centerRight = hasRight ? rightPill.left - fallbackGap : footerWidth;
         }
-        if (centerRight <= centerLeft + 4f * density) {
+        if (centerRight <= centerLeft + (parts.emoji == null ? 4f * density : diameter)) {
             return false;
         }
 
         float centerTop = pillTop;
         if (centerRect.height() > diameter + 6f * density && centerRect.top < pillTop) {
-            centerTop = Math.max(0f, centerRect.top - 4f * density);
+            centerTop = Math.max(rowRect.top, centerRect.top - 4f * density);
         }
         RectF centerPill = new RectF(centerLeft, centerTop, centerRight, pillBottom);
 
+        float emojiX = centerRight - diameter / 2f;
+        float emojiY = pillBottom - diameter / 2f;
+        placeEmoji(footerGroup, parts.emoji, emojiX, emojiY);
+        plusIcon = styleAction(parts.right, PLUS_ACTION, plusIcon, dark);
+        // In hold-to-talk mode the same ImageView switches to the native keyboard icon.
+        View voiceSlot = parts.editor != null && parts.editor.isShown() ? parts.left : null;
+        voiceIcon = styleAction(voiceSlot, VOICE_ACTION, voiceIcon, dark);
         clearInputDecorations(footerGroup, parts, rightIsNativeText, density);
-        fitEditor(footerGroup, parts, centerPill, Math.min(cornerDp * density, diameter / 2f), density);
+        fitEditor(footerGroup, parts, centerPill, Math.min(cornerDp * density, diameter / 2f), emojiX, density);
         unclipTree(footerGroup);
 
         boolean panelInsideFooter = panel != null && isDescendant(footerGroup, panel);
@@ -232,16 +224,15 @@ final class FloatingFooterSeparatedStyle {
                     leftPill.centerY(), leftPill.height() / 2f, dark, footer::invalidate);
             if (clickable != null) activePressTargets.add(clickable);
         }
-        if (animatePress && drawRight && !rightPill.isEmpty()) {
-            // Each action keeps its own hit target and feedback inside the shared capsule.
-            float radius = rightPill.height() / 2f;
+        if (animatePress && hasRight) {
+            float radius = diameter / 2f;
             if (parts.emoji != null) {
-                View clickable = press.bindHostCircle(footer, parts.emoji, rightPill.left + radius,
-                        rightPill.centerY(), radius, dark, footer::invalidate);
+                View clickable = press.bindHostCircle(footer, parts.emoji, emojiX, emojiY,
+                        Math.min(radius, 19f * density), dark, footer::invalidate);
                 if (clickable != null) activePressTargets.add(clickable);
             }
             if (!rightIsNativeText && (send == null || !send.isShown())) {
-                View clickable = press.bindHostCircle(footer, parts.right, rightPill.right - radius,
+                View clickable = press.bindHostCircle(footer, parts.right, rightPill.centerX(),
                         rightPill.centerY(), radius, dark, footer::invalidate);
                 if (clickable != null) activePressTargets.add(clickable);
             }
@@ -262,7 +253,7 @@ final class FloatingFooterSeparatedStyle {
         drawable.update(
                 leftPill, hasLeft ? parts.left : null,
                 centerPill, centerRadius,
-                drawRight ? rightPill : new RectF(), drawRight && parts.emoji == null ? parts.right : null,
+                rightPill, parts.right,
                 rightPill.height() / 2f,
                 panelPill, panelRadius,
                 cardColor, density, dark, glassMode, glassBlurDp, elevationDp
@@ -279,6 +270,10 @@ final class FloatingFooterSeparatedStyle {
 
     void restore(View footer) {
         press.clear();
+        emojiOffset.restore();
+        speechOffset.restore();
+        if (plusIcon != null) { plusIcon.restore(); plusIcon = null; }
+        if (voiceIcon != null) { voiceIcon.restore(); voiceIcon = null; }
         if (sendButton != null) { sendButton.restore(); sendButton = null; }
         drawable.stop();
         restorePanelGeometry();
@@ -307,7 +302,6 @@ final class FloatingFooterSeparatedStyle {
             }
         }
         unclippedGroups.clear();
-        singleLineCenterHeight = -1f;
         if (footer != null && footer.getBackground() == drawable) {
             footer.setBackground(null);
         }
@@ -565,61 +559,17 @@ final class FloatingFooterSeparatedStyle {
         }
     }
 
-    private float computeDiameter(int footerWidth, RectF rowRect, RectF centerRect,
-                                  RectF leftRect, boolean hasLeft,
-                                  RectF rightRect, boolean hasRightIcon, float density) {
-        float minD = 38f * density;
-        float maxD = 48f * density;
-        float candidate = 0f;
-        if (hasLeft && leftRect.height() > 0f) {
-            candidate = Math.min(leftRect.height(), Math.max(leftRect.width(), minD));
-        }
-        if (hasRightIcon && rightRect.height() > 0f) {
-            float r = Math.min(rightRect.height(), Math.max(rightRect.width(), minD));
-            candidate = candidate > 0f ? Math.min(candidate, r) : r;
-        }
-        if (centerRect.height() > 0f) {
-            if (singleLineCenterHeight <= 0f || centerRect.height() <= singleLineCenterHeight + 2f * density) {
-                singleLineCenterHeight = centerRect.height();
-            }
-            float baseH = Math.min(centerRect.height(), singleLineCenterHeight);
-            candidate = candidate > 0f ? Math.min(candidate, baseH) : baseH;
-        }
-        if (candidate <= 0f) candidate = Math.min(rowRect.height(), 44f * density);
-        float maxFitRow = Math.max(1f, rowRect.height());
-        float maxFitWidth = Math.max(1f, footerWidth * 0.28f);
-        return clamp(candidate, Math.min(minD, maxFitRow), Math.min(maxD, Math.min(maxFitRow, maxFitWidth)));
-    }
-
-    private float computePillBottom(RectF rowRect, RectF centerRect,
-                                    RectF leftRect, boolean hasLeft,
-                                    RectF rightRect, boolean hasRight,
-                                    float diameter, int visibleLimit) {
-        float anchorCy = -1f;
-        if (hasLeft && !leftRect.isEmpty()) anchorCy = leftRect.centerY();
-        if (hasRight && !rightRect.isEmpty()) {
-            anchorCy = anchorCy > 0f ? Math.max(anchorCy, rightRect.centerY()) : rightRect.centerY();
-        }
-        float bottom;
-        if (anchorCy > 0f && anchorCy + diameter / 2f <= rowRect.bottom + 4f * 3f) {
-            bottom = anchorCy + diameter / 2f;
-        } else {
-            float marginY = Math.max(0f, (Math.min(rowRect.height(), centerRect.height()) - diameter) / 2f);
-            bottom = centerRect.bottom - marginY;
-        }
-        return clamp(bottom, diameter, visibleLimit > 0 ? visibleLimit : rowRect.bottom);
-    }
-
-    private float buttonCenterX(ViewGroup footer, View target, RectF fallbackRect) {
+    private void iconBounds(ViewGroup footer, View target) {
         ImageView icon = findVisibleIcon(target, 0);
-        if (icon != null && icon.getWidth() > 0) {
-            boundsInFooter(footer, icon, tmpRect);
-            float left = tmpRect.left + icon.getPaddingLeft();
-            float right = tmpRect.right - icon.getPaddingRight();
-            if (right > left) return (left + right) / 2f;
-            return (tmpRect.left + tmpRect.right) / 2f;
+        if (icon == null || icon.getWidth() <= 0 || icon.getHeight() <= 0) {
+            boundsInFooter(footer, target, tmpRect);
+            return;
         }
-        return fallbackRect.centerX();
+        boundsInFooter(footer, icon, tmpRect);
+        tmpRect.left += icon.getPaddingLeft();
+        tmpRect.right -= icon.getPaddingRight();
+        tmpRect.top += icon.getPaddingTop();
+        tmpRect.bottom -= icon.getPaddingBottom();
     }
 
     private Parts findParts(ViewGroup footer, View panel) {
@@ -698,16 +648,58 @@ final class FloatingFooterSeparatedStyle {
 
         View emoji = null;
         if (right != null && lastIdx - centerIdx >= 2) {
-            // The emoji action shares the right capsule with '+' / 'send'.
+            // Keep the native sibling and its click listener, even though it sits on the editor glass.
             emoji = visibleSlots.get(centerIdx + 1).view;
         }
         return new Parts(row, left, center.view, emoji, right, anchor instanceof EditText edit ? edit : null);
     }
 
-    private void fitEditor(ViewGroup footer, Parts parts, RectF pill, float radius, float density) {
+    private void placeEmoji(ViewGroup footer, View emoji, float x, float y) {
+        if (emoji == null) {
+            emojiOffset.restore();
+            return;
+        }
+        iconBounds(footer, emoji);
+        float cx = (tmpRect.left + tmpRect.right) / 2f;
+        float cy = (tmpRect.top + tmpRect.bottom) / 2f;
+        emojiOffset.apply(emoji, x - cx, y - cy);
+    }
+
+    // Layout coordinates exclude translations. Move the whole native target with its icon,
+    // without changing row measurements or accumulating offsets across pre-draw passes.
+    private static final class ActionOffset {
+        private View view;
+        private float baseX, baseY, appliedX, appliedY;
+
+        void apply(View target, float dx, float dy) {
+            if (view != target) {
+                restore();
+                view = target;
+                baseX = target.getTranslationX();
+                baseY = target.getTranslationY();
+            } else {
+                if (view.getTranslationX() != appliedX) baseX = view.getTranslationX();
+                if (view.getTranslationY() != appliedY) baseY = view.getTranslationY();
+            }
+            appliedX = baseX + dx;
+            appliedY = baseY + dy;
+            if (view.getTranslationX() != appliedX) view.setTranslationX(appliedX);
+            if (view.getTranslationY() != appliedY) view.setTranslationY(appliedY);
+        }
+
+        void restore() {
+            if (view == null) return;
+            if (view.getTranslationX() == appliedX && appliedX != baseX) view.setTranslationX(baseX);
+            if (view.getTranslationY() == appliedY && appliedY != baseY) view.setTranslationY(baseY);
+            view = null;
+        }
+    }
+
+    private void fitEditor(ViewGroup footer, Parts parts, RectF pill, float radius, float emojiX, float density) {
         EditText edit = parts.editor;
         if (edit == null || !edit.isShown() || edit.getWidth() <= 0) {
             editorPadding.restore();
+            speechOffset.restore();
             return;
         }
         // The editor sits inside several native wrappers. Count their existing
@@ -717,13 +709,29 @@ final class FloatingFooterSeparatedStyle {
         float inset = Math.min(18f * density, 8f * density + .4f * radius);
         int requiredLeft = Math.round(pill.left + inset) - left;
         int requiredRight = right - Math.round(pill.right - inset);
+        int gap = Math.round(4 * density);
+        if (parts.emoji != null) {
+            int emojiStart = Math.round(emojiX - Math.min(24f * density, parts.emoji.getWidth() / 2f));
+            requiredRight = Math.max(requiredRight, right - emojiStart + gap);
+        }
         View speech = parts.center.findViewById(SPEECH_ACTION);
         if (speech != null && speech.isShown() && speech.getWidth() > 0) {
             boundsInFooter(footer, speech, tmpRect);
-            int gap = Math.round(4 * density);
             int middle = (left + right) / 2;
-            if (tmpRect.left >= middle) requiredRight = Math.max(requiredRight, right - tmpRect.left + gap);
-            else if (tmpRect.right <= middle) requiredLeft = Math.max(requiredLeft, tmpRect.right - left + gap);
+            if (tmpRect.left >= middle) {
+                // The speech wrapper also contains a wide decorative fade. Space the actual icons.
+                View mic = speech.findViewById(SPEECH_ICON);
+                if (mic != null && mic.isShown() && mic.getWidth() > 0) boundsInFooter(footer, mic, tmpRect);
+                float dx = parts.emoji == null ? 0f : Math.min(0f,
+                        emojiX - 34f * density - (tmpRect.left + tmpRect.right) / 2f);
+                speechOffset.apply(speech, dx, 0f);
+                requiredRight = Math.max(requiredRight, right - tmpRect.left - Math.round(dx) + gap);
+            } else {
+                speechOffset.restore();
+                if (tmpRect.right <= middle) requiredLeft = Math.max(requiredLeft, tmpRect.right - left + gap);
+            }
+        } else {
+            speechOffset.restore();
         }
         editorPadding.apply(edit, requiredLeft, requiredRight, density);
     }
@@ -747,8 +755,9 @@ final class FloatingFooterSeparatedStyle {
             // On narrow split screens preserve room for typing before adding cosmetic padding.
             int budget = Math.max(0, view.getWidth() - nativeLeft - nativeRight - Math.round(64 * density));
             if (extraLeft + extraRight > budget) {
-                extraLeft = Math.round(budget * (float) extraLeft / (extraLeft + extraRight));
-                extraRight = budget - extraLeft;
+                // Trailing actions can overlap the native editor. Trim the cosmetic inset first.
+                extraRight = Math.min(extraRight, budget);
+                extraLeft = budget - extraRight;
             }
             appliedLeft = baseLeft + extraLeft;
             appliedRight = baseRight + extraRight;
@@ -905,6 +914,78 @@ final class FloatingFooterSeparatedStyle {
             this.row = row; this.left = left; this.center = center; this.emoji = emoji; this.right = right;
             this.editor = editor;
         }
+    }
+
+    private static ActionIconDrawable styleAction(View slot, int id, ActionIconDrawable current, boolean dark) {
+        View target = slot == null ? null : slot.findViewById(id);
+        if (current != null && current.view != target) current.restore();
+        if (!(target instanceof ImageView image) || image.getDrawable() == null) return null;
+        // The footer may be adopted again while its previous style is still attached.
+        if (image.getDrawable() instanceof ActionIconDrawable existing) {
+            if (existing.dark != dark) {
+                existing.dark = dark;
+                existing.invalidateSelf();
+            }
+            return existing;
+        }
+        if (!image.isShown()) return null;
+        ActionIconDrawable icon = new ActionIconDrawable(image, dark, id == VOICE_ACTION);
+        image.setImageDrawable(icon);
+        return icon;
+    }
+
+    /** The surrounding glass already provides the circular outline. */
+    private static final class ActionIconDrawable extends Drawable {
+        final ImageView view;
+        final Drawable original;
+        final boolean voice;
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF shape = new RectF();
+        boolean dark;
+        int alpha = 255;
+
+        ActionIconDrawable(ImageView view, boolean dark, boolean voice) {
+            this.view = view;
+            this.original = view.getDrawable();
+            this.dark = dark;
+            this.voice = voice;
+            if (voice) paint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        void restore() {
+            if (view.getDrawable() == this) view.setImageDrawable(original);
+        }
+
+        @Override public int getIntrinsicWidth() { return original.getIntrinsicWidth(); }
+        @Override public int getIntrinsicHeight() { return original.getIntrinsicHeight(); }
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float unit = Math.min(b.width(), b.height()) / 32f;
+            if (unit <= 0f) return;
+            float x = (b.left + b.right) / 2f, y = (b.top + b.bottom) / 2f;
+            paint.setColor((alpha << 24) | (dark ? 0xEDEDED : 0x191919));
+            if (voice) {
+                float source = x - 7.5f * unit;
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(source, y, 1.65f * unit, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2f * unit);
+                for (int i = 1; i <= 3; i++) {
+                    float r = i * 5.2f * unit;
+                    shape.set(source - r, y - r, source + r, y + r);
+                    canvas.drawArc(shape, -36f, 72f, false, paint);
+                }
+            } else {
+                shape.set(x - 10 * unit, y - unit, x + 10 * unit, y + unit);
+                canvas.drawRoundRect(shape, unit, unit, paint);
+                shape.set(x - unit, y - 10 * unit, x + unit, y + 10 * unit);
+                canvas.drawRoundRect(shape, unit, unit, paint);
+            }
+        }
+
+        @Override public void setAlpha(int value) { alpha = value; invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     /** Gives the native send action the same layout slot as its neighboring plus icon. */

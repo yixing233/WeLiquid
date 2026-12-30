@@ -1610,7 +1610,9 @@ public final class ChatFooterOverlayChecks {
         ViewGroup voiceBtn = new ViewGroup(ctx);
         voiceBtn.clickable = true;
         android.widget.ImageView voiceIcon = new android.widget.ImageView(ctx);
-        voiceIcon.setImageDrawable(new ColorDrawable(0xFF111111));
+        voiceIcon.setId(0x7f091047);
+        ColorDrawable voiceRing = new ColorDrawable(0xFF111111);
+        voiceIcon.setImageDrawable(voiceRing);
         voiceBtn.addView(voiceIcon, new ViewGroup.LayoutParams(48, 48));
 
         ViewGroup centerWrap = new ViewGroup(ctx);
@@ -1702,10 +1704,24 @@ public final class ChatFooterOverlayChecks {
         panel.setVisibility(View.GONE);
         root.attach();
 
-        // 1. Voice circle | input with embedded microphone | emoji and plus capsule.
+        // 1. Voice circle | input with microphone and emoji | plus circle.
         FloatingFooterSeparatedStyle sep = new FloatingFooterSeparatedStyle(footer);
         check(sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
                 "separated style applies cleanly on 3-pill input row");
+        var waves = voiceIcon.getDrawable();
+        var voiceCanvas = new android.graphics.Canvas();
+        waves.setBounds(0, 0, 32, 32);
+        waves.draw(voiceCanvas);
+        check(waves != voiceRing && voiceCanvas.circles.size() == 1 && voiceCanvas.circles.get(0)[2] < 2
+                        && voiceCanvas.arcs.size() == 3 && voiceCanvas.pathColors.isEmpty(),
+                "voice glyph has a small source and three open waves without a ring");
+        float previousRadius = 0;
+        for (float[] arc : voiceCanvas.arcs) {
+            check(arc[0] == voiceCanvas.circles.get(0)[0] && arc[1] == 16 && arc[2] > previousRadius
+                            && arc[3] * -2 == arc[4] && arc[4] < 90 && arc[5] == 2,
+                    "voice strokes radiate to the right with the same weight as plus");
+            previousRadius = arc[2];
+        }
         check(footer.getBackground() == sep.drawable(), "footer receives SeparatedDrawable in separated mode");
         check(!footer.getClipChildren() && !footer.getClipToPadding(), "footer unclipped for separated shadows");
         check(hairline.getVisibility() == View.GONE, "thin horizontal divider hidden cleanly");
@@ -1723,13 +1739,15 @@ public final class ChatFooterOverlayChecks {
         android.graphics.RectF pr = (android.graphics.RectF) panelF.get(sep.drawable());
 
         check(!lr.isEmpty() && Math.abs(lr.width() - lr.height()) < 1f, "left pill is a circle");
-        check(!rr.isEmpty() && rr.width() > rr.height(), "emoji and plus share a capsule");
+        check(!rr.isEmpty() && rr.width() == rr.height() && rr.width() == lr.width(),
+                "plus has its own circle matching the voice button");
         check(!cr.isEmpty() && cr.left >= lr.right + 7f && rr.left >= cr.right + 7f,
                 "component gap separates left circle, center capsule and right circle");
         check(cr.left <= 56f + 152f + 12f && cr.right >= 56f + 152f + 36f,
                 "embedded microphone remains inside the center input card");
-        check(rr.left <= 274f && rr.right >= 354f,
-                "right capsule encloses both emoji and plus icons");
+        check(rr.centerX() == 340f && cr.right == rr.left - 8f
+                        && 288f + emojiBtn.getTranslationX() == cr.right - cr.height() / 2f,
+                "emoji sits inside the input end cap and plus stays centered independently");
         check(pr.isEmpty(), "closed panel produces no extra card rect");
         // Native icon views can be much smaller than their glass surfaces.
         voiceBtn.layout(14, 16, 42, 44);
@@ -1756,7 +1774,7 @@ public final class ChatFooterOverlayChecks {
             check(glassCanvas.circles.size() == 1 && glassCanvas.rects.size() == 2,
                     "one wave and rim on the glass, including the batched row path");
             android.graphics.RectF hit = glassCanvas.rects.get(0);
-            float cx = button == voiceBtn ? 28f : button == emojiBtn ? 288f : 340f;
+            float cx = button == voiceBtn ? 28f : button == emojiBtn ? 288f + emojiBtn.getTranslationX() : 340f;
             check(hit.centerX() == cx && hit.centerY() == 34f && hit.width() == hit.height()
                             && hit.width() >= 38 && glassCanvas.radii.get(0) == hit.width() / 2,
                     "each button has its own full circle centered on the icon");
@@ -1783,8 +1801,9 @@ public final class ChatFooterOverlayChecks {
         check(edit.paddingWrites == paddingWrites, "unchanged geometry does not request another text layout");
         microphone.setVisibility(View.GONE);
         sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
-        check(cr.right - (260 - edit.getPaddingRight()) >= 16 && edit.getPaddingRight() < 30,
-                "hidden speech control releases its space while retaining rounded end clearance");
+        check(260 - edit.getPaddingRight() <= 288f + emojiBtn.getTranslationX() - 24f - 4f
+                        && edit.getPaddingRight() < 30,
+                "hidden speech control releases its space while keeping text clear of emoji");
         int roundLeft = edit.getPaddingLeft();
         int roundRight = edit.getPaddingRight();
         edit.layout(0, 0, 204, 96);
@@ -1847,15 +1866,19 @@ public final class ChatFooterOverlayChecks {
         sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
         check(sendBtn.backgroundWrites == styledWrites && sendBtn.getBackground() == sendIcon,
                 "steady typing reuses the send surface without background replacement");
-        check(!rr.isEmpty() && rr.left <= 246f && rr.right >= 352f,
-                "typing keeps emoji and circular send icon together in the right capsule");
-        check(rr.left >= cr.right + 7f, "typing retains the gap before the action capsule");
+        check(rr.width() == lr.width() && rr.height() == rr.width() && rr.centerX() == 336f
+                        && 260f + emojiBtn.getTranslationX() == cr.right - rr.height() / 2f,
+                "typing keeps emoji inside the editor and gives send its own circle");
+        check(rr.left >= cr.right + 7f, "typing retains the gap before the send circle");
         ChatGlassSurface.drawnRegions.clear();
         sep.drawable().draw(new android.graphics.Canvas());
         check(ChatGlassSurface.drawnRegions.equals(java.util.Arrays.asList(0, 1, 2)),
                 "typing preserves the same glass region identities across changed bounds");
 
         // 3. Voice hold mode: EditText hidden, '按住 说话' visible -> 3-pill geometry preserved
+        check(voiceIcon.getDrawable() == waves, "typing does not recreate the voice glyph");
+        ColorDrawable keyboard = new ColorDrawable(0xFF444444);
+        voiceIcon.setImageDrawable(keyboard);
         sendBtn.setVisibility(View.GONE);
         plusBtn.setVisibility(View.VISIBLE);
         centerWrap.layout(56, 6, 260, 54);
@@ -1868,6 +1891,7 @@ public final class ChatFooterOverlayChecks {
         holdTalk.setVisibility(View.VISIBLE);
         check(sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
                 "voice hold mode preserves 3-pill separated geometry");
+        check(voiceIcon.getDrawable() == keyboard, "hold mode preserves the host keyboard action");
         check(!lr.isEmpty() && !cr.isEmpty() && !rr.isEmpty(), "voice mode renders left, center and right pills");
         check(plusBtn.getForeground() instanceof HeaderButtonRipple,
                 "plus feedback rebinds after the send button disappears");
@@ -1878,6 +1902,7 @@ public final class ChatFooterOverlayChecks {
                 "leaving send mode restores its native background and stateful colors");
 
         // 4. Expanded panel: separate rounded card below input pills with componentGap separation
+        voiceIcon.setImageDrawable(voiceRing);
         edit.setVisibility(View.VISIBLE);
         holdTalk.setVisibility(View.GONE);
         microphone.setVisibility(View.VISIBLE);
@@ -1901,6 +1926,7 @@ public final class ChatFooterOverlayChecks {
         app.layout(0, 0, 376, 240);
         check(sep.apply(footer, panel, true, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
                 "separated style applies with expanded bottom panel");
+        check(voiceIcon.getDrawable() != voiceRing, "returning to text restores the open waves");
         check(!pr.isEmpty() && pr.top >= cr.bottom + 7f, "expanded panel renders as separate card below input pills");
         check(panel.getClipToOutline() && panel.getOutlineProvider() != null, "expanded panel gets rounded clip outline");
         check(panelLp.topMargin >= 8, "expanded panel receives top separation margin");
@@ -1914,10 +1940,13 @@ public final class ChatFooterOverlayChecks {
         sendBtn.setVisibility(View.VISIBLE);
         sep.apply(footer, panel, true, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
         sep.restore(footer);
+        check(voiceIcon.getDrawable() == voiceRing, "leaving separated style restores the original voice icon");
         check(sendBtn.getBackground() == sendOrigBg && sendBtn.getTextColors() == sendText
                         && sendBtn.getBackgroundTintList() == sendTint && sendBtn.getForeground() == null,
                 "disabling separated style restores the currently visible native send button");
         check(edit.getBackground() == editOrigBg, "restore returns EditText original background");
+        check(emojiBtn.getTranslationX() == 0 && emojiBtn.getTranslationY() == 0
+                        && microphone.getTranslationX() == 0, "restore returns native action positions");
         check(edit.getPaddingLeft() == 6 && edit.getPaddingRight() == 52 && edit.isPaddingRelative(),
                 "leaving separated mode returns the native editor padding");
         check(row.getBackground() == rowOrigBg, "restore returns row original background");
@@ -1944,9 +1973,11 @@ public final class ChatFooterOverlayChecks {
         android.widget.ImageView plus = new android.widget.ImageView(context);
         android.widget.TextView send = new android.widget.TextView(context);
         plus.clickable = send.clickable = true;
+        plus.setId(0x7f090f3c);
         voice.setImageDrawable(new ColorDrawable(0xFF333333));
         emoji.setImageDrawable(new ColorDrawable(0xFF333333));
-        plus.setImageDrawable(new ColorDrawable(0xFF333333));
+        ColorDrawable ring = new ColorDrawable(0xFF333333);
+        plus.setImageDrawable(ring);
         send.setText("发送");
         send.setVisibility(View.GONE);
         ViewGroup.MarginLayoutParams plusParams = new ViewGroup.MarginLayoutParams(32, 32);
@@ -1961,22 +1992,87 @@ public final class ChatFooterOverlayChecks {
         footer.layout(0, 0, 376, 60); row.layout(0, 0, 376, 60);
         voice.layout(0, 12, 40, 52); center.layout(40, 12, 296, 52);
         editor.layout(0, 0, 256, 40); emoji.layout(296, 12, 328, 44);
+        // The native 32dp glyphs have 8dp of space to the outside on both sides.
+        voice.layout(8, 16, 40, 48);
+        ViewGroup speech = new ViewGroup(context);
+        speech.setId(0x7f0910a3);
+        View mic = new View(context);
+        mic.setId(0x7f0962c3);
+        speech.addView(mic); center.addView(speech);
+        speech.layout(202, 0, 254, 40); mic.layout(24, 6, 52, 34);
         actions.layout(328, 12, 376, 52); plus.layout(8, 4, 40, 36); send.layout(10, 4, 60, 36);
         FloatingFooterSeparatedStyle style = new FloatingFooterSeparatedStyle(footer);
         check(style.apply(footer, null, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
                 "empty input prepares the native action group");
+        android.graphics.drawable.Drawable glyph = plus.getDrawable();
+        android.graphics.Canvas iconCanvas = new android.graphics.Canvas();
+        glyph.setBounds(0, 0, 32, 32);
+        glyph.draw(iconCanvas);
+        check(glyph != ring && iconCanvas.rects.size() == 2 && iconCanvas.circles.isEmpty()
+                        && iconCanvas.pathColors.isEmpty(),
+                "only two strokes inside the glass button, without the native ring");
+        android.graphics.RectF horizontal = iconCanvas.rects.get(0), vertical = iconCanvas.rects.get(1);
+        check(horizontal.centerX() == 16 && horizontal.centerY() == 16
+                        && vertical.centerX() == 16 && vertical.centerY() == 16
+                        && horizontal.width() == vertical.height() && horizontal.width() == 20
+                        && horizontal.height() == vertical.width() && horizontal.height() == 2,
+                "plain plus is centered with equal arms and a 2dp stroke");
         check(sendParams.width == 32 && sendParams.leftMargin == 8 && sendParams.rightMargin == 8,
                 "hidden send gets the plus slot before the first typed character is measured");
         java.lang.reflect.Field field = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("rightRect");
         field.setAccessible(true);
         android.graphics.RectF empty = new android.graphics.RectF((android.graphics.RectF) field.get(style.drawable()));
+        check(empty.width() == 48f && empty.height() == 48f && empty.centerX() == 352f,
+                "32dp native action has a 48dp glass circle where the row allows it");
+        int[] smileAt = new int[2], micAt = new int[2];
+        emoji.getLocationOnScreen(smileAt); mic.getLocationOnScreen(micAt);
+        check(smileAt[0] + 16 == empty.left - 8 - 24 && smileAt[1] + 16 == empty.centerY(),
+                "emoji is vertically aligned and inset one radius into the editor");
+        check(smileAt[0] + 16 - micAt[0] - 14 == 34 && 296 - editor.getPaddingRight() < micAt[0],
+                "mic and emoji stay separated, with the cursor to their left");
+        float settledX = emoji.getTranslationX(), settledMicX = speech.getTranslationX();
+        int writes = editor.paddingWrites;
+        for (int i = 0; i < 10; i++) style.apply(footer, null, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(plus.getDrawable() == glyph, "stable frames reuse the plain plus");
+        check(emoji.getTranslationX() == settledX && speech.getTranslationX() == settledMicX
+                        && editor.paddingWrites == writes, "action offsets do not drift or relayout the editor");
+        var centerField = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("centerRect");
+        centerField.setAccessible(true);
+        android.graphics.RectF input = (android.graphics.RectF) centerField.get(style.drawable());
+        footer.layout(0, 0, 376, 100); row.layout(0, 0, 376, 100);
+        center.layout(40, 12, 296, 92); editor.layout(0, 0, 256, 80);
+        voice.layout(8, 56, 40, 88); emoji.layout(296, 52, 328, 84);
+        actions.layout(328, 12, 376, 92); plus.layout(8, 44, 40, 76);
+        speech.layout(202, 40, 254, 80); mic.layout(24, 6, 52, 34);
+        style.apply(footer, null, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        emoji.getLocationOnScreen(smileAt);
+        check(input.height() > empty.height() && input.bottom == empty.bottom + 40
+                        && smileAt[1] + 16 == input.bottom - 24 && emoji.getTranslationX() == settledX,
+                "only the center grows for multiline input while actions follow the bottom row");
+        footer.layout(0, 0, 240, 60); row.layout(0, 0, 240, 60);
+        center.layout(40, 12, 160, 52); editor.layout(0, 0, 120, 40);
+        voice.layout(8, 16, 40, 48); emoji.layout(160, 12, 192, 44);
+        actions.layout(192, 12, 240, 52); plus.layout(8, 4, 40, 36);
+        speech.layout(66, 0, 118, 40); mic.layout(24, 6, 52, 34);
+        style.apply(footer, null, false, null, 24, 24, 4, ChatGlassSurface.PLAIN, 0);
+        mic.getLocationOnScreen(micAt);
+        check(160 - editor.getPaddingRight() <= micAt[0] - 4
+                        && 120 - editor.getPaddingLeft() - editor.getPaddingRight() >= 64,
+                "narrow window keeps the cursor clear of the microphone and enough space for text: "
+                        + micAt[0] + " / " + editor.getPaddingLeft() + " / " + editor.getPaddingRight());
+        footer.layout(0, 0, 376, 60); row.layout(0, 0, 376, 60);
+        center.layout(40, 12, 296, 52); editor.layout(0, 0, 256, 40);
+        emoji.layout(296, 12, 328, 44); actions.layout(328, 12, 376, 52);
+        speech.layout(202, 0, 254, 40); mic.layout(24, 6, 52, 34);
+        voice.layout(8, 16, 40, 48);
         plus.setVisibility(View.GONE); send.setVisibility(View.VISIBLE);
         send.layout(sendParams.leftMargin, 4, sendParams.leftMargin + sendParams.width, 36);
         int layouts = send.layouts;
         style.apply(footer, null, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
         android.graphics.RectF typing = (android.graphics.RectF) field.get(style.drawable());
         check(typing.left == empty.left && typing.right == empty.right,
-                "send and plus produce exactly the same action capsule bounds");
+                "send and plus produce exactly the same circular bounds");
+        check(emoji.getTranslationX() == settledX, "typing keeps the emoji stationary");
         check(send.layouts == layouts, "stable send slot does not request another layout");
 
         dev.weliquid.WexStore.INSTANCE.flags.put(FloatingChatFooterFeature.KEY_ENABLED, true);
@@ -2005,6 +2101,7 @@ public final class ChatFooterOverlayChecks {
                     "animation cannot clear the shared slot margins before measurement");
         }
         style.restore(footer);
+        check(plus.getDrawable() == ring, "integrated style restores the original plus");
         check(sendParams.width == 37 && sendParams.leftMargin == 0 && sendParams.rightMargin == 0,
                 "leaving separated style restores the latest host-owned layout values");
         dev.weliquid.WexStore.INSTANCE.strings.put(FloatingChatFooterFeature.KEY_STYLE, "INTEGRATED");

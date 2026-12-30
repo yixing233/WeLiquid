@@ -327,6 +327,9 @@ SOURCES["android/graphics/Paint.java"] = r'''package android.graphics;
 public class Paint {
  public static final int ANTI_ALIAS_FLAG=1;
  public enum Style { FILL, STROKE }
+ public enum Cap { ROUND }
+ public Cap cap;
+ public void setStrokeCap(Cap value){cap=value;}
  private int alpha=255,color;
  private float strokeWidth;
  private Style style=Style.FILL;
@@ -370,6 +373,11 @@ public class Canvas {
  public void translate(float x,float y){dx+=x;dy+=y;}
  public final java.util.List<Integer> colors=new java.util.ArrayList<>();
  public final java.util.List<float[]> circles=new java.util.ArrayList<>();
+ public final java.util.List<float[]> arcs=new java.util.ArrayList<>();
+ public void drawArc(RectF oval,float start,float sweep,boolean center,Paint paint){
+  if(center || paint.getStyle()!=Paint.Style.STROKE || paint.cap!=Paint.Cap.ROUND) throw new AssertionError("open round voice stroke");
+  arcs.add(new float[]{oval.centerX(),oval.centerY(),oval.width()/2,start,sweep,paint.getStrokeWidth()});
+ }
  public final java.util.List<Integer> circleColors=new java.util.ArrayList<>();
  public final java.util.List<Integer> pathColors=new java.util.ArrayList<>();
  public int saveCount;
@@ -412,6 +420,8 @@ public class Drawable {
  public void setBounds(int l,int t,int r,int b){bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;}
  public void setBounds(android.graphics.Rect r){if(r!=null)setBounds(r.left,r.top,r.right,r.bottom);}
  public android.graphics.Rect getBounds(){return bounds;}
+ public int getIntrinsicWidth(){return -1;}
+ public int getIntrinsicHeight(){return -1;}
  public void draw(android.graphics.Canvas c){}
  public void invalidateSelf(){invalidations++;}
  public void getOutline(android.graphics.Outline outline){}
@@ -535,7 +545,10 @@ SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].
     " // These are footer-private",
     " public void offsetDescendantRectToMyCoords(View child,android.graphics.Rect rect){"
     "int[] a=new int[2],b=new int[2];child.getLocationOnScreen(a);getLocationOnScreen(b);"
-    "int dx=a[0]-b[0],dy=a[1]-b[1];rect.left+=dx;rect.right+=dx;rect.top+=dy;rect.bottom+=dy;}"
+    "int dx=a[0]-b[0],dy=a[1]-b[1];"
+    "for(View v=child;v!=null&&v!=this;v=v.getParent() instanceof View?(View)v.getParent():null){"
+    "dx-=Math.round(v.getTranslationX());dy-=Math.round(v.getTranslationY());}"
+    "rect.left+=dx;rect.right+=dx;rect.top+=dy;rect.bottom+=dy;}"
     "\n // These are footer-private")
 SOURCES["android/graphics/Outline.java"] = SOURCES["android/graphics/Outline.java"].replace(
     "public int left", "public float alpha=1f;public void setAlpha(float a){alpha=a;}public int left")
