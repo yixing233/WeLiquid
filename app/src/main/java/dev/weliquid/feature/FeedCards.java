@@ -21,6 +21,23 @@ import dev.weliquid.xposed.XposedBridge;
 
 /** Backgrounds only. Keep native list positions, clicks, swipe actions and media children. */
 final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    private static final int COMMENT_BLOCK = 0x7f093890;
+    private static final int COMMENT_REPLIES = 0x7f093892;
+    private static final int CHAT_LAYOUT = 0x7f090f4b;
+    private static final int TASK_BAR_BOTTOM = 0x7f090470;
+    private static final int MINI_SEARCH_LABEL = 0x7f090476;
+    private static final int DEVICE_LIST = 0x7f0941d7;
+    private static final int FOLDED_HOST = 0x7f09451d;
+    private static final int FOLDED_RULE = 0x7f0969e6;
+    private static final int DEVICE_HEADER = 0x7f09193c;
+    private static final int DEVICE_HEADER_CONTAINER = 0x7f09193a;
+    private static final int DEVICE_DIVIDER = 0x7f091a0a;
+    private static final int POST_CONTENT = 0x7f0902d1;
+    private static final int POST_ACTIONS = 0x7f0902e7;
+    private static final int POST_MENU = 0x7f0902e9;
+    private static final int POST_LIKE = 0x7f09031c;
+    private static final int ALT_COMMENT_BLOCK = 0x7f090328;
+    private static final int ALT_COMMENT_REPLIES = 0x7f0902f1;
     private static final String CONVERSATIONS = "com.tencent.mm.ui.conversation.ConversationListView";
     private static final WeakHashMap<ViewGroup, WeakReference<FeedCards>> lists = new WeakHashMap<>();
     private static final int[] hostAt = new int[2], imageAt = new int[2];
@@ -78,7 +95,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         View root = list.getRootView();
         if (embeddedChat != null && embeddedChat.getRootView() == root && embeddedChat.isAttachedToWindow()
                 && chatImage != null && chatImage.isAttachedToWindow()) return;
-        View chat = root.findViewById(0x7f090f4b);
+        View chat = root.findViewById(CHAT_LAYOUT);
         embeddedChat = chat != null && chat.getClass().getName().endsWith(".ChattingUILayout") ? chat : null;
         chatImage = embeddedChat == null ? null : backgroundIn(embeddedChat, 0);
     }
@@ -150,7 +167,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     }
 
     private void styleTaskBar(View header) {
-        View bottom = header == null ? null : header.findViewById(0x7f090470);
+        View bottom = header == null ? null : header.findViewById(TASK_BAR_BOTTOM);
         if (bottom != null && !bottom.getClass().getName().endsWith(".TaskBarBottomView")) bottom = null;
         if (taskBottom != bottom) {
             if (taskBottom != null && taskBottom.getAlpha() == 0f) taskBottom.setAlpha(bottomAlpha);
@@ -160,7 +177,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             bottomAlpha = bottom.getAlpha();
             bottom.setAlpha(0f);
         }
-        View label = !miniSearch || header == null ? null : header.findViewById(0x7f090476);
+        View label = !miniSearch || header == null ? null : header.findViewById(MINI_SEARCH_LABEL);
         View box = label != null && label.getParent() instanceof android.widget.LinearLayout parent ? parent : null;
         if (searchBox != box || box != null && box.getBackground() != searchFill) {
             if (searchFill != null) searchFill.release();
@@ -198,7 +215,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 View decor = activity.getWindow().getDecorView();
                 decor.post(() -> {
                     if (!decor.isAttachedToWindow()) return;
-                    ViewGroup list = devicePage ? decor.findViewById(0x7f0941d7) : foldedList(decor.findViewById(android.R.id.content));
+                    ViewGroup list = devicePage ? decor.findViewById(DEVICE_LIST) : foldedList(decor.findViewById(android.R.id.content));
                     if (list != null) watch(list, false);
                 });
             }
@@ -299,23 +316,16 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     }
 
     private void styleDevice(int count, View image) {
-        ViewGroup target = null;
-        for (int i = 0; i < count && i < list.getChildCount(); i++) {
-            if (!(list.getChildAt(i) instanceof ViewGroup header) || header.getHeight() <= 0
-                    || header.getHeight() > 96 * list.getResources().getDisplayMetrics().density || !header.isShown()) continue;
-            View panel = header.findViewById(0x7f0907eb);
-            if (panel != null && panel.isShown() && panel.findViewById(0x7f0907ee) instanceof android.widget.TextView
-                    && panel.findViewById(0x7f0907e7) != null) {
-                target = header;
-                break;
-            }
-        }
-        if (device != null && (device.view != target || device.view.getBackground() != device.surface)) {
+        ViewGroup body = DeviceLoginBanner.findContent(list, count);
+        ViewGroup target = body == null ? null : (ViewGroup) body.getParent();
+        if (device != null && device.view != target) {
             device.restore();
             device = null;
         }
-        if (device == null && target != null) device = new Row(target, image, true);
-        if (device != null) device.press(target.isPressed());
+        if (target == null) return;
+        if (device == null) device = new Row(target, image, true, body);
+        else device.banner.sync(body);
+        device.press(list.hasWindowFocus() && (target.isPressed() || body.isPressed()));
     }
 
     private View touchRow, releasedRow;
@@ -379,7 +389,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             foldHost = null;
             for (int i = 0; i < siblingCount; i++) {
                 View sibling = parent.getChildAt(i);
-                if (sibling.getId() == 0x7f09451d && sibling instanceof ViewGroup group) {
+                if (sibling.getId() == FOLDED_HOST && sibling instanceof ViewGroup group) {
                     foldHost = group;
                     break;
                 }
@@ -393,7 +403,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         if (target == null) return;
         if (floatingFold == null) {
             floatingFold = new Row(target, image, true);
-            View rule = target.findViewById(0x7f0969e6);
+            View rule = target.findViewById(FOLDED_RULE);
             if (rule != null) floatingFold.replace(rule, null);
         }
         floatingFold.press(target.isPressed());
@@ -498,7 +508,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             View child = list.getChildAt(i);
             View deviceHeader = null;
             if (deviceList) {
-                deviceHeader = child.findViewById(0x7f09193c);
+                deviceHeader = child.findViewById(DEVICE_HEADER);
                 if (deviceHeader == null || !(deviceHeader.getParent() instanceof ViewGroup shell)) continue;
                 child = shell;
             }
@@ -506,8 +516,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             if (!special && (i < first || i >= end || !timeline && !chats && image == null)) continue;
             if (!(child instanceof ViewGroup group) || child.getVisibility() != View.VISIBLE
                     || child.getWidth() < list.getWidth() * .8f || child != fold && child.getHeight() < 44 * child.getResources().getDisplayMetrics().density) continue;
-            if (timeline && child.findViewById(0x7f0902d1) == null && child.findViewById(0x7f0902e7) == null && child.findViewById(0x7f0902e9) == null
-                    && child.findViewById(0x7f09031c) == null) continue;
+            if (timeline && child.findViewById(POST_CONTENT) == null && child.findViewById(POST_ACTIONS) == null && child.findViewById(POST_MENU) == null
+                    && child.findViewById(POST_LIKE) == null) continue;
             Row styled = rows.get(child);
             if (styled == null || styled.special != special || child.getBackground() != styled.surface
                     || !styled.special && styled.pinned != pinned(child)) {
@@ -558,6 +568,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         final ViewGroup view;
         final ArrayList<MessageMenuCard.Saved> saved = new ArrayList<>();
         final Drawable surface;
+        DeviceLoginBanner banner;
         WallpaperGlass glass;
         ViewGroup comments;
         int commentCount = -1;
@@ -565,6 +576,10 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         MomentsCommentCards commentLayout;
 
         Row(ViewGroup view, View image, boolean special) {
+            this(view, image, special, null);
+        }
+
+        Row(ViewGroup view, View image, boolean special, ViewGroup loginBody) {
             this.special = special;
             this.view = view;
             float density = view.getResources().getDisplayMetrics().density;
@@ -593,16 +608,21 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 panel.setStroke(Math.max(1, Math.round(density * .5f)), dark ? 0x24ffffff : 0x12000000);
                 surface = card(panel, side, gap, density);
             }
+            if (loginBody != null) {
+                banner = new DeviceLoginBanner(view, surface);
+                banner.sync(loginBody);
+                return;
+            }
             replace(view, surface);
             // With wallpaper, the underlay tracks nested fills across adapter rebinds.
             if (deviceList) {
                 for (int i = 0; i < view.getChildCount(); i++) {
                     View panel = view.getChildAt(i);
-                    if (panel.getId() == 0x7f09193c || panel.getId() == 0x7f09193a) replace(panel, null);
+                    if (panel.getId() == DEVICE_HEADER || panel.getId() == DEVICE_HEADER_CONTAINER) replace(panel, null);
                 }
             } else if (timeline || folded || image == null || special) clearPanels(view, 0);
             if (folded) {
-                View line = view.findViewById(0x7f091a0a);
+                View line = view.findViewById(DEVICE_DIVIDER);
                 if (line != null && line.getBackground() != null) replace(line, null);
             }
         }
@@ -811,6 +831,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 }
             }
             if (glass != null) glass.release();
+            if (banner != null) banner.restore();
             restoreComments();
             for (MessageMenuCard.Saved state : saved) state.restore();
         }

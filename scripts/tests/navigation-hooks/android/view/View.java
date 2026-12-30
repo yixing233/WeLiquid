@@ -51,7 +51,9 @@ public class View {
     public interface OnScrollChangeListener { void onScrollChange(View view,int x,int y,int oldX,int oldY); }
     public void setOnScrollChangeListener(OnScrollChangeListener value) { scrollListener=value; }
     protected void scrolledForTest(int x,int y,int oldX,int oldY) { if(scrollListener!=null)scrollListener.onScrollChange(this,x,y,oldX,oldY); }
-    public void setContentDescription(CharSequence value) {}
+    private CharSequence description;
+    public void setContentDescription(CharSequence value) { description = value; }
+    public CharSequence getContentDescription() { return description; }
     public void setImportantForAccessibility(int value) {}
     public int getWindowVisibility() { return VISIBLE; }
     protected void onAttachedToWindow() {}

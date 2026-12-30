@@ -1,6 +1,7 @@
 """Exercise the chat avatar hook against a chat recycler with off-screen data and reused rows."""
 import argparse
 import importlib.util
+import runpy
 from pathlib import Path
 import tempfile
 
@@ -9,6 +10,9 @@ spec = importlib.util.spec_from_file_location("menu_doubles", Path(__file__).wit
 menu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(menu)
 SOURCES = dict(menu.SOURCES)
+SOURCES["android/graphics/Rect.java"] = SOURCES["android/graphics/Rect.java"].replace(
+    "public Rect() {}", """public Rect() {}
+    public boolean contains(int x,int y){return x>=left && x<right && y>=top && y<bottom;}""")
 SOURCES["dev/weliquid/feature/RecallBadge.java"] = "package dev.weliquid.feature; final class RecallBadge { static boolean enabled; static void clear(android.view.View row) {} static void bind(android.view.View row,String session,long id) {} }"
 SOURCES["android/view/ViewTreeObserver.java"] = SOURCES["android/view/ViewTreeObserver.java"].replace(
     "public interface OnPreDrawListener", """public interface OnGlobalLayoutListener { void onGlobalLayout(); }
@@ -56,6 +60,9 @@ SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     public void postInvalidateOnAnimation() { invalidate(); }
     public void invalidateOutline() {}
     public boolean isShown() { return getVisibility()==VISIBLE; }
+    public boolean getGlobalVisibleRect(android.graphics.Rect out) {
+        out.left=l;out.top=t;out.right=r;out.bottom=b;return isShown()&&!out.isEmpty();
+    }
     public int getWidth()""")
 SOURCES["dev/weliquid/xposed/XposedBridge.java"] = SOURCES["dev/weliquid/xposed/XposedBridge.java"].replace(
     "    public static void hookAllMethods", "    public static void hookMethod(Member method, XC_MethodHook callback) {\n"
@@ -155,9 +162,27 @@ public class e9 extends MessageFields {
 }""",
 })
 
+runpy.run_path(str(Path(__file__).with_name("file_icon_doubles.py")))["add_file_icons"](SOURCES)
+SOURCES["android/widget/ImageView.java"] = SOURCES["android/widget/ImageView.java"].rstrip()[:-1] + """
+    private android.graphics.drawable.Drawable drawable;
+    public void setImageDrawable(android.graphics.drawable.Drawable value){drawable=value;}
+    public android.graphics.drawable.Drawable getDrawable(){return drawable;}
+}"""
+SOURCES["com/tencent/mm/ui/chatting/viewitems/mvvmview/FileCard.java"] = """package com.tencent.mm.ui.chatting.viewitems.mvvmview;
+public class FileCard extends android.view.ViewGroup {
+    public String i;
+    public Object o;
+    public int q, reads;
+    public final android.widget.ImageView icon;
+    public FileCard(android.content.Context c){super(c);icon=new android.widget.ImageView(c);}
+    public FileCard getViewModel(){reads++;return this;}
+    public FileCard getHolder(){return this;}
+    public android.widget.ImageView g(){return icon;}
+}"""
 for name in ("ChattingUrlMvvmView", "ChattingNewFileMvvmView", "ChattingFileMvvmView", "ChattingImgMvvmView", "ChattingEmojiMvvmView"):
+    parent = "FileCard" if name.endswith("FileMvvmView") else "android.view.ViewGroup"
     SOURCES[f"com/tencent/mm/ui/chatting/viewitems/mvvmview/{name}.java"] = f'''package com.tencent.mm.ui.chatting.viewitems.mvvmview;
-public class {name} extends android.view.ViewGroup {{public {name}(android.content.Context context){{super(context);}}}}'''
+public class {name} extends {parent} {{public {name}(android.content.Context context){{super(context);}}}}'''
 
 for name in ("RTChattingEmojiView", "RTChattingEmojiViewFrom", "RTChattingEmojiViewTo"):
     SOURCES[f"com/tencent/mm/pluginsdk/ui/emoji/{name}.java"] = f'''package com.tencent.mm.pluginsdk.ui.emoji;
@@ -183,6 +208,8 @@ def main():
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageGrouping.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/HeaderButtonRipple.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageCards.java",
+                    ROOT / "app/src/main/java/dev/weliquid/feature/FileIcon.java",
+                    ROOT / "app/src/main/java/dev/weliquid/feature/FileIconData.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageDirection.java",
                     ROOT / "scripts/tests/chat-avatar-grouping/ChatAvatarGroupingChecks.java",
                     ROOT / "scripts/tests/chat-avatar-grouping/ChatMessageCardsChecks.java"]

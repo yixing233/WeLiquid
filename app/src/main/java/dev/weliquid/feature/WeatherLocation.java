@@ -108,7 +108,7 @@ final class WeatherLocation {
         MAIN.post(() -> {
             if (job.cancelled) return;
             if (!LocationPrivacy.isEnabled()) { finish(job, callback, null, "请先开启联网数据"); return; }
-            if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != 0) {
+            if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 finish(job, callback, null, "请在系统设置中允许微信使用精确位置，再重试定位"); return;
             }
             LocationManager manager = (LocationManager) app.getSystemService(Context.LOCATION_SERVICE);

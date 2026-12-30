@@ -95,7 +95,7 @@ public class View implements ViewParent {
   public float getTranslationX(){return translationX;} public void setTranslationX(float value){translationX=value;}
   public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}
   private Rect clipBounds;public Rect getClipBounds(){return clipBounds==null?null:new Rect(clipBounds);}public void setClipBounds(Rect value){clipBounds=value==null?null:new Rect(value);}
- private boolean focusable,focusableInTouchMode,laidOut;public boolean isFocusable(){return focusable;}public void setFocusable(boolean value){focusable=value;}public boolean isFocusableInTouchMode(){return focusableInTouchMode;}public void setFocusableInTouchMode(boolean value){focusableInTouchMode=value;}public boolean isLaidOut(){return laidOut;}
+ private boolean focusable,focusableInTouchMode,laidOut;public boolean isFocusable(){return focusable;}public void setFocusable(boolean value){focusable=value;}public boolean isFocusableInTouchMode(){return focusableInTouchMode;}public void setFocusableInTouchMode(boolean value){focusableInTouchMode=value;}public boolean isLaidOut(){return laidOut;}public boolean isInLayout(){return false;}
  public void layout(int left,int top,int right,int bottom){l=left;t=top;r=right;b=bottom;laidOut=true;onLayout(left,top,right,bottom);} protected void onLayout(int l,int t,int r,int b){} public int getWidth(){return r-l;} public int getHeight(){return b-t;}
  public void measure(int width,int height){onMeasure(width,height);} protected void onMeasure(int width,int height){setMeasuredDimension(resolveSize(400,width),resolveSize(60,height));}
  protected final void setMeasuredDimension(int width,int height){measuredWidth=width;measuredHeight=height;}public int getMeasuredWidth(){return measuredWidth;}public int getMeasuredHeight(){return measuredHeight;}
@@ -206,6 +206,16 @@ public class ChatGlassSurface extends android.graphics.drawable.Drawable {
  public static int blurRadiusDp(int value){return 8;}
  public static final java.util.List<Integer> drawnRegions=new java.util.ArrayList<>();
  public void drawRegion(android.graphics.Canvas canvas,int regionId){drawnRegions.add(regionId);draw(canvas);}
+ public static boolean batchRow;
+ public boolean drawRow(android.graphics.Canvas canvas,Object... args){return batchRow;}
+ public boolean drawToolbar(android.graphics.Canvas canvas,android.graphics.RectF[] chips,int count){return false;}
+ public void pinnedStack(float minBlur,Runnable redraw){}
+ public ChatGlassSurface sharedSource;
+ public Runnable redrawCards;
+ public void pinnedSource(ChatGlassSurface owner){sharedSource=owner;}
+ public void cardRedraw(Runnable redraw){redrawCards=redraw;}
+ public int[] insets;
+ public void cardInsets(int l,int t,int r,int b){insets=new int[]{l,t,r,b};}
  public void configure(int color,float radius,float density,boolean dark,int mode,int blur){this.color=color;this.radius=radius;this.density=density;this.dark=dark;this.mode=mode;glassBlur=blur;}
  public void stop(){stops++;}
 }
@@ -274,7 +284,19 @@ public float getAnimatedFraction(){return fraction;}public void start(){running=
 public void frame(float value){if(!running)return;fraction=value;listener.onAnimationUpdate(this);if(value>=1)running=false;}
 }''',
     "android/widget/EditText.java": r'''package android.widget;
-public class EditText extends android.view.View {public EditText(android.content.Context c){super(c);}}''',
+public class EditText extends TextView {
+ public EditText(android.content.Context c){super(c);}
+ public int paddingWrites;
+ private boolean relative;
+ @Override public void setPadding(int l,int t,int r,int b){super.setPadding(l,t,r,b);paddingWrites++;relative=false;}
+ public boolean isPaddingRelative(){return relative;}
+ public void setPaddingRelative(int start,int t,int end,int b){
+  if(getLayoutDirection()==LAYOUT_DIRECTION_RTL)setPadding(end,t,start,b);else setPadding(start,t,end,b);
+  relative=true;
+ }
+ public int getCompoundPaddingLeft(){return getPaddingLeft();}
+ public int getCompoundPaddingRight(){return getPaddingRight();}
+}''',
     "android/graphics/drawable/ColorDrawable.java": r'''package android.graphics.drawable;
 public class ColorDrawable extends Drawable {private final int color;public ColorDrawable(int value){color=value;}public int getColor(){return color;}}''',
     "androidx/recyclerview/widget/p2.java": r'''package androidx.recyclerview.widget;
@@ -343,6 +365,9 @@ public class StateListDrawable extends Drawable {}'''
 SOURCES["android/graphics/Canvas.java"] = r'''package android.graphics;
 public class Canvas {
  public final java.util.List<RectF> rects=new java.util.ArrayList<>();
+ public final java.util.List<Float> radii=new java.util.ArrayList<>();
+ public float dx,dy;
+ public void translate(float x,float y){dx+=x;dy+=y;}
  public final java.util.List<Integer> colors=new java.util.ArrayList<>();
  public final java.util.List<float[]> circles=new java.util.ArrayList<>();
  public final java.util.List<Integer> circleColors=new java.util.ArrayList<>();
@@ -354,7 +379,7 @@ public class Canvas {
  public void clipPath(Path p){}
  public void drawCircle(float cx,float cy,float r,Paint p){circles.add(new float[]{cx,cy,r});circleColors.add(p.getColor());}
  public void drawPath(Path path,Paint paint){pathColors.add(paint.getColor());}
- public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r));colors.add(p==null?0:p.getColor());}
+ public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy));radii.add(rx);colors.add(p==null?0:p.getColor());}
 }'''
 SOURCES["android/graphics/Color.java"] = r'''package android.graphics;
 public class Color {
@@ -376,7 +401,6 @@ public class RectF {
  public float centerX(){return (left+right)/2f;}
  public float centerY(){return (top+bottom)/2f;}
  public void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
- public void setEmpty(){set(0,0,0,0);}
  public void set(RectF o){if(o!=null){left=o.left;top=o.top;right=o.right;bottom=o.bottom;}}
  public boolean isEmpty(){return left>=right||top>=bottom;}
 }'''
@@ -495,6 +519,7 @@ final class LiquidGlassDecoration {
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public int getHeight(){return b-t;}",
     "public int getHeight(){return b-t;}public boolean layoutRequested,clickable,pressed;public int scrollY;public int getScrollY(){return scrollY;}public int getTop(){return t;}"
+    "public void offsetTopAndBottom(int dy){t+=dy;b+=dy;}"
     "private android.graphics.drawable.Drawable foreground;"
     "public android.graphics.drawable.Drawable getForeground(){return foreground;}"
     "public void setForeground(android.graphics.drawable.Drawable fg){foreground=fg;}"
@@ -504,7 +529,7 @@ SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public float getScaleX(){return scaleX;}public void setScaleX(float v){scaleX=v;}"
     "public float getScaleY(){return scaleY;}public void setScaleY(float v){scaleY=v;}"
     "public boolean isClickable(){return clickable;}public boolean isPressed(){return pressed;}"
-    "public boolean isLayoutRequested(){return layoutRequested;}public boolean isInLayout(){return false;}public void postInvalidateOnAnimation(){}"
+    "public boolean isLayoutRequested(){return layoutRequested;}public void postInvalidateOnAnimation(){}"
     "public void getDrawingRect(Rect out){out.left=0;out.top=0;out.right=getWidth();out.bottom=getHeight();}")
 SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].replace(
     " // These are footer-private",
@@ -581,9 +606,6 @@ def main():
             classes = temp / variant / "classes"
             classes.mkdir(parents=True)
             variant_sources = dict(SOURCES)
-            variant_sources["dev/weliquid/feature/QuoteFooterMotion.java"] = (
-                "package dev.weliquid.feature; final class QuoteFooterMotion {"
-                "static float growth(android.view.View footer){return 1f;}static void position(android.view.View footer){}}")
             variant_sources["android/view/View.java"] = variant_sources["android/view/View.java"].replace(
                 "public boolean isClickable(){return clickable;}",
                 "public boolean isClickable(){return clickable;}public void invalidate(){outlines++;}"
@@ -614,7 +636,7 @@ def main():
                           FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
                           FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java",
-                          FEATURE / "LayoutSafeUpdate.java"]
+                          FEATURE / "ChatBottomScroll.java", FEATURE / "QuoteFooterCard.java", FEATURE / "LayoutSafeUpdate.java"]
             if variant == "pre-fix-observe":
                 current = real.read_text(encoding="utf-8")
                 start = current.index("    private static void observe(View footer) {")

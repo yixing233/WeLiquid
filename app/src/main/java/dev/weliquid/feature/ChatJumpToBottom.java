@@ -18,6 +18,7 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
     private static final WeakHashMap<View, WeakReference<ChatJumpToBottom>> active = new WeakHashMap<>();
     private static boolean enabled;
     private final View list;
+    private final ChatBottomScroll scroll;
     private final FrameLayout host;
     private final View button;
     private final View footer;
@@ -58,6 +59,7 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
 
     private ChatJumpToBottom(View list, FrameLayout host) {
         this.list = list;
+        scroll = new ChatBottomScroll(list);
         this.host = host;
         footer = FloatingChatFooterFeature.visibleFooter(list.getRootView());
         boolean dark = SettingsTheme.isDark(list.getContext());
@@ -131,16 +133,10 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
 
     private void jump() {
         try {
-            Object manager = ChatFooterOverlay.method(list.getClass(), "getLayoutManager").invoke(list);
-            int count = (int) ChatFooterOverlay.method(list.getClass(), "getCount").invoke(list);
-            if (manager == null || count == 0) return;
-            int last = ChatFooterOverlay.field(manager.getClass(), "h").getBoolean(manager) ? 0 : count - 1;
-            // Native smooth scrolling keeps every intervening message in the travel.
-            // The tail decoration participates in its final alignment above the input card.
-            ChatFooterOverlay.method(list.getClass(), "c1", int.class).invoke(list, last);
+            if (!scroll.start()) return;
             movedAway = false;
             hide();
-        } catch (ReflectiveOperationException ignored) {
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
             android.widget.Toast.makeText(list.getContext(), "未能定位最新消息", android.widget.Toast.LENGTH_SHORT).show();
         }
     }
@@ -153,6 +149,7 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
     }
 
     private void remove() {
+        scroll.cancel();
         hide();
         list.removeOnAttachStateChangeListener(this);
         active.remove(list);

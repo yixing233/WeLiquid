@@ -14,6 +14,11 @@ public final class FeatureBootstrapChecks {
         ClassLoader selected = attached ? new ClassLoader(load.classLoader) { } : load.classLoader;
         if (attached) context.loader = selected;
         FeatureBootstrap.init(load, context);
+        check(FeatureBootstrap.isInitialized(), "Activation reflects the current process");
+        for (String feature : java.util.List.of("recall", "reply")) {
+            Object[] init = BootstrapDoubles.arguments.get(feature);
+            check(init[0] == selected && init[1] == context, "Message features use selected host loader and context");
+        }
         check(BootstrapDoubles.calls.equals(BootstrapDoubles.ORDER),
                 "Every feature initializes once, in order, despite earlier Throwable/Error");
         check(BootstrapDoubles.arguments.get("resolver")[0] == load

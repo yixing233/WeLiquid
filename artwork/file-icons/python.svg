@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="py pyw pyi ipynb">
+  <path fill="#3778AE" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M18 19V17Q18 14 24 14Q30 14 30 17V22Q30 25 27 25H21Q16 25 16 31H15Q12 31 12 25Q12 21 15 21H24V19ZM20 17a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0M30 33V35Q30 38 24 38Q18 38 18 35V30Q18 27 21 27H27Q32 27 32 21H33Q36 21 36 27Q36 31 33 31H24V33ZM25.7 35a1.15 1.15 0 1 0 2.3 0a1.15 1.15 0 1 0-2.3 0"/>
+</svg>

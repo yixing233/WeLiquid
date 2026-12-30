@@ -1,25 +1,25 @@
 package android.widget;
 
-public class ImageView extends android.view.View {
-    private android.graphics.drawable.Drawable drawable;
-    private int imageAlpha = 255;
-    private boolean colorModified;
-    public android.graphics.drawable.Drawable getDrawable() { return drawable; }
-    public void setImageDrawable(android.graphics.drawable.Drawable value) {
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+
+public class ImageView extends android.view.View implements Drawable.Callback {
+    private Drawable drawable;
+    public Drawable getDrawable() { return drawable; }
+    public void setImageDrawable(Drawable value) {
+        if (drawable == value) return;
         if (drawable != null) drawable.setCallback(null);
         drawable = value;
         if (value != null) {
             value.setCallback(this);
             value.setBounds(0, 0, width, height);
-            if (colorModified) value.setAlpha(imageAlpha);
         }
     }
-    public void setImageAlpha(int value) {
-        imageAlpha = value & 255;
-        colorModified = true;
-        if (drawable != null) drawable.setAlpha(imageAlpha);
+    @Override public void invalidateDrawable(Drawable who) { invalidate(); }
+    @Override public void scheduleDrawable(Drawable who, Runnable task, long when) {
+        postDelayed(task, Math.max(0L, when - SystemClock.uptimeMillis()));
     }
-    public int getImageAlpha() { return imageAlpha; }
+    @Override public void unscheduleDrawable(Drawable who, Runnable task) { removeCallbacks(task); }
     public int getPaddingLeft() { return 0; }
     public int getPaddingTop() { return 0; }
     public android.graphics.Matrix getImageMatrix() { return matrix; }

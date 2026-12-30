@@ -21,6 +21,12 @@ import dev.weliquid.xposed.XposedBridge;
 
 /** Decoration of the native media/card shells; message contents and actions remain host-owned. */
 final class ChatMessageCards {
+    private static final int MESSAGE_SHELL = 0x7f090f51;
+    private static final int VOICE_CONTAINER = 0x7f0910b4;
+    private static final int IMAGE_ENTRY = 0x7f090f5c;
+    private static final int STICKER_PIXELS = 0x7f091c52;
+    private static final int AVATAR_SLOT = 0x7f090f43;
+    private static final int IMAGE_COLUMN = 0x7f096d11;
     static final String KEY_IMAGES = "chat_message_images_rounded";
     static final String KEY_CARDS = "chat_message_cards_enabled";
     static final String KEY_CORNER = "chat_message_cards_corner_dp";
@@ -83,7 +89,7 @@ final class ChatMessageCards {
         if (state != null && (target == null || state.owner.get() != target)) { layoutChanged = restore(row); state = null; }
         if (target == null || target.getWidth() <= 0 || target.getHeight() <= 0) return layoutChanged;
         if (state == null) {
-            boolean image = target.getId() == 0x7f090f51 && hasImageParent(target);
+            boolean image = target.getId() == MESSAGE_SHELL && hasImageParent(target);
             state = new State(target, image, voice != null, sticker != null); STATES.put(row, state);
         }
         return state.apply(ChatMessageDirection.isOutgoing(target)) | layoutChanged;
@@ -127,7 +133,7 @@ final class ChatMessageCards {
         if(!(shell instanceof ViewGroup)||!(idle instanceof TextView)||playing==null
                 ||!"com.tencent.mm.ui.base.AnimImageView".equals(playing.getClass().getName())
                 ||idle.getParent()!=shell||playing.getParent()!=shell
-                ||!(shell.getParent() instanceof View)||((View)shell.getParent()).getId()!=0x7f0910b4)return null;
+                ||!(shell.getParent() instanceof View)||((View)shell.getParent()).getId()!=VOICE_CONTAINER)return null;
         if(visibleIn(shell,row))return shell;
         // Download/send placeholders are siblings of the normal surface, with their own width.
         for(int id:new int[]{0x7f0910b1,0x7f0910bd}){
@@ -146,7 +152,7 @@ final class ChatMessageCards {
     }
 
     static View findSticker(View row) {
-        View entry=row.findViewById(0x7f090f5c);
+        View entry=row.findViewById(IMAGE_ENTRY);
         if(entry==null||!visibleIn(entry,row))return null;
         View runtime=entry;
         if(named(entry,"ChattingEmojiMvvmView")&&entry instanceof ViewGroup){
@@ -158,7 +164,7 @@ final class ChatMessageCards {
             }
         }
         if(runtime==null||!stickerRuntime(runtime)||!visibleIn(runtime,row))return null;
-        View pixels=runtime.findViewById(0x7f091c52);
+        View pixels=runtime.findViewById(STICKER_PIXELS);
         return pixels!=null&&pixels.getParent()==runtime
                 &&pixels.getClass().getName().equals("com.tencent.mm.pluginsdk.ui.emoji.ChattingEmojiView")?runtime:null;
     }
@@ -169,7 +175,7 @@ final class ChatMessageCards {
     }
 
     static ViewGroup nativeBody(View row) {
-        View surface=nativeSurface(row),avatar=row.findViewById(0x7f090f43);
+        View surface=nativeSurface(row),avatar=row.findViewById(AVATAR_SLOT);
         if(surface==null||avatar==null||!(avatar.getParent() instanceof ViewGroup))return null;
         ViewGroup body=(ViewGroup)avatar.getParent();
         return visibleIn(surface,body)?body:null;
@@ -189,8 +195,8 @@ final class ChatMessageCards {
         if (view == null || view.getVisibility() != View.VISIBLE || depth > 14 || ++visited[0] > 160) return null;
         if (cards && (named(view,"ChattingUrlMvvmView") || named(view,"ChattingNewFileMvvmView") || named(view,"ChattingFileMvvmView"))) return view;
         if (images && named(view,"ChattingImgMvvmView")) {
-            View image = view.findViewById(0x7f090f5c);
-            View shell = view.findViewById(0x7f090f51);
+            View image = view.findViewById(IMAGE_ENTRY);
+            View shell = view.findViewById(MESSAGE_SHELL);
             if (image != null && shell instanceof ViewGroup && image.getParent() == shell) return shell;
         }
         if (view instanceof ViewGroup) {
@@ -212,6 +218,7 @@ final class ChatMessageCards {
         final WeakReference<View> owner;
         final boolean image, voice, sticker;
         final String material;
+        final FileIcon.Binding fileIcon;
         final WeakReference<View> pressTarget;
         final List<Cleared> cleared=new ArrayList<>();
         ViewOutlineProvider originalOutline;
@@ -245,6 +252,8 @@ final class ChatMessageCards {
 
         State(View view,boolean image,boolean voice,boolean sticker) {
             owner=new WeakReference<>(view);this.image=image;this.voice=voice;this.sticker=sticker;
+            fileIcon = named(view,"ChattingNewFileMvvmView") || named(view,"ChattingFileMvvmView")
+                    ? new FileIcon.Binding() : null;
             press=new HeaderButtonRipple(.97f,!sticker);
             material=voice?VOICE_MATERIAL:MATERIAL;
             View touch=voice&&view.getId()==VOICE_SHELL?view.findViewById(VOICE_IDLE):view;
@@ -258,6 +267,7 @@ final class ChatMessageCards {
 
         boolean apply(boolean nextOutgoing) {
             View view=owner.get();if(view==null)return false;
+            if(fileIcon!=null)fileIcon.syncCard(view);
             float density=view.getResources().getDisplayMetrics().density;
             boolean nextDark=SettingsTheme.isDark(view.getContext());
             float nextRadius=(voice?voiceCorner:sticker?stickerCorner:corner)*density;
@@ -316,11 +326,11 @@ final class ChatMessageCards {
             // Verified e1i/e1y host layouts: incoming image owns a 5dp left margin;
             // outgoing image strip owns a 5dp right margin inside the aligned content column.
             View target=imageView!=null&&named(imageView,"ChattingImgMvvmView")
-                    && column!=null&&column.getId()==0x7f096d11 ? (outgoing?strip:imageView) : null;
+                    && column!=null&&column.getId()==IMAGE_COLUMN ? (outgoing?strip:imageView) : null;
             if(sticker&&shell!=null){
                 // e1h/e1x and ut/wd put 5dp margins on the emoji entry itself.
                 target=imageView!=null&&named(imageView,"ChattingEmojiMvvmView")?imageView:shell;
-                if(target.getId()!=0x7f090f5c)target=null;
+                if(target.getId()!=IMAGE_ENTRY)target=null;
             }
             if(target==null||!(target.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)){
                 return restoreImageMargin();
@@ -380,6 +390,7 @@ final class ChatMessageCards {
         }
 
         boolean restore() {
+            if(fileIcon!=null)fileIcon.restore();
             View view=owner.get();
             boolean layoutChanged = restoreImageMargin();
             press.stop();press.setListener(null);

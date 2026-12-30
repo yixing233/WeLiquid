@@ -1,11 +1,9 @@
 package dev.weliquid.feature;
 
 import android.view.View;
+import android.view.ViewGroup;
 
 final class BubbleApply {
-    static boolean isPaymentCover(View view) {
-        if (view.getId() != 0x7f090f51) return false;
-        return (view.findViewById(0x7f0905a9) != null && view.findViewById(0x7f0905b6) != null)
-                || (view.findViewById(0x7f0905cb) != null && view.findViewById(0x7f0905ce) != null);
-    }
+    static final class PaymentCover extends ViewGroup { }
+    static boolean isPaymentCover(View view) { return view instanceof PaymentCover; }
 }

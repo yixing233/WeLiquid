@@ -52,6 +52,9 @@ import dev.weliquid.WexStore;
  * lists into inset grouped rounded cards adapting to Light/Dark mode and home wallpaper.
  */
 public final class DiscoverPageCards {
+    private static final int ENTERPRISE_TITLE_ID = 0x7f0908ed;
+    private static final int ENTERPRISE_ENTRIES_ID = 0x7f0915da;
+    private static final int ENTERPRISE_ITEM_ID = 0x7f091d6d;
     static final String KEY_CONTACTS_ENABLED = "contacts_cards_enabled";
     static final String KEY_ENABLED = "discover_cards_enabled";
     static final String KEY_ME_ENABLED = "me_cards_enabled";
@@ -362,11 +365,16 @@ public final class DiscoverPageCards {
         Object page = arguments.getClass().getMethod("getSerializable", String.class).invoke(arguments, "VAS_CLASS");
         if (!(page instanceof Class<?>)) return;
         Class<?> pageType = (Class<?>) page;
-        if (!isSettingsActivityName(pageType.getName(), isPreferenceType(pageType))) return;
+        boolean preview = NativeTopBarCards.isFilePreview(pageType.getName());
+        if (!preview && !isSettingsActivityName(pageType.getName(), isPreferenceType(pageType))) return;
         Object rawView = type.getMethod("getView").invoke(fragment);
         Object rawActivity = type.getMethod("getActivity").invoke(fragment);
         if (!(rawView instanceof View) || !(rawActivity instanceof Activity)) return;
         View view = (View) rawView;
+        if (preview) {
+            NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view, pageType.getName());
+            return;
+        }
         if ("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI".equals(pageType.getName())) {
             NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view);
         }
@@ -2037,11 +2045,11 @@ public final class DiscoverPageCards {
     // Its title and entries share a wrapper, with one native selector per entry.
     private static boolean styleEnterpriseSection(View section, float density, boolean dark,
                                                   boolean wallpaper, int inset) {
-        View title = section.findViewById(0x7f0908ed);
+        View title = section.findViewById(ENTERPRISE_TITLE_ID);
         if (title == null || !(title.getParent() instanceof ViewGroup wrapper)) return false;
-        View entries = wrapper.findViewById(0x7f0915da);
+        View entries = wrapper.findViewById(ENTERPRISE_ENTRIES_ID);
         if (!(entries instanceof ViewGroup rows) || rows.getParent() != wrapper
-                || rows.findViewById(0x7f091d6d) == null) return false;
+                || rows.findViewById(ENTERPRISE_ITEM_ID) == null) return false;
         if (wrapper != section) {
             ensureSavedContainer(section).addSubView(wrapper);
             clearBackgroundToTransparent(section);
@@ -2078,7 +2086,7 @@ public final class DiscoverPageCards {
             boolean isItem = settingsMode
                     ? ((flags[0] || hasInteractiveControl(sub)) && sub instanceof ViewGroup)
                     : (sub instanceof ViewGroup && ((flags[0] && flags[1])
-                            || (container.getId() == 0x7f0915da && sub.findViewById(0x7f091d6d) != null)));
+                            || (container.getId() == ENTERPRISE_ENTRIES_ID && sub.findViewById(ENTERPRISE_ITEM_ID) != null)));
             if ((h <= 0 || h >= minRowH) && isItem) {
                 itemChildren.add(sub);
             } else if (!settingsMode && flags[0] && !flags[1]) {

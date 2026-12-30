@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="java class">
+  <path fill="#D95D42" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M14 22H32Q39 22 36.4 29Q35.1 32 30.1 32Q28 35 22 35Q14 35 14 26ZM31 25L30.6 29Q34 29 34 26Q34 25 31 25ZM13 36.5H34Q34 39 30 39H17Q13 39 13 36.5ZM21 20Q15 16 23 11Q20 15 22 16Q24 18 21 20ZM26 20Q23 17 29 14Q27 16 28 18Q28 19 26 20Z"/>
+</svg>

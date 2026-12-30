@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.h3;
 public final class ChatFooterOverlayChecks {
     private static int assertions;
     public static void main(String[] args) throws Throwable {
+        jumpToLatest();
         geometryAndRestoration();
         decorationLifecycle();
         listReplacementReleasesSpace();
@@ -28,7 +29,6 @@ public final class ChatFooterOverlayChecks {
         nativePanelOrderStillOverlays();
         messagesFollowVisibleArea();
         animatedTailKeepsAnchor();
-        quoteMeasurePreservesViewport();
         resizedImeDoesNotReserveTwice();
         linearPanelExpansion();
         panelShrinkKeepsBottomAnchored();
@@ -44,6 +44,7 @@ public final class ChatFooterOverlayChecks {
         initialCommitPreSeedsTailWithoutDrop();
         separatedFooterLayout();
         sendIconKeepsActionCapsuleWidth();
+        independentQuoteCard();
         voiceInputPanelStyle();
         System.out.println("GREEN phone footer integration: " + assertions + " assertions");
     }
@@ -332,25 +333,6 @@ public final class ChatFooterOverlayChecks {
         overlay.restore();
     }
 
-    private static void quoteMeasurePreservesViewport() {
-        Tree tree = new Tree();
-        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
-        for (int i = 0; i < 4; i++) overlay.apply(0, 0, 356, 10, 12, true);
-        check(overlay.applied != null, "quote measure starts with a committed floating footer");
-        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
-        int top = params.topMargin;
-        for (int height : new int[]{600, 472, 600, 472, 740, 472}) {
-            tree.footer.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-            overlay.afterMeasure();
-            check(tree.footer.getMeasuredHeight() + params.topMargin + params.bottomMargin == 0,
-                    "quote add/remove preserves weighted viewport in the same measurement: " + height);
-            check(params.topMargin == top && tree.footer.getLayoutParams() == params,
-                    "measurement keeps the visual anchor and never replaces layout params");
-        }
-        overlay.restore();
-    }
-
     private static void resizedImeDoesNotReserveTwice() {
         Tree tree = new Tree(); RecyclerView list = messageList(tree);
         ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
@@ -498,10 +480,16 @@ public final class ChatFooterOverlayChecks {
 
     private static void geometryAndRestoration() {
         Tree tree = new Tree();
+        View sendButton = new View(tree.row.getContext());
+        android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable();
+        sendButton.setBackground(ripple);
+        tree.row.addView(sendButton, new ViewGroup.LayoutParams(60, 60));
+        sendButton.layout(340, 40, 400, 100);
         ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
         check(!overlay.apply(0, 0, 356, 10, 12, true), "first geometry is only a candidate");
         check(!overlay.apply(0, 0, 356, 10, 12, true), "second matching pass is still settling");
         check(overlay.apply(0, 0, 356, 10, 12, true), "third pass commits geometry");
+        check(sendButton.getBackground() == ripple, "send button keeps its native press ripple");
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
         check(lp.topMargin == -126 && lp.bottomMargin == -346, "closed margins use the input band");
         check(472 + lp.topMargin + lp.bottomMargin == 0, "closed footer occupies no list layout slot");
@@ -1629,6 +1617,7 @@ public final class ChatFooterOverlayChecks {
         ColorDrawable editOrigBg = new ColorDrawable(0xFFFFFFFF);
         EditText edit = new EditText(ctx);
         edit.setBackground(editOrigBg);
+        edit.setPaddingRelative(6, 8, 0, 9);
         android.widget.TextView holdTalk = new android.widget.TextView(ctx);
         holdTalk.setText("按住 说话");
         holdTalk.setVisibility(View.GONE);
@@ -1636,6 +1625,7 @@ public final class ChatFooterOverlayChecks {
         centerWrap.addView(holdTalk, new ViewGroup.LayoutParams(204, 48));
         // Phone hierarchy: the speech-input action overlays the end of the editor.
         ViewGroup microphone = new ViewGroup(ctx);
+        microphone.setId(0x7f0910a3);
         android.widget.ImageView microphoneIcon = new android.widget.ImageView(ctx);
         microphoneIcon.setImageDrawable(new ColorDrawable(0xFF444444));
         microphone.addView(microphoneIcon, new ViewGroup.LayoutParams(24, 24));
@@ -1652,6 +1642,11 @@ public final class ChatFooterOverlayChecks {
         android.widget.ImageView plusIcon = new android.widget.ImageView(ctx);
         plusIcon.setImageDrawable(new ColorDrawable(0xFF333333));
         plusBtn.addView(plusIcon, new ViewGroup.LayoutParams(48, 48));
+        android.widget.TextView hiddenSend = new android.widget.TextView(ctx);
+        hiddenSend.clickable = true;
+        hiddenSend.setText("Send");
+        hiddenSend.setVisibility(View.GONE);
+        plusBtn.addView(hiddenSend, new ViewGroup.LayoutParams(64, 40));
 
         ColorDrawable sendOrigBg = new ColorDrawable(0xFF07C160);
         android.widget.TextView sendBtn = new android.widget.TextView(ctx);
@@ -1736,6 +1731,77 @@ public final class ChatFooterOverlayChecks {
         check(rr.left <= 274f && rr.right >= 354f,
                 "right capsule encloses both emoji and plus icons");
         check(pr.isEmpty(), "closed panel produces no extra card rect");
+        // Native icon views can be much smaller than their glass surfaces.
+        voiceBtn.layout(14, 16, 42, 44);
+        emojiBtn.layout(274, 16, 302, 44);
+        plusBtn.layout(314, 6, 366, 54);
+        voiceIcon.layout(0, 0, 28, 28);
+        emojiIcon.layout(0, 0, 28, 28);
+        plusIcon.layout(12, 10, 40, 38);
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        for (View button : new View[]{voiceBtn, emojiBtn, plusBtn}) {
+            check(button.getForeground() instanceof HeaderButtonRipple,
+                    "a hidden send sibling does not steal the plus button press");
+            HeaderButtonRipple feedback = (HeaderButtonRipple) button.getForeground();
+            feedback.setState(new int[]{android.R.attr.state_pressed});
+            sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+            android.graphics.Canvas iconCanvas = new android.graphics.Canvas();
+            feedback.draw(iconCanvas);
+            check(iconCanvas.rects.isEmpty() && iconCanvas.circles.isEmpty(),
+                    "native icon bounds do not clip or duplicate the press wave");
+            ChatGlassSurface.batchRow = button == emojiBtn;
+            android.graphics.Canvas glassCanvas = new android.graphics.Canvas();
+            sep.drawable().draw(glassCanvas);
+            ChatGlassSurface.batchRow = false;
+            check(glassCanvas.circles.size() == 1 && glassCanvas.rects.size() == 2,
+                    "one wave and rim on the glass, including the batched row path");
+            android.graphics.RectF hit = glassCanvas.rects.get(0);
+            float cx = button == voiceBtn ? 28f : button == emojiBtn ? 288f : 340f;
+            check(hit.centerX() == cx && hit.centerY() == 34f && hit.width() == hit.height()
+                            && hit.width() >= 38 && glassCanvas.radii.get(0) == hit.width() / 2,
+                    "each button has its own full circle centered on the icon");
+            check(button.getScaleX() < 1f, "press retains the icon spring");
+            feedback.setState(new int[]{});
+            sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+            android.graphics.Canvas idle = new android.graphics.Canvas();
+            sep.drawable().draw(idle);
+            check(button.getScaleX() == 1f && idle.circles.isEmpty(), "release clears the host wave");
+        }
+        voiceBtn.layout(4, 6, 52, 54);
+        emojiBtn.layout(264, 6, 312, 54);
+        plusBtn.layout(316, 6, 364, 54);
+        for (View icon : new View[]{voiceIcon, emojiIcon, plusIcon}) icon.layout(0, 0, 48, 48);
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(edit.getPaddingLeft() + 56 - cr.left >= 16 && edit.getPaddingLeft() + 56 - cr.left <= 19,
+                "large corner keeps first glyph and cursor inside the rounded edge");
+        check(edit.getPaddingRight() >= 56 && edit.getPaddingRight() <= 60,
+                "text ends before the embedded microphone without stacking corner and icon insets");
+        check(edit.getPaddingTop() == 8 && edit.getPaddingBottom() == 9 && edit.isPaddingRelative(),
+                "preserve native vertical alignment and relative padding");
+        int paddingWrites = edit.paddingWrites;
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(edit.paddingWrites == paddingWrites, "unchanged geometry does not request another text layout");
+        microphone.setVisibility(View.GONE);
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(cr.right - (260 - edit.getPaddingRight()) >= 16 && edit.getPaddingRight() < 30,
+                "hidden speech control releases its space while retaining rounded end clearance");
+        int roundLeft = edit.getPaddingLeft();
+        int roundRight = edit.getPaddingRight();
+        edit.layout(0, 0, 204, 96);
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(edit.getPaddingLeft() == roundLeft && edit.getPaddingRight() == roundRight,
+                "wrapping to a second line does not change horizontal text clearance");
+        edit.layout(0, 0, 80, 48);
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(edit.getWidth() - edit.getPaddingLeft() - edit.getPaddingRight() >= 64,
+                "small window keeps at least 64dp of text space when available");
+        edit.layout(0, 0, 204, 48);
+        sep.apply(footer, panel, false, null, 4, 8, 4, ChatGlassSurface.PLAIN, 0);
+        check(edit.getPaddingLeft() >= 6 && edit.getPaddingLeft() < roundLeft,
+                "smaller corners release excess padding without cutting into native insets");
+        edit.setPaddingRelative(edit.getPaddingLeft(), 8, 52, 9);
+        microphone.setVisibility(View.VISIBLE);
+        sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0);
         ChatGlassSurface.drawnRegions.clear();
         sep.drawable().draw(new android.graphics.Canvas());
         check(ChatGlassSurface.drawnRegions.equals(java.util.Arrays.asList(0, 1, 2)),
@@ -1754,6 +1820,7 @@ public final class ChatFooterOverlayChecks {
                 "separated style applies while green send button is visible");
         check(sendBtn.getBackground() instanceof FloatingFooterSeparatedStyle.SendIconDrawable,
                 "typing shows a circular send icon on the native button");
+        check(plusBtn.getForeground() == null, "switching to send removes the plus wave");
         check(sendBtn.isClickable() && "发送".contentEquals(sendBtn.getText())
                         && sendBtn.getCurrentTextColor() == 0 && sendBtn.getBackgroundTintList() == null,
                 "icon styling retains the native action label and click target without tinting the white glyph");
@@ -1802,6 +1869,10 @@ public final class ChatFooterOverlayChecks {
         check(sep.apply(footer, panel, false, null, 24, 8, 4, ChatGlassSurface.PLAIN, 0),
                 "voice hold mode preserves 3-pill separated geometry");
         check(!lr.isEmpty() && !cr.isEmpty() && !rr.isEmpty(), "voice mode renders left, center and right pills");
+        check(plusBtn.getForeground() instanceof HeaderButtonRipple,
+                "plus feedback rebinds after the send button disappears");
+        check(edit.getPaddingLeft() == 6 && edit.getPaddingRight() == 52,
+                "voice mode restores the latest host padding separately on each side");
         check(sendBtn.getBackground() == sendOrigBg && sendBtn.getTextColors() == sendText
                         && sendBtn.getBackgroundTintList() == sendTint,
                 "leaving send mode restores its native background and stateful colors");
@@ -1847,6 +1918,8 @@ public final class ChatFooterOverlayChecks {
                         && sendBtn.getBackgroundTintList() == sendTint && sendBtn.getForeground() == null,
                 "disabling separated style restores the currently visible native send button");
         check(edit.getBackground() == editOrigBg, "restore returns EditText original background");
+        check(edit.getPaddingLeft() == 6 && edit.getPaddingRight() == 52 && edit.isPaddingRelative(),
+                "leaving separated mode returns the native editor padding");
         check(row.getBackground() == rowOrigBg, "restore returns row original background");
         check(hairline.getVisibility() == View.VISIBLE, "restore returns divider visibility");
         check(panelLp.topMargin == 0 && !panel.getClipToOutline() && panel.getOutlineProvider() == null,
@@ -2028,6 +2101,111 @@ public final class ChatFooterOverlayChecks {
         ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
     }
 
+    private static void independentQuoteCard() throws Throwable {
+        android.content.Context ctx = new android.content.Context();
+        var root = new com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout(ctx);
+        ChatFooter footer = new ChatFooter(ctx);
+        var stack = new android.widget.LinearLayout(ctx);
+        ViewGroup row = new ViewGroup(ctx);
+        EditText edit = new EditText(ctx);
+        edit.setText("draft");
+        View left = new android.widget.ImageView(ctx), right = new android.widget.ImageView(ctx);
+        row.addView(left); row.addView(edit); row.addView(right);
+        var quote = new android.widget.LinearLayout(ctx);
+        quote.setId(0x7f09493c);
+        quote.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        var label = new android.widget.TextView(ctx);
+        label.setId(0x7f094939); label.setText("original message");
+        View cancel = new View(ctx); cancel.setId(0x7f09493b);
+        View media = new View(ctx); media.setId(0x7f094938);
+        quote.addView(label); quote.addView(media); quote.addView(cancel);
+        var original = new ColorDrawable(0xffeeeeee);
+        quote.setBackground(original);
+        stack.addView(row); stack.addView(quote);
+        footer.addView(stack);
+        root.addView(footer, new ViewGroup.MarginLayoutParams(400, -2));
+        root.layout(0, 0, 400, 1000);
+        root.attach();
+        class Layout {
+            void set(int editorHeight, int quoteHeight) {
+                int total = editorHeight + (quoteHeight > 0 ? 4 + quoteHeight : 0);
+                quote.setVisibility(quoteHeight == 0 ? View.GONE : View.VISIBLE);
+                footer.layout(0, 980 - total, 400, 990);
+                stack.layout(0, 0, 400, total);
+                row.layout(0, 0, 400, editorHeight);
+                left.layout(0, editorHeight - 48, 48, editorHeight);
+                edit.layout(56, 0, 344, editorHeight);
+                right.layout(352, editorHeight - 48, 400, editorHeight);
+                if (quoteHeight > 0) quote.layout(8, editorHeight + 4, 392, total);
+            }
+        }
+        Layout layout = new Layout();
+        layout.set(48, 0);
+        var store = dev.weliquid.WexStore.INSTANCE;
+        store.flags.put(FloatingChatFooterFeature.KEY_ENABLED, true);
+        store.strings.put(FloatingChatFooterFeature.KEY_STYLE, "INTEGRATED");
+        ChatGlassSurface.forced = ChatGlassSurface.LIQUID;
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        dev.weliquid.xposed.XposedBridge.constructed(footer);
+        for (int i = 0; i < 6; i++) footer.getViewTreeObserver().draw();
+        int closedMargin = ((ViewGroup.MarginLayoutParams)footer.getLayoutParams()).topMargin;
+        layout.set(48, 40);
+        footer.getViewTreeObserver().draw();
+        check(((ViewGroup.MarginLayoutParams)footer.getLayoutParams()).topMargin == closedMargin - 44,
+                "first measured quote reserves its own space before drawing");
+        check(edit.getPaddingLeft() == 0 && edit.getPaddingRight() == 0,
+                "integrated footer keeps native padding even when a quote is visible");
+        check(quote.getTop() == 0 && row.getTop() == 44 && row.getHeight() == 48
+                && row.getTop() + footer.getTop() == 932, "quote above the stationary input row with native gap");
+        check(quote.getBackground() instanceof ChatGlassSurface && quote.getBackground() != footer.getBackground()
+                && ((ChatGlassSurface)footer.getBackground()).insets[1] == 44, "integrated glass starts below independent preview");
+        ChatGlassSurface integrated = (ChatGlassSurface) footer.getBackground();
+        check(((ChatGlassSurface) quote.getBackground()).sharedSource == integrated && integrated.redrawCards != null,
+                "both cards share the existing footer backdrop");
+        check("draft".contentEquals(edit.getText()) && quote.findViewById(0x7f09493b) == cancel
+                && media.getParent() == quote && stack.removals == 0, "draft, media and native cancel target remain bound");
+        int writes = quote.backgroundWrites, layouts = quote.layouts;
+        for (int i = 0; i < 15; i++) footer.getViewTreeObserver().draw();
+        check(quote.getTop() == 0 && row.getTop() == 44 && writes == quote.backgroundWrites && layouts == quote.layouts,
+                "stable quote neither drifts nor requests new layout");
+        root.setTranslationY(-300);
+        footer.getViewTreeObserver().draw();
+        int[] quotePos = new int[2], inputPos = new int[2];
+        quote.getLocationOnScreen(quotePos); row.getLocationOnScreen(inputPos);
+        check(inputPos[1] == 632 && quotePos[1] == 588, "IME lift moves the quote and editor together exactly once");
+        root.setTranslationY(0);
+        layout.set(80, 60);
+        for (int i = 0; i < 5; i++) footer.getViewTreeObserver().draw();
+        check(quote.getTop() == 0 && row.getTop() == 64 && row.getHeight() == 80
+                && footer.getTop() + row.getTop() + row.getHeight() == 980, "long preview and multiline draft retain the bottom anchor");
+        store.strings.put(FloatingChatFooterFeature.KEY_STYLE, "SEPARATED");
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        layout.set(48, 40);
+        for (int i = 0; i < 6; i++) footer.getViewTreeObserver().draw();
+        check(footer.getBackground() instanceof FloatingFooterSeparatedStyle.SeparatedDrawable, "separated style still active with quote");
+        var field = FloatingFooterSeparatedStyle.SeparatedDrawable.class.getDeclaredField("centerRect");
+        field.setAccessible(true);
+        android.graphics.RectF center = (android.graphics.RectF) field.get(footer.getBackground());
+        check(center.top >= 40 && center.height() <= 48 && quote.getWidth() == 384
+                && quote.getBackground() instanceof ChatGlassSurface, "quote keeps its full width outside the center pill");
+        ChatGlassSurface separated = ((ChatGlassSurface) quote.getBackground()).sharedSource;
+        check(integrated.redrawCards == null && separated != null && separated != integrated && separated.redrawCards != null,
+                "switching styles moves the shared redraw callback to the current footer");
+        layout.set(48, 0);
+        for (int i = 0; i < 5; i++) footer.getViewTreeObserver().draw();
+        check(quote.getBackground() == original && row.getTop() == 0
+                && ((ViewGroup.MarginLayoutParams)footer.getLayoutParams()).topMargin == closedMargin,
+                "cancelling removes the quote reservation and restores the host background");
+        check(separated.redrawCards == null, "no quote redraws after cancellation");
+        layout.set(48, 40);
+        for (int i = 0; i < 5; i++) footer.getViewTreeObserver().draw();
+        store.flags.put(FloatingChatFooterFeature.KEY_ENABLED, false);
+        FloatingChatFooterFeature.refresh(); android.os.Handler.drain();
+        check(row.getTop() == 0 && quote.getTop() == 52 && quote.getBackground() == original,
+                "disabling the feature restores native positions without losing the quote");
+        ChatGlassSurface.forced = ChatGlassSurface.PLAIN;
+    }
+
     private static final class Tree {
         final com.tencent.mm.pluginsdk.ui.chat.ChattingScrollLayout root;
         final ChatFooter footer;
@@ -2052,6 +2230,77 @@ public final class ChatFooterOverlayChecks {
             row.setBackground(original); panel.setVisibility(View.GONE);
             root.attach();
         }
+    }
+
+    private static class JumpList extends View {
+        final JumpLayout layout = new JumpLayout();
+        int count = 50000, state = 2, stops, instant, animated, snapped = -1;
+        JumpList() {
+            super(new android.app.Activity());
+            getResources().getDisplayMetrics().density = 1;
+            layout(0,0,400,800);
+            setPadding(0,100,0,20);
+            attach();
+        }
+        public Object getLayoutManager() { return layout; }
+        public int getCount() { return count; }
+        public int getScrollState() { return state; }
+        public void f1() { state = 0; stops++; }
+        public void a1(int index) { snapped = index; }
+        @Override public void scrollBy(int x, int y) { instant += y; }
+        public void smoothScrollBy(int x, int y) { animated += y; }
+    }
+
+    private static final class JumpLayout {
+        boolean h;
+        int index = -1, offset, decoratedBottom;
+        View tail;
+        public void P(int position, int distance) { index = position; offset = distance; }
+        public View findViewByPosition(int position) { return tail; }
+        public void getDecoratedBoundsWithMargins(View view, Rect bounds) { bounds.bottom = decoratedBottom; }
+    }
+
+    private static void jumpToLatest() throws Exception {
+        JumpList far = new JumpList();
+        ChatBottomScroll jump = new ChatBottomScroll(far);
+        check(jump.start() && far.stops == 1 && far.layout.index == 49999 && far.layout.offset == 608,
+                "stop a fling and skip straight to the final row in a long history");
+        check(far.animated == 0 && far.instant == 0, "wait for actual decorated height");
+        far.layout.tail = far;
+        far.layout.decoratedBottom = 3780;
+        far.getViewTreeObserver().draw();
+        far.getViewTreeObserver().draw();
+        check(far.instant == 2928 && far.animated == 72 && far.getViewTreeObserver().listeners.isEmpty(),
+                "very tall tail including footer inset animates only the final 72dp once");
+        JumpList near = new JumpList();
+        near.layout.tail = near;
+        near.layout.decoratedBottom = 807;
+        check(new ChatBottomScroll(near).start() && near.instant == 0 && near.animated == 27
+                        && near.layout.index == -1, "nearby tail keeps the short native motion");
+        JumpList reverse = new JumpList();
+        reverse.layout.h = true;
+        new ChatBottomScroll(reverse).start();
+        check(reverse.layout.index == 0 && reverse.layout.offset == -72, "reverse list anchors from the bottom");
+        reverse.layout.tail = reverse;
+        reverse.layout.decoratedBottom = 852;
+        reverse.getViewTreeObserver().draw();
+        check(reverse.animated == 72 && reverse.instant == 0, "reverse list scrolls toward newer messages");
+        JumpList changed = new JumpList();
+        new ChatBottomScroll(changed).start();
+        changed.count++;
+        changed.getViewTreeObserver().draw();
+        check(changed.snapped == 50000, "new arrival during jump uses the latest adapter position");
+        JumpList interrupted = new JumpList();
+        ChatBottomScroll control = new ChatBottomScroll(interrupted);
+        control.start();
+        interrupted.state = 1;
+        interrupted.getViewTreeObserver().draw();
+        check(interrupted.snapped == -1 && interrupted.animated == 0, "a native drag takes priority");
+        control.start();
+        control.cancel();
+        check(interrupted.getViewTreeObserver().listeners.isEmpty(), "release removes the pending alignment");
+        interrupted.count = 0;
+        check(!control.start(), "empty history ignores the jump");
     }
 
     private static void check(boolean value, String message) {

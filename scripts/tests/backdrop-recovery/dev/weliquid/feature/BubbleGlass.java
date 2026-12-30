@@ -3,7 +3,7 @@ import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.View;
-import android.view.Choreographer;
+import android.view.animation.AnimationUtils;
 import android.widget.ImageView;
 import java.lang.ref.WeakReference;
 final class BubbleGlass {
@@ -21,7 +21,8 @@ final class BubbleGlass {
         }
     }
     static Source wallpaper = new Source();
-    static Source findSource(View bubble) { return wallpaper; }
+    static int lookups;
+    static Source findSource(View bubble) { lookups++; return wallpaper; }
     static BubbleSourceStamp stamp(Source source, View view) {
         return new BubbleSourceStamp(view, source.drawable, new int[]{view.width, view.height});
     }

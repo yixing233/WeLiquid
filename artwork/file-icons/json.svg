@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="json jsonl jsonc json5 geojson ndjson">
+  <path fill="#D89A27" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M21 15V18H19Q17.5 18 17.5 20V23Q17.5 25 15.4 26Q17.5 27 17.5 29V32Q17.5 34 19 34H21V37H18Q14 37 14 32V30Q14 27.5 11 27.5V24.5Q14 24.5 14 22V20Q14 15 18 15ZM27 15H30Q34 15 34 20V22Q34 24.5 37 24.5V27.5Q34 27.5 34 30V32Q34 37 30 37H27V34H29Q30.5 34 30.5 32V29Q30.5 27 32.6 26Q30.5 25 30.5 23V20Q30.5 18 29 18H27Z"/>
+</svg>

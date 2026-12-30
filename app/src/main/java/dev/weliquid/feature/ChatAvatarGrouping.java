@@ -23,7 +23,6 @@ final class ChatAvatarGrouping {
     // WeChat 8.0.76 chat row: bk1 is the sender avatar, br1 is the time label.
     private static final int AVATAR = 0x7f090f40;
     private static final int TIME_LABEL = 0x7f091092;
-    private static final int MESSAGE_BODY = 0x7f090f58; // bkj, excludes the time label
     private static final int AVATAR_SLOT = 0x7f090f43; // bk4, includes avatar touch and overlay views
     private static final int[] BUBBLE_IDS = {0x7f090f5b, 0x7f090f51, 0x7f090f5c}; // bkl, bkg, bkm
     private static final WeakHashMap<View, Boolean> HIDDEN = new WeakHashMap<>();
@@ -35,25 +34,37 @@ final class ChatAvatarGrouping {
 
     private ChatAvatarGrouping() { }
 
+    // Only a registered, visible chat list can own a swipe. Overlapping lists during a
+    // conversation transition are ambiguous, so let the host handle that gesture.
+    static ViewGroup listAt(View root, int x, int y, android.graphics.Rect bounds) {
+        ViewGroup hit = null;
+        for (ViewGroup list : WATCHED.keySet()) {
+            if (list == null || !list.isShown() || list.getAlpha() == 0 || list.getRootView() != root
+                    || !list.getGlobalVisibleRect(bounds) || !bounds.contains(x, y)) continue;
+            if (hit != null) return null;
+            hit = list;
+        }
+        return hit;
+    }
+
     /**
      * The normal message holder uses bk1, while a few group/media holders in 8.0.76
      * inflate the same avatar into a different generated id. Prefer the stable id and
      * then resolve the avatar from its touch slot so those members are included too.
      */
     private static View findAvatar(View row) {
-        View fixed = row == null ? null : row.findViewById(AVATAR);
+        if (row == null) return null;
+        View fixed = row.findViewById(AVATAR);
         if (fixed instanceof ImageView && (fixed.isShown() || HIDDEN.containsKey(fixed))) return fixed;
-        View slot = row == null ? null : row.findViewById(AVATAR_SLOT);
-        View candidate = avatarIn(slot, 0, row == null ? 1f
-                : row.getResources().getDisplayMetrics().density);
-        if (candidate != null) return candidate;
-        View body = row == null ? null : row.findViewById(MESSAGE_BODY);
-        return avatarIn(body, 0, row == null ? 1f
-                : row.getResources().getDisplayMetrics().density);
+        // Body thumbnails can match the avatar dimensions too.
+        return avatarIn(row.findViewById(AVATAR_SLOT), 0, row.getResources().getDisplayMetrics().density);
     }
 
     private static View avatarIn(View view, int depth, float density) {
-        if (view == null || depth > 5 || view.getVisibility() != View.VISIBLE) return null;
+        if (view == null || depth > 5) return null;
+        // Grouping can collapse the slot to zero height after hiding its avatar.
+        if (view.getVisibility() == View.INVISIBLE && HIDDEN.containsKey(view)) return view;
+        if (view.getVisibility() != View.VISIBLE) return null;
         if (view instanceof ImageView && view.getWidth() > 0 && view.getHeight() > 0) {
             int min = Math.round(20f * density), max = Math.round(96f * density);
             if (view.getWidth() >= min && view.getHeight() >= min
@@ -484,13 +495,19 @@ final class ChatAvatarGrouping {
                 if (position < 0 || position >= size) restoreAvatar(row);
                 else visibleRows.put(position, row);
             }
+            int lastPosition = -2;
+            boolean lastNext = false;
             for (int i = 0; i < visibleRows.size(); i++) {
                 int position = visibleRows.keyAt(i);
                 View row = visibleRows.valueAt(i);
                 View avatar = findAvatar(row);
                 boolean hasAvatar=avatar instanceof ImageView && (avatar.getVisibility()==View.VISIBLE || HIDDEN.containsKey(avatar));
                 boolean next=hasAvatar && continuesWithNext(adapter,position,size);
-                boolean previous=hasAvatar && continuesWithNext(adapter,position-1,size);
+                // Adjacent visible rows share the same time-label and sender boundary.
+                boolean previous = hasAvatar && (position == lastPosition + 1
+                        ? lastNext : continuesWithNext(adapter, position - 1, size));
+                lastPosition = hasAvatar ? position : -2;
+                lastNext = next;
                 if(hasAvatar)setHidden(avatar,grouping && next);
                 boolean rowChanged=ChatMessageGrouping.apply(row,previous,next,hasAvatar && HIDDEN.containsKey(avatar));
                 layoutChanged|=rowChanged;

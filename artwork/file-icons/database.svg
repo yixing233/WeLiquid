@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="sql db db3 sqlite sqlite3 mdb">
+  <path fill="#4975AF" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M14 19C14 13 34 13 34 19C34 25 14 25 14 19ZM14 23Q24 29 34 23V27Q24 34 14 27ZM14 30Q24 36 34 30V34Q24 41 14 34Z"/>
+</svg>

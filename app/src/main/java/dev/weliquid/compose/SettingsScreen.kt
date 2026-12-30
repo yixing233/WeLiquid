@@ -210,7 +210,7 @@ private fun PendingBar(onRestart: () -> Unit) {
 
 @Composable
 private fun Overview(state: SettingsState, list: LazyListState, actions: RowActions, top: Dp) {
-    val groups = settingsGroups(state)
+    val groups = state.groups
     LazyColumn(
         Modifier.fillMaxSize(),
         state = list,
@@ -260,6 +260,11 @@ private fun StatusCard(state: SettingsState) {
 
 /** Overview icon per feature page (Lucide, ISC). Unknown ids simply render without an icon. */
 private fun pageIcon(id: String): ImageVector? = when (id) {
+    "message_actions" -> LucideIcons.Quote
+    "notification_replies" -> LucideIcons.MessageCircleCheck
+    "conversation_cards" -> LucideIcons.Layers
+    "moments" -> LucideIcons.Aperture
+    "menus" -> LucideIcons.SquareMenu
     "top_bar" -> LucideIcons.PanelTop
     "bottom_bar" -> LucideIcons.PanelBottom
     "discover_cards" -> LucideIcons.LayoutGrid
@@ -272,7 +277,7 @@ private fun pageIcon(id: String): ImageVector? = when (id) {
     "chat_footer" -> LucideIcons.Keyboard
     "bubble" -> LucideIcons.MessageCircle
     "chat_message_appearance" -> LucideIcons.Palette
-    MATERIAL_PAGE -> LucideIcons.Layers
+    MATERIAL_PAGE -> LucideIcons.Sparkles
     "component_materials" -> LucideIcons.SlidersHorizontal
     "background" -> LucideIcons.Wallpaper
     "avatar_corner" -> LucideIcons.CircleUser

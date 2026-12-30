@@ -14,13 +14,6 @@ import java.util.UUID;
 
 /** Adapted from Xinhuaaa/shadereply WeChatNotifications @270a570, GPL-3.0. */
 final class ConversationBubble {
-    private static final String MARK = "dev.weliquid.bubble";
-
-    static boolean active(Notification n) {
-        return (n.flags & Notification.FLAG_BUBBLE) != 0 && n.getBubbleMetadata() != null
-                && n.getShortcutId() != null && n.getShortcutId().startsWith("wl.")
-                && n.getShortcutId().equals(n.extras.getString(MARK));
-    }
 
     static Notification prepare(Context app, Notification original, String account, String talker) {
         try {
@@ -65,7 +58,6 @@ final class ConversationBubble {
                     .setGroupConversation(group).addMessage(text, original.when, peer);
             if (group) style.setConversationTitle(label);
             Notification.Builder builder = Notification.Builder.recoverBuilder(app, original.clone());
-            builder.getExtras().putString(MARK, id);
             return builder.setStyle(style)
                     .setCategory(Notification.CATEGORY_MESSAGE).setShortcutId(id)
                     .setBubbleMetadata(new Notification.BubbleMetadata.Builder(id).setDesiredHeight(560)

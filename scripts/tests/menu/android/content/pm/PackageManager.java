@@ -1,6 +1,7 @@
 package android.content.pm;
 
 public class PackageManager {
+    public static final int PERMISSION_GRANTED = 0;
     public final java.util.Map<String, PackageInfo> packages = new java.util.HashMap<>();
     public final java.util.Map<String, ApplicationInfo> apps = new java.util.HashMap<>();
     public PackageManager() {

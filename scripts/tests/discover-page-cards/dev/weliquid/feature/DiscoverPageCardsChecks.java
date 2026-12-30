@@ -914,6 +914,12 @@ public final class DiscoverPageCardsChecks {
             Drawable original = row.getBackground();list.addView(row);
             com.tencent.mm.ui.vas.VASCommonFragment fragment = new com.tencent.mm.ui.vas.VASCommonFragment();
             fragment.activity=launcher;fragment.view=root;
+            fragment.page=com.tencent.mm.ui.chatting.AppAttachNewDownloadUI.class;
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onViewCreated",false);
+            check(NativeTopBarCards.owner==fragment && NativeTopBarCards.root==root && row.getBackground()==original,
+                    "file receipt gets scoped chrome without becoming a preference list");
+            dev.weliquid.xposed.XposedBridge.event(fragment,"onDestroyView",true);
+            check(NativeTopBarCards.owner==null,"file receipt releases scoped chrome");
             fragment.page=com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI.class;
             WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);
             dev.weliquid.xposed.XposedBridge.event(fragment,"onViewCreated",false);

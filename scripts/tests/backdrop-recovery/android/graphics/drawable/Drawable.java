@@ -7,35 +7,39 @@ public class Drawable {
         void unscheduleDrawable(Drawable who, Runnable task);
     }
     private Callback callback;
+    public void setCallback(Callback value) { callback = value; }
+    public Callback getCallback() { return callback; }
+    public void invalidateSelf() { if (callback != null) callback.invalidateDrawable(this); }
+    public void scheduleSelf(Runnable task, long when) {
+        if (callback != null) callback.scheduleDrawable(this, task, when);
+    }
+    public void unscheduleSelf(Runnable task) {
+        if (callback != null) callback.unscheduleDrawable(this, task);
+    }
     public int opacity = -1;
     public String content = "host-background";
     public int failDraws, alpha = 255, level;
     private int[] state = new int[0];
     public int getAlpha() { return alpha; }
-    public void invalidateSelf() { if (callback != null) callback.invalidateDrawable(this); }
-    public Callback getCallback() { return callback; }
-    public void setCallback(Callback value) { callback = value; }
-    public void scheduleSelf(Runnable task, long when) { if (callback != null) callback.scheduleDrawable(this, task, when); }
-    public void unscheduleSelf(Runnable task) { if (callback != null) callback.unscheduleDrawable(this, task); }
+    public int getIntrinsicWidth() { return -1; }
+    public int getIntrinsicHeight() { return -1; }
     public void setAlpha(int value) { alpha = value; }
     public void setColorFilter(android.graphics.ColorFilter value) { }
     public int getLevel() { return level; }
-    public int[] getState() { return state; }
+    public boolean setLevel(int value) {
+        if (level == value) return false;
+        level = value;
+        return onLevelChange(value);
+    }
+    protected boolean onLevelChange(int value) { return false; }
     public boolean isStateful() { return false; }
+    public int[] getState() { return state; }
     public boolean setState(int[] value) {
         if (java.util.Arrays.equals(state, value)) return false;
         state = value.clone();
-        boolean changed = onStateChange(state);
-        if (changed) invalidateSelf();
-        return changed;
+        return onStateChange(state);
     }
     protected boolean onStateChange(int[] value) { return false; }
-    public boolean setLevel(int value) { level = value; return onLevelChange(value); }
-    protected boolean onLevelChange(int value) { return false; }
-    public boolean setLayoutDirection(int value) { return onLayoutDirectionChanged(value); }
-    public boolean onLayoutDirectionChanged(int value) { return false; }
-    public int getIntrinsicWidth() { return -1; }
-    public int getIntrinsicHeight() { return -1; }
     private final android.graphics.Rect bounds = new android.graphics.Rect();
     public android.graphics.Rect getBounds() { return bounds; }
     public void setBounds(int l, int t, int r, int b) {

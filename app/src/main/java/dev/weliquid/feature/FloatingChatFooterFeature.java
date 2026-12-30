@@ -107,11 +107,6 @@ public final class FloatingChatFooterFeature {
                 State current = existing((View) param.thisObject);
                 if (current != null && current.separated != null) current.separated.beforeMeasure();
             }
-            @Override protected void afterHookedMethod(MethodHookParam param) {
-                if (!config.enabled || param.hasThrowable() || !(param.thisObject instanceof View)) return;
-                State current = existing((View) param.thisObject);
-                if (current != null && current.overlay != null) current.overlay.afterMeasure();
-            }
         }, int.class, int.class);
         hookPanelContentTransitions(footer);
         hookActivity(Activity.class);
@@ -694,6 +689,7 @@ public final class FloatingChatFooterFeature {
         PanelState panelState;
         ChatFooterOverlay overlay;
         FloatingFooterSeparatedStyle separated;
+        final QuoteFooterCard quoteCard = new QuoteFooterCard();
         StripState stripState;
         Window edgeWindow, observedWindow;
         Drawable background, surface, owned;
@@ -813,8 +809,8 @@ public final class FloatingChatFooterFeature {
                     restoreRecycler();clearKeyboardLift();
                     bottomInputApplied = Integer.MIN_VALUE; bottomInputLast = Integer.MIN_VALUE;
                     scroll = nextScroll;
+                    if (scroll != null) SCROLL_STATES.put(scroll, new WeakReference<>(this));
                 }
-                if (scroll != null) SCROLL_STATES.put(scroll, new WeakReference<>(this));
                 if (keyboardLift >= 0) {
                     View host = footer.getParent() instanceof View ? (View) footer.getParent() : footer;
                     int ime = imeHeight(footer);
@@ -825,7 +821,11 @@ public final class FloatingChatFooterFeature {
                 boolean supported = scroll == footer.getParent()
                         && scroll instanceof android.widget.LinearLayout
                         && footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams;
-                View input = ChatFooterOverlay.input(footer);
+                View editor = ChatFooterOverlay.input(footer);
+                View quote = editor == null || voiceInput.active() ? null : ChatFooterOverlay.quote(footer);
+                // voiceInput.apply already searched the footer, including the usually absent voice panel.
+                ChatFooterOverlay.Input input = editor == null ? null : new ChatFooterOverlay.Input(
+                        panel, editor, voiceInput.active() ? ChatVoiceInputPanel.find(footer) : null, quote);
                 fitState = fitState(footer, input);
                 boolean useOverlay = supported && panelHooksReady() && !panelFailed
                         && fitState != FitState.TOO_SMALL && input != null;
@@ -845,7 +845,10 @@ public final class FloatingChatFooterFeature {
                         && fitState != FitState.TOO_SMALL;
                 boolean canMove = !inAttach && !attachingHook && overlay == null && config.panelAbove && panelHooksReady() && !panelFailed
                         && supported && (retained || canAdopt);
-                if (!canMove && panelState != null) { panelState.restore(panel); panelState = null; }
+                if (!canMove && panelState != null) {
+                    panelState.restore(panel); panelState = null;
+                    input = null; // The overlay must measure the restored hierarchy.
+                }
                 panelReady = false;
                 if (canMove && panel != null) {
                     try {
@@ -864,7 +867,8 @@ public final class FloatingChatFooterFeature {
                 // independently valid round card / side margins.
                 if (panelReady && panel.getVisibility() == View.VISIBLE) resizePanel(footer, panel);
                 bindBottomEdge(footer);
-                margins(footer, fitState);
+                margins(footer, fitState, input);
+                quoteCard.place(footer, editor, quote);
                 style(footer);
                 diagnose((footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ? "styled+margins" : "styled/no-margin-params")
                         + (panelReady ? "/panel-above" : "/native-panel"), footer);
@@ -910,7 +914,7 @@ public final class FloatingChatFooterFeature {
         /** A short freeform/split window cannot host the whole floating card; signed
          *  margins would push most of it outside the window and leave a clipped block.
          *  Keep the native tree whenever the floating card cannot fit the host. */
-        private FitState fitState(View footer, View input) {
+        private FitState fitState(View footer, ChatFooterOverlay.Input input) {
             View host = footer.getParent() instanceof View ? (View) footer.getParent() : null;
             // A host that has never been laid out has no geometry evidence at all;
             // its default bounds are not a short window. Only a real layout may
@@ -930,7 +934,7 @@ public final class FloatingChatFooterFeature {
             // Ignore the panel: it is compressed independently. Never use footer height
             // here because it can still include the panel that is about to collapse.
             boolean hasInput = input != null;
-            int card = hasInput ? ChatFooterOverlay.inputHeight(footer, panel, input)
+            int card = hasInput ? input.height(footer)
                     : FloatingFooterLayout.measuredSiblingsHeight(panel);
             if (hasInput ? card <= 0 : card < 0) return FitState.NOT_READY;
             int remaining = Math.max(0, FloatingFooterLayout.remainingBottom(host));
@@ -1165,6 +1169,7 @@ public final class FloatingChatFooterFeature {
                         background = beforeBg;
                     }
                     owned = separated.drawable();
+                    quoteCard.style(separated.glass(), config.corner, config.glass, config.glassBlur);
                     outlineWidth = -1; outlineHeight = -1; outlineCorner = -1;
                     styled = true;
                     return;
@@ -1195,7 +1200,7 @@ public final class FloatingChatFooterFeature {
             int color = SettingsTheme.isDark(footer.getContext()) ? 0xFF252825 : 0xFFF7F7F7;
             float density = footer.getResources().getDisplayMetrics().density;
             int radius = Math.round(config.corner * density);
-            boolean glass = config.glass != ChatGlassSurface.PLAIN;
+            boolean glass = config.glass != ChatGlassSurface.PLAIN || quoteCard.inputTop > 0;
             Drawable current = footer.getBackground();
             if (glass) {
                 // The card keeps its elevation/algebra; only the fill becomes the home-bar material.
@@ -1210,6 +1215,8 @@ public final class FloatingChatFooterFeature {
                         SettingsTheme.isDark(footer.getContext()), config.glass, config.glassBlur);
                 ((ChatGlassSurface) surface).visibleHeight(overlay != null && overlay.applied != null
                         ? overlay.visibleHeight() : -1);
+                ((ChatGlassSurface) surface).cardInsets(0, quoteCard.inputTop, 0, 0);
+                quoteCard.style((ChatGlassSurface) surface, config.corner, config.glass, config.glassBlur);
             } else {
                 if (surface instanceof ChatGlassSurface) { ((ChatGlassSurface) surface).stop(); surface = null; surfaceCorner = -1; }
                 if (!(surface instanceof GradientDrawable)) { surface = new GradientDrawable(); surfaceCorner = -1; }
@@ -1260,7 +1267,7 @@ public final class FloatingChatFooterFeature {
             return FloatingFooterLayout.visibleFooterBounds(footer);
         }
 
-        private void margins(View footer, FitState fitState) {
+        private void margins(View footer, FitState fitState, ChatFooterOverlay.Input input) {
             if (!(footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) footer.getLayoutParams();
             if (marginsApplied) {
@@ -1271,7 +1278,7 @@ public final class FloatingChatFooterFeature {
             }
             if (overlay != null) {
                 overlay.apply(panelMode, panelSwitchDepth, naturalPanelHeight,
-                        config.gap, config.side, preDrawPass);
+                        config.gap, config.side, preDrawPass, input);
                 if (overlay.applied != null) {
                     appliedLeft = params.leftMargin; appliedRight = params.rightMargin;
                     appliedTop = params.topMargin; appliedBottom = params.bottomMargin;
@@ -1547,6 +1554,7 @@ public final class FloatingChatFooterFeature {
             View footer = footerRef.get();
             try {
                 voiceInput.restore();
+                quoteCard.restore();
                 if (overlay != null) releaseOverlay();
                 Drawable ownedSeparated = separated == null ? null : separated.drawable();
                 if (separated != null) { separated.restore(footer); separated = null; }
@@ -1808,7 +1816,10 @@ public final class FloatingChatFooterFeature {
         int admitted = 1;
         while (!queue.isEmpty()) {
             View view = queue.removeFirst();
-            if (name.equals(view.getClass().getName())) { if (found != null && found != view) return null; found = view; }
+            String type = view.getClass().getName();
+            if (name.equals(type)) { if (found != null && found != view) return null; found = view; }
+            // Message rows cannot contain the chat's own list host.
+            if (LIST_A.equals(type) || LIST_B.equals(type)) continue;
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
                 if (group.getChildCount() > limit - admitted) return null;

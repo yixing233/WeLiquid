@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.media.AudioManager;
 import android.service.notification.StatusBarNotification;
 import android.widget.Toast;
 
@@ -40,9 +39,7 @@ final class NotificationReply extends XC_MethodHook {
     private final Field conversation, notification;
     private Method queue, post;
     private Constructor<?> scene;
-    private final ThreadLocal<Boolean> closingReply = new ThreadLocal<>();
-    private record Route(String account, String talker) {}
-    private final LinkedHashMap<String, Route> routes = new LinkedHashMap<>();
+    private static final String HISTORY = ACTION + ".history";
 
     static synchronized void init(ClassLoader loader, Context context) {
         if (context == null || loader == null) return;
@@ -60,9 +57,6 @@ final class NotificationReply extends XC_MethodHook {
         gestures = (WexStore.INSTANCE.getBool("notification_pull", false) ? 1 : 0)
                 | (WexStore.INSTANCE.getBool("notification_hold", false) ? 2 : 0)
                 | (WexStore.INSTANCE.getBool("notification_blur", false) ? 4 : 0);
-        if (!enabled && instance != null) {
-            synchronized (instance.routes) { instance.routes.clear(); }
-        }
         if ((!enabled && !bubbles) || instance != null || host == null) return;
         try {
             if (!"8.0.76".equals(app.getPackageManager().getPackageInfo("com.tencent.mm", 0).versionName))
@@ -70,7 +64,6 @@ final class NotificationReply extends XC_MethodHook {
             instance = new NotificationReply();
             instance.captureIncoming();
             instance.resolveAvatar();
-            instance.observeCancellations();
         } catch (Throwable error) {
             enabled = false;
             bubbles = false;
@@ -96,8 +89,17 @@ final class NotificationReply extends XC_MethodHook {
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (!enabled || !ACTION.equals(intent.getAction())) return;
-                try { if (reply(intent)) return; } catch (ReflectiveOperationException | RuntimeException ignored) { }
-                Toast.makeText(app, "快捷回复未完成，请打开微信确认", Toast.LENGTH_SHORT).show();
+                PendingResult pending = goAsync();
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> ReplyRoute.verify(intent))
+                        .completeOnTimeout(null, 5, java.util.concurrent.TimeUnit.SECONDS)
+                        .whenCompleteAsync((route, error) -> {
+                            try {
+                                if (route != null && reply(intent, route)) return;
+                            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                                // The host may have switched accounts or closed the chat.
+                            } finally { pending.finish(); }
+                            Toast.makeText(app, "快捷回复未完成，请打开微信确认", Toast.LENGTH_SHORT).show();
+                        }, app.getMainExecutor());
             }
         };
         Method notify = NotificationManager.class.getDeclaredMethod("notify", String.class, int.class, Notification.class);
@@ -124,63 +126,6 @@ final class NotificationReply extends XC_MethodHook {
         queue.setAccessible(true);
         scene.setAccessible(true);
         post.setAccessible(true);
-    }
-
-    // Only delay an early app-side cancel for a newly posted background reply.
-    // User dismissal, cancelAll and completed replies never take this path.
-    private void observeCancellations() {
-        try {
-            Method cancel = NotificationManager.class.getDeclaredMethod("cancelAsUser", String.class,
-                    int.class, android.os.UserHandle.class);
-            XposedBridge.hookMethod(cancel, new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    if ((!enabled && !bubbles) || Boolean.TRUE.equals(closingReply.get())
-                            || !android.os.Process.myUserHandle().equals(p.args[2])) return;
-                    NotificationManager nm = (NotificationManager) p.thisObject;
-                    for (StatusBarNotification item : nm.getActiveNotifications()) {
-                        if (item.getId() != (Integer) p.args[1] || !java.util.Objects.equals(item.getTag(), p.args[0])) continue;
-                        if (!app.getPackageName().equals(item.getPackageName())) return;
-                        if ((bubbles && ConversationBubble.active(item.getNotification())) || deferEarlyCancel(nm, item))
-                            p.setResult(null);
-                        return;
-                    }
-                }
-            });
-        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            android.util.Log.i("WeLiquidReply", "native bubble dismissal");
-        }
-    }
-
-    private boolean deferEarlyCancel(NotificationManager manager, StatusBarNotification item) {
-        Notification n = item.getNotification();
-        if (!enabled || !"message_channel_new_id".equals(n.getChannelId()) || !item.isClearable()
-                || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return false;
-        String token = n.extras.getString(TOKEN);
-        if (token == null) return false;
-        long age = System.currentTimeMillis() - item.getPostTime();
-        if (age < 0 || age > 3200) return false;
-        synchronized (routes) {
-            if (!routes.containsKey(token)) return false; // consumed by a reply
-        }
-        var state = new android.app.ActivityManager.RunningAppProcessInfo();
-        android.app.ActivityManager.getMyMemoryState(state);
-        if (state.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-                || !app.getSystemService(android.os.PowerManager.class).isInteractive()
-                || app.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return false;
-        int id = item.getId();
-        String tag = item.getTag();
-        long posted = item.getPostTime();
-        // Do not repost: retain the same alert, and never cancel a replacement in this slot.
-        return new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            try {
-                StatusBarNotification current = active(manager, token);
-                if (current == null || current.getId() != id || current.getPostTime() != posted
-                        || !java.util.Objects.equals(tag, current.getTag())) return;
-                closingReply.set(true);
-                try { manager.cancel(tag, id); }
-                finally { closingReply.remove(); }
-            } catch (RuntimeException ignored) { android.util.Log.w("WeLiquidReply", "deferred cancel failed"); }
-        }, 6500 - age);
     }
 
     // Keep the host item intact. Bind the recipient only within this synchronous post.
@@ -318,14 +263,14 @@ final class NotificationReply extends XC_MethodHook {
             }
             if (talker == null || talker.isBlank() || talker.startsWith("gh_")
                     || talker.equals("notifymessage") || talker.equals("brandsessionholder")) return;
-            String account = SelfProfile.wxid();
+            String account = SelfProfile.accountFromPreferences();
             if (account.isEmpty()) { android.util.Log.i("WeLiquidReply", "native: no account"); return; }
             try {
                 Notification copy = enabled && scene != null ? withReply(original, account, talker) : original;
                 if (bubbles) copy = ConversationBubble.prepare(app, copy, account, talker);
                 if (copy != original && copy.extras.containsKey(TOKEN)) {
                     try {
-                        copy = conversationStyle(copy, original, new Route(account, talker),
+                        copy = conversationStyle(copy, original, account, talker,
                                 (String)p.args[0], (Integer)p.args[1]);
                     } catch (RuntimeException ignored) { /* Keep the working native reply action. */ }
                 }
@@ -350,7 +295,7 @@ final class NotificationReply extends XC_MethodHook {
             incoming.remove();
             current.remove();
             try {
-                ((NotificationManager) p.thisObject).notify((String) p.args[0], (Integer) p.args[1], original);
+                if (!notifyHost(app, (NotificationManager) p.thisObject, (String) p.args[0], (Integer) p.args[1], original)) return;
                 p.setResult(null);
                 android.util.Log.w("WeLiquidReply", "restored native post");
             } finally {
@@ -360,33 +305,35 @@ final class NotificationReply extends XC_MethodHook {
         }
     }
 
+    // These calls run under WeChat's UID. The module APK does not post notifications.
+    @android.annotation.SuppressLint("NotificationPermission")
+    static boolean notifyHost(Context context, NotificationManager manager, String tag, int id, Notification item) {
+        if (!"com.tencent.mm".equals(context.getPackageName())
+                || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        manager.notify(tag, id, item);
+        return true;
+    }
+
     // Adapted from ShadeReply WeChatNotifications: never combine different
     // accounts, talkers or notification slots. Dismissal ends the context.
-    private Notification conversationStyle(Notification copy, Notification original, Route route, String tag, int id) {
-        if (original.extras.containsKey(Notification.EXTRA_MESSAGES) || original.contentView != null
-                || original.bigContentView != null || original.headsUpContentView != null
+    private Notification conversationStyle(Notification copy, Notification original, String account, String talker, String tag, int id) {
+        if (original.extras.containsKey(Notification.EXTRA_MESSAGES) || original.bigContentView != null
                 || original.extras.containsKey(Notification.EXTRA_TEXT_LINES)) return copy;
-        // HyperOS uses a compact heads-up template during calls. Keep WeChat's
-        // native content there, including the RemoteInput action added above.
-        AudioManager audio = app.getSystemService(AudioManager.class);
-        if (audio != null) {
-            int mode = audio.getMode();
-            if (mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL) return copy;
-        }
         CharSequence title = original.extras.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence body = original.extras.getCharSequence(Notification.EXTRA_TEXT);
         if (title == null || title.toString().isBlank() || java.util.Set.of("微信", "WeChat", "Weixin").contains(title.toString())) return copy;
         CharSequence full = original.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if (full != null && !full.toString().isBlank()) body = full;
         if (body == null || body.toString().isBlank()) return copy;
-        boolean group = route.talker.endsWith("@chatroom");
+        boolean group = talker.endsWith("@chatroom");
         ReplyPreview preview = ReplyPreview.parse(title.toString(), body.toString(), group);
         body = preview.body();
         var participant = new android.app.Person.Builder().setName(preview.sender());
         Incoming source = incoming.get();
-        if (group && source != null && route.talker.equals(source.talker) && source.member != null) {
+        if (group && source != null && talker.equals(source.talker) && source.member != null) {
             participant.setKey(source.member);
-            var icon = memberIcon(route.account, source.member);
+            var icon = memberIcon(account, source.member);
             if (icon != null) participant.setIcon(icon);
         } else if (!group && original.getLargeIcon() != null) participant.setIcon(original.getLargeIcon());
         android.app.Person person = participant.build();
@@ -398,9 +345,9 @@ final class NotificationReply extends XC_MethodHook {
         for (StatusBarNotification item : manager.getActiveNotifications()) {
             if (item.getId() != id || !java.util.Objects.equals(tag, item.getTag())) continue;
             Notification previous = item.getNotification();
-            synchronized (routes) {
-                if (!route.equals(routes.get(previous.extras.getString(TOKEN)))) break;
-            }
+            String priorToken = previous.extras.getString(TOKEN);
+            if (priorToken == null || !ReplyRoute.history(priorToken, account, talker)
+                    .equals(previous.extras.getString(HISTORY))) break;
             android.os.Bundle[] entries = previous.extras.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Bundle.class);
             if (entries == null) break;
             var messages = new java.util.ArrayList<Notification.MessagingStyle.Message>();
@@ -437,22 +384,18 @@ final class NotificationReply extends XC_MethodHook {
             if (action == null || action.getRemoteInputs() != null || action.getSemanticAction() == Notification.Action.SEMANTIC_ACTION_REPLY) return prepared;
         String token = UUID.randomUUID().toString();
         Intent intent = new Intent(ACTION).setPackage(app.getPackageName()).setIdentifier(token);
+        ReplyRoute.bind(intent, account, talker);
         PendingIntent send = PendingIntent.getBroadcast(app, 0, intent,
                 PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_ONE_SHOT);
         Notification.Builder builder = Notification.Builder.recoverBuilder(app, prepared.clone());
         builder.getExtras().putInt("dev.weliquid.REPLY.gestures", gestures);
         builder.getExtras().putString(TOKEN, token);
+        builder.getExtras().putString(HISTORY, ReplyRoute.history(token, account, talker));
         Notification.Action reply = new Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(app, android.R.drawable.ic_menu_send), "回复", send)
                 .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).setAuthenticationRequired(true)
                 .setAllowGeneratedReplies(false).addRemoteInput(new RemoteInput.Builder(TEXT).setLabel("输入消息").build()).build();
-        Notification copy = builder.addAction(reply).build();
-        synchronized (routes) {
-            if (!enabled) return prepared;
-            routes.put(token, new Route(account, talker));
-            if (routes.size() > 64) routes.remove(routes.keySet().iterator().next());
-        }
-        return copy;
+        return enabled ? builder.addAction(reply).build() : prepared;
     }
 
     private static StatusBarNotification active(NotificationManager manager, String token) {
@@ -461,19 +404,19 @@ final class NotificationReply extends XC_MethodHook {
         return null;
     }
 
-    private boolean reply(Intent intent) throws ReflectiveOperationException {
+    private boolean reply(Intent intent, ReplyRoute route) throws ReflectiveOperationException {
         String token = intent.getIdentifier();
-        Route route;
-        synchronized (routes) { route = routes.remove(token); }
-        if (route == null || !route.account.equals(SelfProfile.wxid())) return false;
+        if (!enabled || scene == null || !route.current()) return false;
         android.os.Bundle input = RemoteInput.getResultsFromIntent(intent);
         CharSequence text = input == null ? null : input.getCharSequence(TEXT);
         if (text == null || text.toString().isBlank()) return false;
         NotificationManager manager = app.getSystemService(NotificationManager.class);
-        if (active(manager, token) == null) return false;
+        StatusBarNotification item = active(manager, token);
+        if (item == null || !route.matches(token, item.getNotification().extras.getString(HISTORY))) return false;
         Object target = queue.invoke(null);
-        if (target == null || !enabled || !route.account.equals(SelfProfile.wxid())) return false;
-        Object message = scene.newInstance(route.talker, text.toString(), 1, 0, null);
+        if (target == null || !enabled || !route.current()) return false;
+        Object message = scene.newInstance(route.talker(), text.toString(), 1, 0, null);
+        if (!enabled || !route.current()) return false;
         if (!Boolean.TRUE.equals(post.invoke(target, message))) return false;
         finishReply(app, token);
         return true;
@@ -494,9 +437,7 @@ final class NotificationReply extends XC_MethodHook {
                 NotificationManager manager = context.getSystemService(NotificationManager.class);
                 StatusBarNotification current = active(manager, token);
                 if (current == null) return; // Already dismissed or replaced by a newer message.
-                if (instance != null) instance.closingReply.set(true);
-                try { manager.cancel(current.getTag(), current.getId()); }
-                finally { if (instance != null) instance.closingReply.remove(); }
+                manager.cancel(current.getTag(), current.getId());
             } catch (RuntimeException ignored) { android.util.Log.w("WeLiquidReply", "dismiss failed"); }
         }, 2200);
     }

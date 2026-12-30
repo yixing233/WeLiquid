@@ -239,7 +239,7 @@ final class ActionSheet {
         window.setLayout(width, window.getAttributes().height);
         nativeView.setVisibility(View.GONE);
         content.addView(card, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
-        InteractionGlass.Card glass = new InteractionGlass.Card(card, host);
+        InteractionGlass.Card glass = new InteractionGlass.Card(card, host, "message_delete");
         for (View v = content; v != window.getDecorView() && v.getParent() instanceof View parent; v = parent)
             if (v.getBackground() != null) glass.save(v).setBackground(null);
         onDetach(content, () -> {

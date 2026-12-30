@@ -1,5 +1,6 @@
 package dev.weliquid.feature;
 
+import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
@@ -9,6 +10,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
@@ -100,16 +102,36 @@ final class FloatingButtonPress {
         private final Map<View, Binding> targetToBinding = new WeakHashMap<>();
         private final Map<ViewGroup, boolean[]> clips = new WeakHashMap<>();
         private final int[] hostOrigin = new int[2], targetOrigin = new int[2];
+        private final ArrayList<Binding> hostFeedback = new ArrayList<>();
+        private final RectF circle = new RectF();
 
         View bind(View host, View target, RectF hostRect, float radius, boolean dark, Runnable onAnimate) {
+            return bind(host, target, hostRect, radius, dark, onAnimate, false);
+        }
+
+        // Small native icon views can crop a larger foreground to a rectangle.
+        // Keep the state and hotspot on the clickable, but paint on its glass host.
+        View bindHostCircle(View host, View target, float cx, float cy, float radius,
+                            boolean dark, Runnable onAnimate) {
+            circle.set(cx - radius, cy - radius, cx + radius, cy + radius);
+            return bind(host, target, circle, radius, dark, onAnimate, true);
+        }
+
+        private View bind(View host, View target, RectF hostRect, float radius, boolean dark,
+                          Runnable onAnimate, boolean onHost) {
             if (host == null || target == null || hostRect == null || hostRect.isEmpty() || radius <= 0f) return null;
             View clickable = resolveClickable(host, target);
             if (clickable == null) return null;
 
             Binding binding = bindings.get(clickable);
-            if (binding == null) {
-                binding = new Binding(clickable);
+            if (binding == null || binding.onHost != onHost) {
+                if (binding != null) {
+                    hostFeedback.remove(binding);
+                    binding.detach();
+                }
+                binding = new Binding(clickable, onHost);
                 bindings.put(clickable, binding);
+                if (onHost) hostFeedback.add(binding);
             }
             targetToBinding.put(target, binding);
             BOUND.put(target, binding);
@@ -124,6 +146,8 @@ final class FloatingButtonPress {
 
             float ownLeft = targetOrigin[0] - hostOrigin[0];
             float ownTop = targetOrigin[1] - hostOrigin[1];
+            binding.hostX = ownLeft;
+            binding.hostY = ownTop;
             float localLeft = hostRect.left - ownLeft;
             float localTop = hostRect.top - ownTop;
             float localRight = hostRect.right - ownLeft;
@@ -133,6 +157,18 @@ final class FloatingButtonPress {
 
             binding.update(localLeft, localTop, localRight, localBottom, radius, dark, density, onAnimate);
             return clickable;
+        }
+
+        void drawHostFeedback(Canvas canvas) {
+            for (int i = 0; i < hostFeedback.size(); i++) {
+                Binding b = hostFeedback.get(i);
+                if (b.ripple.strength() <= 0f) continue;
+                int save = canvas.save();
+                canvas.translate(b.hostX, b.hostY);
+                canvas.scale(b.scale, b.scale, b.pivotX, b.pivotY);
+                b.ripple.drawFeedback(canvas);
+                canvas.restoreToCount(save);
+            }
         }
 
         float scaleFor(View target) {
@@ -147,6 +183,7 @@ final class FloatingButtonPress {
             for (Iterator<Map.Entry<View, Binding>> it = bindings.entrySet().iterator(); it.hasNext(); ) {
                 Map.Entry<View, Binding> entry = it.next();
                 if (liveClickables == null || !liveClickables.contains(entry.getKey())) {
+                    hostFeedback.remove(entry.getValue());
                     entry.getValue().detach();
                     it.remove();
                 }
@@ -164,6 +201,7 @@ final class FloatingButtonPress {
         void clear() {
             for (Binding binding : bindings.values()) binding.detach();
             bindings.clear();
+            hostFeedback.clear();
             for (View key : targetToBinding.keySet()) BOUND.remove(key);
             targetToBinding.clear();
             for (Map.Entry<ViewGroup, boolean[]> entry : clips.entrySet()) {
@@ -193,15 +231,19 @@ final class FloatingButtonPress {
 
     private static final class Binding implements HeaderButtonRipple.Listener {
         final View view;
-        final HeaderButtonRipple ripple = new HeaderButtonRipple();
+        final HeaderButtonRipple ripple;
+        final boolean onHost;
+        float hostX, hostY;
         Drawable originalForeground, suppressedBackground;
         boolean foregroundOwned, backgroundSuppressed;
         float originalScaleX, originalScaleY, originalPivotX, originalPivotY;
         float pivotX, pivotY, scale = 1f;
         Runnable onAnimate;
 
-        Binding(View view) {
+        Binding(View view, boolean onHost) {
             this.view = view;
+            this.onHost = onHost;
+            ripple = new HeaderButtonRipple(HeaderButtonRipple.PRESSED_SCALE, !onHost);
             this.originalScaleX = view.getScaleX();
             this.originalScaleY = view.getScaleY();
             this.originalPivotX = view.getPivotX();

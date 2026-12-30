@@ -36,6 +36,12 @@ import dev.weliquid.WexStore;
  * 本文件改用 Java 实现；图片异步解码，玻璃在当前帧绘制背景。
  */
 public final class BubbleApply {
+    private static final int MESSAGE_SHELL = 0x7f090f51;
+    private static final int CALL_CONTENT = 0x7f0910c0;
+    private static final int PACKET_ICON = 0x7f0905a9;
+    private static final int PACKET_TITLE = 0x7f0905b6;
+    private static final int TRANSFER_ICON = 0x7f0905cb;
+    private static final int TRANSFER_TITLE = 0x7f0905ce;
 
     private static final String BUBBLE_CLASS = "com.tencent.mm.ui.widget.MMNeat7extView";
     private static final WeakHashMap<View, State> STATES = new WeakHashMap<View, State>();
@@ -75,14 +81,14 @@ public final class BubbleApply {
 
     // WeChat 8.0.76: vw/vx/xf/xg share a call status label inside the message background.
     private static boolean isCallBubble(View view) {
-        return view.getId() == 0x7f090f51 && view.findViewById(0x7f0910c0) != null;
+        return view.getId() == MESSAGE_SHELL && view.findViewById(CALL_CONTENT) != null;
     }
 
     // 8.0.76 payment layouts share a shell with other messages. Match their icon and title.
     static boolean isPaymentCover(View view) {
-        if (view.getId() != 0x7f090f51) return false;
-        return (view.findViewById(0x7f0905a9) != null && view.findViewById(0x7f0905b6) != null)
-                || (view.findViewById(0x7f0905cb) != null && view.findViewById(0x7f0905ce) != null);
+        if (view.getId() != MESSAGE_SHELL) return false;
+        return (view.findViewById(PACKET_ICON) != null && view.findViewById(PACKET_TITLE) != null)
+                || (view.findViewById(TRANSFER_ICON) != null && view.findViewById(TRANSFER_TITLE) != null);
     }
 
     /** View.setBackground 的 after 回调，只登记原有消息气泡。 */

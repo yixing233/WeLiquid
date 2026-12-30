@@ -138,6 +138,7 @@ public final class ChatFooterHookChecks {
         if (optionalPresent) { ownedPanelSequence(); lazyFirstNativeOpen(); keyboardCloseSequence(); nativeImeRequests(); }
         if (optionalPresent) maskOscillation();
         if (optionalPresent) notificationFooterGuards();
+        if (optionalPresent) overlayPreDrawWork();
         check(Handler.pending() == 0, "no leaked retry tasks at suite end");
         check(XposedBridge.logs.stream().noneMatch(s -> s.contains("secret-chat-body")), "diagnostics never log view text");
         System.out.println("GREEN " + variant + ": " + assertions + " assertions (real init/hooks, observe, discovery, style, margins, restore, panel fallback)");
@@ -1297,6 +1298,48 @@ public final class ChatFooterHookChecks {
             scroll.layout(0,0,width,hostHeight);
             footer.getViewTreeObserver().draw();
         }
+    }
+
+    private static void overlayPreDrawWork() throws Throwable {
+        enable(true);
+        FooterTree tree = new FooterTree();
+        class Editor extends android.widget.EditText {
+            int reads;
+            Editor() { super(tree.activity); }
+            @Override public void getDrawingRect(Rect out) { reads++; super.getDrawingRect(out); }
+        }
+        class PanelBranch extends ViewGroup {
+            int visits;
+            PanelBranch() { super(tree.activity); }
+            @Override public View getChildAt(int index) { visits++; return super.getChildAt(index); }
+        }
+        Editor editor = new Editor();
+        tree.input.addView(editor, 0, new ViewGroup.LayoutParams(200, 40));
+        PanelBranch branch = new PanelBranch();
+        branch.addView(new View(tree.activity));
+        tree.panel.addView(branch);
+        tree.settle();
+        XposedBridge.constructed(tree.footer);
+        tree.settle(); tree.settle();
+        ChatFooterOverlay overlay = (ChatFooterOverlay) stateField(tree.footer.attachListeners.get(0), "overlay");
+        check(overlay != null && overlay.applied != null, "overlay committed before scroll replay");
+        int top = tree.params.topMargin, writes = tree.footer.layouts;
+        editor.reads = branch.visits = 0;
+        for (int i = 0; i < 120; i++) {
+            tree.recycler.setTranslationY(-i);
+            tree.footer.getViewTreeObserver().draw();
+        }
+        check(editor.reads == 120 && branch.visits <= 240,
+                "one editor measurement and at most voice + app searches per draw: "
+                        + editor.reads + " measurements, " + branch.visits + " branch visits");
+        check(tree.params.topMargin == top && tree.footer.layouts == writes, "scroll keeps committed margins");
+        tree.input.removeView(editor);
+        Editor replacement = new Editor();
+        tree.input.addView(replacement, 0, new ViewGroup.LayoutParams(200, 60));
+        tree.settle(); tree.settle();
+        check(replacement.reads > 0 && tree.params.topMargin == top - 20,
+                "replacement editor changes the committed card on subsequent frames");
+        stop(tree.activity);
     }
 
     private static void notificationFooterGuards() throws Throwable {

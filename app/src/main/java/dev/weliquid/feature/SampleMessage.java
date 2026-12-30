@@ -83,7 +83,9 @@ final class SampleMessage {
                     .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).setAuthenticationRequired(true)
                     .setAllowGeneratedReplies(false).addRemoteInput(new RemoteInput.Builder(KEY).setLabel("输入消息（仅本机测试）").build()).build());
         }
-        nm.notify(CHANNEL, ID, b.build());
+        if (!NotificationReply.notifyHost(app, nm, CHANNEL, ID, b.build())) {
+            toast(app, "请先允许微信发送通知");
+        }
     }
 
     private static void toast(Context c, String text) { Toast.makeText(c, text, Toast.LENGTH_SHORT).show(); }

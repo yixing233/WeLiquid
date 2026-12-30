@@ -2,6 +2,7 @@ package dev.weliquid.feature;
 
 import android.graphics.Canvas;
 import android.graphics.Outline;
+import android.graphics.RectF;
 import android.graphics.RenderNode;
 import android.graphics.drawable.Drawable;
 import android.view.View;
@@ -34,8 +35,242 @@ public final class ChatGlassSurfaceChecks {
         toolbarPillsShareChatBackdrop();
         explicitConsumerSourceIsExcluded();
         notificationBackdropCoversCard();
+        sharedHeaderBackdrop();
+        compactHeaderStrip();
+        chatSurfaceScan();
+        isolatedEmojiFrames();
+        combinedRow();
+        combinedToolbar();
+        pinnedStack();
         System.out.println("GREEN chat glass surface: " + assertions
                 + " assertions (shared keys, backdrop wiring, plain/software/structure fallbacks, idempotent release)");
+    }
+
+    private static void pinnedStack() {
+        Tree tree = new Tree();
+        ViewGroup anchor = new ViewGroup();
+        anchor.width = 400; anchor.height = 156; anchor.y = 100;
+        tree.host.add(anchor);
+        View front = new View(), rear = new View();
+        anchor.add(front); anchor.add(rear);
+        front.x = 12; front.y = 100; rear.x = 24; rear.y = 115;
+        ChatGlassSurface group = new ChatGlassSurface(anchor).material("chat_header");
+        group.pinnedStack(24, () -> {front.invalidate(); rear.invalidate();});
+        ChatGlassSurface a = new ChatGlassSurface(front, anchor).material("chat_header");
+        ChatGlassSurface b = new ChatGlassSurface(rear, anchor).material("chat_header");
+        a.pinnedSource(group); b.pinnedSource(group);
+        a.configure(0xffeeeeee, 30, 3, false, ChatGlassSurface.LIQUID, 8);
+        b.configure(0xffeeeeee, 28, 3, false, ChatGlassSurface.FROSTED, 12);
+        a.setBounds(0, 0, 376, 120); b.setBounds(0, 0, 352, 120);
+        Canvas back = new Canvas(), face = new Canvas();
+        b.draw(back); a.draw(face);
+        check(tree.content.drawCalls == 1 && back.renderedNodes.size() == 1 && face.renderedNodes.size() == 1,
+                "pinned sheets capture once, with their own lenses");
+        check(back.operations.contains("translate:-24.0,-15.0") && face.operations.contains("translate:-12.0,0.0"),
+                "both child offsets restored");
+        int before = front.invalidations;
+        for (int i = 0; i < 120; i++) {
+            group.sharedSampler().onPreDraw(); a.draw(new Canvas()); b.draw(new Canvas());
+        }
+        check(tree.content.drawCalls == 1 && before == front.invalidations && before == rear.invalidations,
+                "stationary stack neither redraws itself nor resamples");
+        group.refresh();
+        check(front.invalidations == before + 1 && rear.invalidations == before + 1, "scroll wakes both sheets");
+        a.draw(new Canvas()); b.draw(new Canvas());
+        check(tree.content.drawCalls == 2, "one refreshed capture for both sheets");
+        front.y += 6;
+        Canvas motion = new Canvas(); a.draw(motion);
+        check(motion.operations.contains("translate:-12.0,-6.0") && tree.content.drawCalls == 2,
+                "fold animation moves only the sample window");
+        anchor.height = 440;
+        rear.y = 420;
+        group.refresh();
+        a.draw(new Canvas()); b.draw(new Canvas());
+        check(tree.content.drawCalls == 3, "expanded stack reserves both ends before the first capture");
+        b.stop();
+        a.draw(new Canvas());
+        check(tree.content.drawCalls == 3, "one sheet can detach without tearing down the other");
+        a.stop(); group.stop();
+        check(!face.renderedNodes.get(0).hasDisplayList(), "sheet releases its own filter");
+    }
+
+    private static void combinedToolbar() {
+        Tree tree = new Tree();
+        ChatGlassSurface glass = tree.glass.material("chat_toolbar");
+        glass.configure(0xFFF7F7F7, 24, 3, false, ChatGlassSurface.LIQUID, 8);
+        RectF[] chips = new RectF[8];
+        for (int i = 0; i < chips.length; i++) chips[i] = new RectF(i * 80 - 12, 0, i * 80 + 60, 48);
+        Canvas frame = new Canvas();
+        check(glass.drawToolbar(frame, chips, 5) && frame.renderedNodes.size() == 1, "five chips share one filter");
+        RenderNode node = frame.renderedNodes.get(0);
+        android.graphics.RuntimeShader lens = node.renderEffect.first.shader;
+        check(lens.uniforms.get("pill7")[0] == lens.uniforms.get("pill4")[0]
+                && lens.uniforms.get("chipRadius")[0] == 12, "unused lens slots repeat the last chip");
+        Canvas capture = new Canvas();
+        glass.sharedSampler().draw(capture);
+        check(!capture.renderedNodes.get(0).compositing, "single toolbar filter skips intermediate layer");
+        glass.refresh();
+        check(glass.drawToolbar(new Canvas(), chips, 5) && node.successfulEffectSets == 1, "scroll keeps shader");
+        check(glass.drawToolbar(new Canvas(), chips, 4) && node.successfulEffectSets == 2
+                && lens.uniforms.get("pill7")[0] == lens.uniforms.get("pill3")[0], "visible chip count updates");
+        chips[1].left = 50;
+        check(!glass.drawToolbar(new Canvas(), chips, 4), "overlap falls back");
+        glass.stop();
+        check(!node.hasDisplayList(), "release toolbar filter");
+    }
+
+    private static void combinedRow() {
+        Tree tree = new Tree();
+        ChatGlassSurface glass = tree.glass.material("chat_footer");
+        glass.configure(0xFFF7F7F7, 24, 3, false, ChatGlassSurface.LIQUID, 8);
+        RectF a = new RectF(0, 0, 60, 60), b = new RectF(70, 0, 330, 60), c = new RectF(340, 0, 400, 60);
+        Canvas frame = new Canvas();
+        check(glass.drawRow(frame, a, 30, null, b, 20, null, c, 30, null), "batch a stable row");
+        check(frame.renderedNodes.size() == 1, "one filter for three buttons");
+        RenderNode row = frame.renderedNodes.get(0);
+        android.graphics.RuntimeShader lens = row.renderEffect.first.shader;
+        check(lens.source.contains("float2 offset = pill.xy") && !lens.source.contains("uniform float2 size;")
+                && lens.uniforms.get("pill1")[2] == 130 && lens.uniforms.get("radii")[1] == 10,
+                "per-pill coordinates and radius in half-resolution lens");
+        for (int i = 0; i < 40; i++) {
+            glass.refresh();
+            Canvas next = new Canvas();
+            check(glass.drawRow(next, a, 30, null, b, 20, null, c, 30, null)
+                    && next.renderedNodes.size() == 1 && next.renderedNodes.get(0) == row
+                    && row.successfulEffectSets == 1, "scroll reuses one row effect");
+        }
+        b.left += 4;
+        check(glass.drawRow(new Canvas(), a, 30, null, b, 19, null, c, 30, null)
+                && row.successfulEffectSets == 2 && lens.uniforms.get("pill1")[2] == 128,
+                "changing middle pill alone updates lens");
+        b.left = 50;
+        Canvas fallback = new Canvas();
+        check(!glass.drawRow(fallback, a, 30, null, b, 20, null, c, 30, null)
+                && fallback.renderedNodes.isEmpty(), "overlap left for individual draws");
+        glass.stop();
+        check(!row.hasDisplayList(), "row released");
+    }
+
+    private static void isolatedEmojiFrames() {
+        ViewGroup chat = new ViewGroup(), row = new ViewGroup();
+        View overlay = new View(), message = new View();
+        View emoji = new com.tencent.mm.pluginsdk.ui.emoji.ChattingEmojiView();
+        chat.add(row); chat.add(overlay); row.add(emoji); row.add(message);
+        chat.height = row.height = 1200;
+        emoji.y = 800; emoji.height = 100;
+        ViewBackdropSampler sampler = new ViewBackdropSampler(chat, overlay);
+        sampler.chatStrip(true, true);
+        sampler.start();
+        Canvas canvas = new Canvas();
+        android.graphics.Rect band = new android.graphics.Rect(0,0,300,100);
+        check(sampler.prepare(canvas, band), "initial chat strip");
+        int initial = overlay.invalidations;
+        for (int i = 0; i < 30; i++) {
+            chat.dirty = row.dirty = emoji.dirty = true;
+            sampler.onPreDraw();
+            check(sampler.prepare(canvas, band), "valid source during independent emoji animation");
+            chat.dirty = row.dirty = emoji.dirty = false;
+            sampler.onPreDraw();
+        }
+        check(overlay.invalidations <= initial + 1 && chat.drawCalls <= 2,
+                "a stationary emoji outside the strip does not recapture the whole chat on every tick");
+        for (int i = 0; i < 4; i++) {
+            int previous = chat.drawCalls;
+            chat.dirty = row.dirty = emoji.dirty = true;
+            message.dirty = i == 0;
+            row.layoutRequested = i == 1;
+            if (i == 2) sampler.sourceContentChanged();
+            if (i == 3) emoji.y = 120;
+            sampler.onPreDraw();
+            check(sampler.prepare(canvas, band) && chat.drawCalls == previous + 1,
+                    "other updates, layout, scroll and blur overscan all refresh the strip " + i);
+            chat.dirty = row.dirty = emoji.dirty = message.dirty = row.layoutRequested = false;
+            sampler.onPreDraw();
+        }
+        sampler.stop();
+    }
+
+    private static void chatSurfaceScan() {
+        ViewGroup chat = new ViewGroup();
+        View overlay = new View();
+        chat.add(overlay);
+        int[] queries = {0};
+        ViewGroup rows = new ViewGroup();
+        chat.add(rows);
+        for (int i = 0; i < 200; i++) rows.add(new View() {
+            @Override public boolean getGlobalVisibleRect(android.graphics.Rect out) {
+                queries[0]++;
+                return super.getGlobalVisibleRect(out);
+            }
+        });
+        ViewBackdropSampler sampler = new ViewBackdropSampler(chat, overlay);
+        sampler.chatStrip(true, true);
+        sampler.start();
+        Canvas canvas = new Canvas();
+        android.graphics.Rect band = new android.graphics.Rect(0,0,300,100);
+        check(sampler.prepare(canvas, band) && queries[0] == 0,
+                "ordinary chat rows need no per-child window geometry for the surface check");
+        android.view.TextureView video = new android.view.TextureView();
+        rows.add(video);
+        check(!sampler.prepare(canvas, band) && sampler.reason() == ViewBackdropSampler.Reason.SURFACE,
+                "same-frame insertion still blocks a cached strip");
+        video.y = 140;
+        check(sampler.prepare(canvas, band), "video outside the requested band is safe");
+        video.y = 0;
+        rows.alpha = 0f;
+        check(sampler.prepare(canvas, band), "a transparent branch still excludes its video");
+        rows.alpha = 1f;
+        rows.children.remove(video);
+        while (rows.getChildCount() < 800) rows.add(new View());
+        check(!sampler.prepare(canvas, band) && sampler.reason() == ViewBackdropSampler.Reason.TREE_BUDGET,
+                "large chat trees keep the original relevant-node budget");
+        rows.y = 140;
+        check(sampler.prepare(canvas, band), "large clipped branches outside the strip are pruned");
+        sampler.stop();
+    }
+
+    private static void compactHeaderStrip() {
+        Tree tree = new Tree();
+        tree.host.height = tree.content.height = 2670;
+        tree.host.getResources().getDisplayMetrics().density = 3;
+        tree.consumer.y = 0;
+        tree.glass.material("chat_header");
+        tree.glass.configure(0xFFF7F7F7, 24, 3, false, ChatGlassSurface.LIQUID, 8);
+        ViewBackdropSampler band = tree.glass.sharedSampler();
+        Canvas frame = new Canvas();
+        check(band.prepare(frame, new android.graphics.Rect(0, 0, 400, 342)), "header gradient ready");
+        check(band.prepare(frame, new android.graphics.Rect(0, 60, 400, 369)), "lens padding inside gradient reserve");
+        band.draw(frame);
+        RenderNode input = frame.renderedNodes.get(0);
+        check(tree.content.drawCalls == 1 && input.bottom >= 185 && input.bottom <= 256,
+                "tall display reserves the gradient and lens once without a quarter-screen strip");
+        check(band.prepare(frame, new android.graphics.Rect(0, 60, 400, 600))
+                && tree.content.drawCalls == 2, "a larger real request still expands the capture");
+        tree.glass.stop();
+    }
+
+    private static void sharedHeaderBackdrop() {
+        Tree tree = new Tree();
+        tree.glass.material("chat_header");
+        tree.glass.configure(0xFFF7F7F7, 24f, 3f, false, ChatGlassSurface.LIQUID, 8);
+        Canvas frame = new Canvas();
+        ViewBackdropSampler band = tree.glass.sharedSampler();
+        check(band.prepare(frame, new android.graphics.Rect(0, 0, 400, 80)), "band records chat backdrop");
+        tree.glass.draw(frame);
+        check(tree.content.drawCalls == 1 && frame.renderedNodes.get(0).content().contains("scale:0.5,0.5"),
+                "chat pills reuse the gradient capture with reduced blur input");
+        Canvas strip = new Canvas(); band.draw(strip);
+        RenderNode input = strip.renderedNodes.get(0);
+        check(input.compositing && input.right == 200 && input.bottom < 400 && input.content().contains("scale:0.5,0.5")
+                && strip.operations.contains("scale:2.0,2.0"),
+                "chat capture flattens the requested strip and restores consumer coordinates");
+        tree.glass.configure(0xFFF7F7F7, 24f, 3f, false, ChatGlassSurface.LIQUID, 0);
+        Canvas sharp = new Canvas(); tree.glass.draw(sharp);
+        check(!sharp.renderedNodes.get(0).content().contains("scale:0.5,0.5"), "sharp glass stays full size");
+        Canvas full = new Canvas(); band.draw(full);
+        check(full.renderedNodes.get(0).bottom == 800 && !full.operations.contains("scale:2.0,2.0"),
+                "switching to sharp glass restores full capture coordinates");
+        tree.glass.stop();
     }
 
     private static void explicitConsumerSourceIsExcluded() {

@@ -19,7 +19,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Choreographer;
+import android.view.animation.AnimationUtils;
 import android.widget.ImageView;
 
 import java.util.ArrayDeque;
@@ -51,10 +51,11 @@ final class BubbleGlass {
     }
 
     /** One wallpaper display list per window. No message View or CPU bitmap is captured. */
-    static final class LiveBackdrop implements Choreographer.FrameCallback {
+    static final class LiveBackdrop {
         final RenderNode node = new RenderNode("WeLiquid-bubble-wallpaper");
+        final LiquidGlassLayer.WallpaperBlur filtered = new LiquidGlassLayer.WallpaperBlur();
         private BubbleSourceStamp sourceStamp;
-        private boolean prepared, frameQueued;
+        private long preparedAt = Long.MIN_VALUE;
         private int failures;
         private long retryAt;
         private WeakReference<View> retryRoot;
@@ -69,40 +70,38 @@ final class BubbleGlass {
         boolean ready;
 
         void prepare(View bubble) {
-            if (prepared) return;
-            prepared = true;
-            if (!frameQueued) { frameQueued = true; Choreographer.getInstance().postFrameCallback(this); }
+            // Android locks the animation clock across a frame's pre-draw and draw.
+            // Sharing that timestamp avoids scheduling another vsync just to clear a flag.
+            long frame = AnimationUtils.currentAnimationTimeMillis();
+            if (preparedAt == frame) return;
+            preparedAt = frame;
             try {
                 Source source = findSource(bubble);
                 BubbleSourceStamp next = source == null ? null : stamp(source, source.view);
                 if (!BubbleSourceStamp.same(next, sourceStamp)) {
                     resetRetry();
                     sourceStamp = next;
-                } else if (source == null || (ready && node.hasDisplayList()) || SystemClock.uptimeMillis() < retryAt) {
+                } else if (source != null && ready && node.hasDisplayList()) {
+                    // Only promote a stable wallpaper, never a transient transition frame.
+                    if (filtered.needsTexture()) filtered.warm(canvas -> drawWallpaper(source, canvas));
+                    return;
+                } else if (source == null || SystemClock.uptimeMillis() < retryAt) {
                     return;
                 }
                 revision++;
                 ready = false;
+                filtered.reset();
                 if (source == null) {
                     node.discardDisplayList();
                     return;
                 }
                 int[] at = new int[2]; source.view.getLocationInWindow(at); x = at[0]; y = at[1];
                 int width = source.view.getWidth(), height = source.view.getHeight();
+                filtered.size(width, height);
                 node.setPosition(0, 0, width, height);
-                Rect original = new Rect(source.drawable.getBounds());
                 RecordingCanvas recording = node.beginRecording(width, height);
-                try {
-                    if (source.image) {
-                        ImageView image = (ImageView) source.view;
-                        recording.translate(image.getPaddingLeft(), image.getPaddingTop());
-                        recording.concat(image.getImageMatrix());
-                    } else source.drawable.setBounds(0, 0, width, height);
-                    source.drawable.draw(recording);
-                } finally {
-                    try { source.drawable.setBounds(original); }
-                    finally { node.endRecording(); }
-                }
+                try { drawWallpaper(source, recording); }
+                finally { node.endRecording(); }
                 ready = node.hasDisplayList();
             } catch (Throwable error) {
                 if (ready) revision++;
@@ -111,6 +110,18 @@ final class BubbleGlass {
             }
             if (ready) resetRetry();
             else scheduleRetry(bubble.getRootView());
+        }
+
+        private static void drawWallpaper(Source source, RecordingCanvas recording) {
+            Rect original = new Rect(source.drawable.getBounds());
+            try {
+                if (source.image) {
+                    ImageView image = (ImageView) source.view;
+                    recording.translate(image.getPaddingLeft(), image.getPaddingTop());
+                    recording.concat(image.getImageMatrix());
+                } else source.drawable.setBounds(0, 0, source.view.getWidth(), source.view.getHeight());
+                source.drawable.draw(recording);
+            } finally { source.drawable.setBounds(original); }
         }
 
         private void scheduleRetry(View root) {
@@ -135,14 +146,11 @@ final class BubbleGlass {
             retryAt = 0;
         }
 
-        @Override public void doFrame(long frameTimeNanos) { prepared = false; frameQueued = false; }
-
         void release() {
             if (--users <= 0) {
                 resetRetry();
-                node.discardDisplayList(); sourceStamp = null; ready = false; prepared = false;
-                if (frameQueued) Choreographer.getInstance().removeFrameCallback(this);
-                frameQueued = false;
+                node.discardDisplayList(); sourceStamp = null; ready = false; preparedAt = Long.MIN_VALUE;
+                filtered.reset();
             }
         }
     }

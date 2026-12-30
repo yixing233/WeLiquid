@@ -30,6 +30,8 @@ import dev.weliquid.xposed.XposedBridge;
 
 /** Styles the host's message and conversation action popups while keeping their click handlers. */
 public final class MessageMenuCard {
+    private static final int MENU_DIVIDER = 0x7f0946c8;
+    private static final int MENU_DIVIDER_ALT = 0x7f0946c9;
     static final String KEY_CHAT_GLASS = "chat_message_menu_glass_enabled";
     static final String KEY_HOME_GLASS = "home_conversation_menu_glass_enabled";
     static final String KEY_HOME_SHADOW = "home_conversation_menu_shadow_enabled";
@@ -282,7 +284,7 @@ public final class MessageMenuCard {
                         else if (view instanceof ViewGroup) state.setBackground(null);
                     }
                     state.tint(ink);
-                    if (view.getId() == 0x7f0946c8 || view.getId() == 0x7f0946c9)
+                    if (view.getId() == MENU_DIVIDER || view.getId() == MENU_DIVIDER_ALT)
                         state.setBackground(new ColorDrawable(dark ? 0x26FFFFFF : 0x1A000000));
                 }
                 if (view instanceof ViewGroup) {

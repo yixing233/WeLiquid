@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="iso img dmg vhd vhdx vmdk">
+  <path fill="#63718B" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M12 26a12 12 0 1 0 24 0a12 12 0 1 0-24 0M19 26a5 5 0 1 0 10 0a5 5 0 1 0-10 0M15 26Q15.6 18.6 23 17V19Q17.6 20 17 26Z"/>
+</svg>

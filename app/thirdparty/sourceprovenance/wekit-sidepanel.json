@@ -10,8 +10,8 @@
       "sourceSha256": "0004f4b0aba45a75dae957763bf8401af960e379e09d67dd24b3b8cd2bab092a",
       "sourceLines": 760,
       "target": "src/main/java/dev/weliquid/sidepanel/vendor/wekit/HomeSidePanelDataCards.kt",
-      "targetSha256": "9f3ce784a2e2ccddc0a1f50c345efb2546c600db0d76f152840ee3b6f24f8c7f",
-      "modifications": "resource namespace and platform localized context/error text only; DateTime/Weather/Wallet/Hitokoto bodies retained; 2026-11-24: display configured district and location precision status.",
+      "targetSha256": "a56e9aee03a2060ecd9dbdf93d3464d88fe66fd8ae69aabff83ee61a43b2f2eb",
+      "modifications": "Adapted resource namespace and platform localized text. Display configured district and location precision status. Read the date locale from LocalConfiguration so locale changes refresh the card.",
       "diff": "HomeSidePanelDataCards.kt.patch"
     },
     {

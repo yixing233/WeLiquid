@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
@@ -876,12 +877,14 @@ public final class ChatToolbarFeature {
         private final boolean dark;
         final HorizontalScrollView scroll;
         final LinearLayout row;
+        private final RectF[] visibleChips = new RectF[8];
 
         ToolbarShell(ViewGroup footer, float density, boolean dark) {
             super(footer.getContext());
             this.density = density;
             this.dark = dark;
             glass = new ChatGlassSurface(this, footer).material("chat_toolbar");
+            for (int i = 0; i < visibleChips.length; i++) visibleChips[i] = new RectF();
             scroll = new HorizontalScrollView(getContext()) {
                 @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
                     super.onScrollChanged(x, y, oldX, oldY);
@@ -921,6 +924,19 @@ public final class ChatToolbarFeature {
                     dark, mode, ChatGlassSurface.blurRadiusDp("chat_toolbar", mode));
             int save = canvas.save();
             canvas.clipRect(viewportLeft, viewportTop, viewportRight, viewportBottom);
+            int count = 0;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View chip = row.getChildAt(i);
+                if (chip.getVisibility() != View.VISIBLE || chip.getAlpha() <= 0f
+                        || x + chip.getLeft() >= viewportRight || x + chip.getRight() <= viewportLeft
+                        || y + chip.getTop() >= viewportBottom || y + chip.getBottom() <= viewportTop) continue;
+                if (chip.getAlpha() < 1f || count == visibleChips.length) { count = 0; break; }
+                visibleChips[count++].set(x + chip.getLeft(), y + chip.getTop(), x + chip.getRight(), y + chip.getBottom());
+            }
+            if (count >= 2 && glass.drawToolbar(canvas, visibleChips, count)) {
+                canvas.restoreToCount(save);
+                return;
+            }
             for (int i = 0; i < row.getChildCount(); i++) {
                 View chip = row.getChildAt(i);
                 int left = x + chip.getLeft(), right = x + chip.getRight();

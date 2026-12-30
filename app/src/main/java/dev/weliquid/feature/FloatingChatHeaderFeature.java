@@ -16,6 +16,8 @@ import android.view.WindowInsets;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.graphics.drawable.GradientDrawable;
 
 import java.lang.ref.WeakReference;
@@ -33,6 +35,10 @@ import dev.weliquid.WexStore;
 
 /** Floating chat title owned by its ChattingUILayout; ported from WeKit (GPL-3.0-only). */
 public final class FloatingChatHeaderFeature {
+    private static final int TIPS_PANEL = 0x7f093d1f;
+    private static final int TIPS_ROWS = 0x7f095a10;
+    private static final int TIPS_REAR = 0x7f096d78;
+    private static final int TIPS_BUTTON = 0x7f090bea;
     static final String KEY_ENABLED = "floating_chat_header_enabled";
     static final String KEY_CORNER = "floating_chat_header_corner_radius";
     static final String KEY_SIDE = "floating_chat_header_side_margin";
@@ -421,6 +427,60 @@ public final class FloatingChatHeaderFeature {
         final int glass = ChatGlassSurface.mode("chat_header"), glassBlur = ChatGlassSurface.blurRadiusDp("chat_header", glass);
     }
 
+    // MMPullDownView lays out the loading rows above and below the recycler
+    // with clipChildren=false. A parked indeterminate ProgressBar otherwise
+    // posts another animation invalidation even when no pixel is visible.
+    static final class LoadingIndicators {
+        private final ArrayList<ProgressBar> paused = new ArrayList<>(2);
+
+        void sync(View list) {
+            if (!(list.getParent() instanceof ViewGroup host) || !LIST_HOST.equals(host.getClass().getName())
+                    || host.getHeight() <= 0) {
+                restore();
+                return;
+            }
+            for (int i = paused.size() - 1; i >= 0; i--) {
+                ProgressBar bar = paused.get(i);
+                if (!(bar.getParent() instanceof LinearLayout row) || row.getParent() != host
+                        || !bar.isShown() || !bar.isIndeterminate() || !outside(host, row, bar)) {
+                    paused.remove(i);
+                    if (bar.isShown()) bar.onVisibilityAggregated(true);
+                }
+            }
+            // Inspect direct siblings only. Never touch a message's transfer indicator.
+            for (int i = 0; i < host.getChildCount(); i++) {
+                View sibling = host.getChildAt(i);
+                if (sibling == list || !(sibling instanceof LinearLayout row)) continue;
+                for (int j = 0; j < row.getChildCount(); j++) {
+                    View child = row.getChildAt(j);
+                    if (child.getClass() != ProgressBar.class) continue;
+                    ProgressBar bar = (ProgressBar) child;
+                    if (!bar.isIndeterminate() || !outside(host, row, bar) || !bar.isShown()) continue;
+                    boolean held = paused.contains(bar);
+                    // Window visibility changes can restart a still parked spinner.
+                    if (held && (bar.getIndeterminateDrawable() == null || !bar.getIndeterminateDrawable().isVisible())) continue;
+                    if (!held) paused.add(bar);
+                    bar.onVisibilityAggregated(false);
+                }
+            }
+        }
+
+        private static boolean outside(ViewGroup host, LinearLayout row, ProgressBar bar) {
+            if (bar.getHeight() <= 0 || row.getHeight() <= 0) return false;
+            float top = row.getTop() - host.getScrollY() + row.getTranslationY()
+                    + bar.getTop() - row.getScrollY() + bar.getTranslationY();
+            return top + bar.getHeight() <= 0 || top >= host.getHeight();
+        }
+
+        void restore() {
+            for (int i = 0; i < paused.size(); i++) {
+                ProgressBar bar = paused.get(i);
+                if (bar.isShown()) bar.onVisibilityAggregated(true);
+            }
+            paused.clear();
+        }
+    }
+
     private static final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         final WeakReference<View> layoutRef;
         ViewTreeObserver observer;
@@ -435,6 +495,7 @@ public final class FloatingChatHeaderFeature {
         final WeakHashMap<View, Margin> extraMargins = new WeakHashMap<>();
         final WeakHashMap<View, Chrome> tipsChrome = new WeakHashMap<>();
         final PinnedDeck deck = new PinnedDeck();
+        final LoadingIndicators indicators = new LoadingIndicators();
         View tipsFace;
         /** Expand scrims hidden while the feature runs, restored with the panel chrome. */
         final WeakHashMap<View, Scrim> tipsScrims = new WeakHashMap<>();
@@ -553,6 +614,8 @@ public final class FloatingChatHeaderFeature {
                 applyExtras(layout, header);
                 applyTips(layout, header);
                 applyListPadding(layout, header);
+                if (separated != null) separated.trackScroll(recycler);
+                if (tips != null && tips.isShown()) deck.trackScroll(recycler, tipsFace);
                 adoptFooter(layout);
                 diagnose("applied");
             } catch (Throwable error) {
@@ -617,6 +680,7 @@ public final class FloatingChatHeaderFeature {
             ViewGroup group = (ViewGroup) layout;
             float density = layout.getResources().getDisplayMetrics().density;
             int gap = Math.round(config.extra * density);
+            int side = Math.round(config.side * density);
             int top = Math.max(0, headerTopInWindow(layout, header, density) + header.getHeight() + gap
                     - layoutTopOffset(layout));
             boolean first = true;
@@ -632,9 +696,15 @@ public final class FloatingChatHeaderFeature {
                 }
                 if (child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                     ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) child.getLayoutParams();
-                    params.leftMargin = Math.round(config.side * layout.getResources().getDisplayMetrics().density);
-                    params.rightMargin = params.leftMargin; params.topMargin = first ? top : gap;
-                    child.setLayoutParams(params); first = false;
+                    int desiredTop = first ? top : gap;
+                    first = false;
+                    // setLayoutParams requests another traversal even with the same object.
+                    if (params.leftMargin != side || params.rightMargin != side || params.topMargin != desiredTop) {
+                        params.leftMargin = side;
+                        params.rightMargin = side;
+                        params.topMargin = desiredTop;
+                        child.setLayoutParams(params);
+                    }
                 }
             }
         }
@@ -805,9 +875,9 @@ public final class FloatingChatHeaderFeature {
                 View child = queue.removeFirst(); int depth = depths.removeFirst();
                 int id = child.getId();
                 // WeChat 8.0.76 chrome lives inside a wrapping FrameLayout, not on the group.
-                boolean chrome = id == 0x7f093d1f || id == 0x7f096d83 || id == 0x7f096d7c;
+                boolean chrome = id == TIPS_PANEL || id == 0x7f096d83 || id == 0x7f096d7c;
                 boolean card = depth > 0 && child != tipsFace && child instanceof ViewGroup && !(child.getBackground() instanceof ChatGlassSurface);
-                if ((chrome || card || id == 0x7f096d78) && child.getBackground() != null
+                if ((chrome || card || id == TIPS_REAR) && child.getBackground() != null
                         && !(child.getBackground() instanceof ChatGlassSurface)) {
                     if (!tipsChrome.containsKey(child)) tipsChrome.put(child, new Chrome(child));
                     child.setBackground(null);
@@ -858,12 +928,13 @@ public final class FloatingChatHeaderFeature {
          */
         private void applyListPadding(View layout, View header) {
             View current = findRecycler(layout);
-            if (current == null) return;
+            if (current == null) { indicators.restore(); return; }
             if (recycler != current || originalPadding == null) {
                 restoreRecycler();
                 recycler = current; originalPadding = Padding.of(current); listExtra = 0;
                 listWrittenTop = Integer.MIN_VALUE;
             }
+            indicators.sync(current);
             float density = layout.getResources().getDisplayMetrics().density;
             // While the tip card is up it sits one gap below the title card, so the list must clear
             // that gap too; with no tip card the title is the last row and the gap would be slack.
@@ -945,6 +1016,7 @@ public final class FloatingChatHeaderFeature {
             header = null; originalHeaderMargin = null; originalHeaderParent = null;
         }
         void restoreRecycler() {
+            indicators.restore();
             if (recycler != null && originalPadding != null) {
                 releaseListInset();
                 if (recycler instanceof ViewGroup) ((ViewGroup) recycler).setClipToPadding(originalPadding.clip);
@@ -1058,7 +1130,10 @@ public final class FloatingChatHeaderFeature {
         View found = null; ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(root);
         for (int visited = 0; !queue.isEmpty() && visited < limit; visited++) {
             View view = queue.removeFirst();
-            if (className.equals(view.getClass().getName())) { if (found != null && found != view) return null; found = view; }
+            String name = view.getClass().getName();
+            if (className.equals(name)) { if (found != null && found != view) return null; found = view; }
+            // The list and scroll hosts are outside message rows. Still check sibling lists.
+            if (LIST_A.equals(name) || LIST_B.equals(name)) continue;
             if (view instanceof ViewGroup) { ViewGroup group = (ViewGroup) view; for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i)); }
         }
         return found;
@@ -1068,7 +1143,7 @@ public final class FloatingChatHeaderFeature {
         View found = null; ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(root);
         for (int visited = 0; !queue.isEmpty() && visited < limit; visited++) {
             View view = queue.removeFirst();
-            if (type.isInstance(view)) { if (found != null && found != view) return null; found = view; }
+            if (type.isInstance(view)) { if (found != null && found != view) return null; found = view; continue; }
             if (view instanceof ViewGroup) { ViewGroup group = (ViewGroup) view; for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i)); }
         }
         return found;
@@ -1132,6 +1207,33 @@ public final class FloatingChatHeaderFeature {
     /** Native rows retain ordering, hit testing and scrolling. Insets affect only the glass. */
     private static final class PinnedDeck {
         final ArrayList<Sheet> sheets = new ArrayList<>();
+        private ChatGlassSurface source;
+        private final Runnable invalidateCards = this::redraw;
+        private WeakReference<View> firstRow = new WeakReference<>(null);
+        private int rowCount;
+        private float firstY;
+
+        private void redraw() {
+            for (int i = 0; i < sheets.size(); i++) {
+                View v = sheets.get(i).view;
+                if (v.isShown()) v.invalidate();
+            }
+        }
+
+        // A RecyclerView moves rows without changing its own scrollY. Watch
+        // the leading row rather than traversing the message tree in draw().
+        void trackScroll(View recycler, View single) {
+            int count = recycler instanceof ViewGroup ? ((ViewGroup) recycler).getChildCount() : 0;
+            View first = count > 0 ? ((ViewGroup) recycler).getChildAt(0) : null;
+            float y = first == null ? 0 : first.getTop() + first.getTranslationY();
+            if (firstRow.get() == first && count == rowCount && firstY == y) return;
+            if (firstRow.get() != first) firstRow = new WeakReference<>(first);
+            firstY = y;
+            rowCount = count;
+            if (source != null) source.refresh();
+            else if (single != null && single.getBackground() instanceof ChatGlassSurface)
+                ((ChatGlassSurface) single.getBackground()).refresh();
+        }
         ViewGroup list;
         ValueAnimator motion;
         boolean expanded;
@@ -1142,9 +1244,9 @@ public final class FloatingChatHeaderFeature {
         boolean labelDark;
 
         boolean update(View tips, float density, int corner, int mode, int blur) {
-            View panel = tips.findViewById(0x7f093d1f);
-            View rows = tips.findViewById(0x7f095a10);
-            View rear = tips.findViewById(0x7f096d78);
+            View panel = tips.findViewById(TIPS_PANEL);
+            View rows = tips.findViewById(TIPS_ROWS);
+            View rear = tips.findViewById(TIPS_REAR);
             if (!(panel instanceof RelativeLayout) || !(rows instanceof ViewGroup)
                     || rows.getParent() != panel || rear == null || rear.getParent() != panel) {
                 clear(); return false;
@@ -1159,8 +1261,10 @@ public final class FloatingChatHeaderFeature {
             boolean animate = list == entries && expanded != open;
             if (list != entries) clear();
             list = entries; expanded = open; generation++;
+            if (source == null) source = new ChatGlassSurface(tips).material("chat_header");
+            source.pinnedStack(Math.max(6, blur) * density, invalidateCards);
             if (open) {
-                View button = panel.findViewById(0x7f090bea);
+                View button = panel.findViewById(TIPS_BUTTON);
                 if (button instanceof FrameLayout && button.getParent() == panel) styleFold((FrameLayout)button, density);
             } else {
                 restoreFold();
@@ -1232,6 +1336,7 @@ public final class FloatingChatHeaderFeature {
         private Sheet sheet(View view, View anchor) {
             for (Sheet s : sheets) if (s.view == view) { s.seen = generation; return s; }
             Sheet s = new Sheet(view, anchor);
+            s.glass.pinnedSource(source);
             s.seen = generation; sheets.add(s); return s;
         }
 
@@ -1260,6 +1365,7 @@ public final class FloatingChatHeaderFeature {
             if (motion != null) { motion.cancel(); motion = null; }
             for (Sheet s : sheets) s.restore();
             sheets.clear(); list = null;
+            if (source != null) { source.stop(); source = null; }
         }
 
         private static final class Sheet {
@@ -1278,14 +1384,14 @@ public final class FloatingChatHeaderFeature {
                 if (view.getBackground() != glass) { original = view.getBackground(); view.setBackground(glass); }
             }
             void move(float next) {
+                if (next == offset) return;
                 view.setTranslationY(view.getTranslationY() - offset + next);
                 offset = next;
+                view.invalidate();
             }
             void releaseBackground() {
-                if (view.getBackground() == glass) {
-                    view.setBackground(original);
-                    glass.stop();
-                }
+                if (view.getBackground() == glass) view.setBackground(original);
+                glass.stop();
             }
             void restore() {
                 if (offset != 0f) move(0f);

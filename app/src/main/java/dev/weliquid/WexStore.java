@@ -28,6 +28,9 @@ public final class WexStore {
     private WexStore() {
     }
 
+    /** A secondary process does not see cache invalidations from the settings UI. */
+    public synchronized void invalidateCache() { cache = null; }
+
     private void ensureDir() {
         migrateOldDir();
         try {

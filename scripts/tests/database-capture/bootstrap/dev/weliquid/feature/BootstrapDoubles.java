@@ -12,7 +12,8 @@ final class BootstrapDoubles {
     static final List<String> ORDER = List.of("resolver", "host-profile", "profile", "system-bars", "database",
             "text-status", "conversation-storage", "conversation-list", "background", "home-wallpaper",
             "navigation", "side-panel", "header", "footer", "home-top-cards", "moments-top-cards",
-            "native-top-cards", "avatar-corner", "chat-avatar-grouping", "plus-menu-card", "message-menu-card", "discover-page-cards");
+            "native-top-cards", "avatar-corner", "chat-avatar-grouping", "recall", "jump", "quote", "reply",
+            "plus-menu-card", "message-menu-card", "feed", "interaction", "discover-page-cards");
     static final List<String> calls = new ArrayList<>();
     static final Map<String, Throwable> failures = new LinkedHashMap<>();
     static final Map<String, Object[]> arguments = new LinkedHashMap<>();
@@ -88,6 +89,24 @@ final class AvatarCornerFeature {
 }
 final class ChatAvatarGrouping {
     static void init(ClassLoader loader) { BootstrapDoubles.call("chat-avatar-grouping", loader); }
+}
+final class MessageRecall {
+    static void init(ClassLoader loader, Context context) { BootstrapDoubles.call("recall", loader, context); }
+}
+final class ChatJumpToBottom {
+    static void init(ClassLoader loader) { BootstrapDoubles.call("jump", loader); }
+}
+final class SwipeQuote {
+    static void init() { BootstrapDoubles.call("quote"); }
+}
+final class NotificationReply {
+    static void init(ClassLoader loader, Context context) { BootstrapDoubles.call("reply", loader, context); }
+}
+final class FeedCards {
+    static void init(ClassLoader loader) { BootstrapDoubles.call("feed", loader); }
+}
+final class InteractionGlass {
+    static void init() { BootstrapDoubles.call("interaction"); }
 }
 final class PlusMenuCard {
     static void init() { BootstrapDoubles.call("plus-menu-card"); }

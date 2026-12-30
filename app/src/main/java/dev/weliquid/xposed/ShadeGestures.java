@@ -26,6 +26,7 @@ final class ShadeGestures extends XC_MethodHook {
     private final WeakHashMap<Object, Pull> pulls = new WeakHashMap<>();
     private record Attempt(Target target, boolean banner) {}
     private final WeakHashMap<View, Attempt> opening = new WeakHashMap<>();
+    private final java.util.Set<View> replyRows = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private record Target(String token, int flags) {}
     private static final class Pull {
         final float x, y;
@@ -46,16 +47,15 @@ final class ShadeGestures extends XC_MethodHook {
         ShadeGestures hooks = new ShadeGestures(loader);
         try { hooks.installRemoteManager(loader); }
         catch (ReflectiveOperationException | RuntimeException error) { XposedBridge.log(error); }
-        try { hooks.installBanner(loader); android.util.Log.i("WeLiquidShade", "banner dispatch installed"); }
-        catch (ReflectiveOperationException | RuntimeException error) { XposedBridge.log(error); }
+        // Resolve the editor and row lifecycle before intercepting any gestures. A ROM
+        // missing those APIs must retain native taps, pulls and long presses.
+        hooks.installEditor(loader);
+        hooks.installReplyButtons();
+        hooks.installBanner(loader);
         try { hooks.installRowAccessibilityGuard(); }
         catch (ReflectiveOperationException | RuntimeException error) { XposedBridge.log(error); }
         try { hooks.installLongPress(); XposedBridge.log("ShadeGestures: row long press installed"); }
         catch (RuntimeException error) { XposedBridge.log(error); }
-        try { hooks.installReplyButtons(); }
-        catch (RuntimeException error) { XposedBridge.log(error); }
-        try { hooks.installEditor(loader); XposedBridge.log("ShadeGestures: send button installed"); }
-        catch (ReflectiveOperationException | RuntimeException error) { XposedBridge.log(error); }
     }
 
     private ShadeGestures(ClassLoader loader) throws ReflectiveOperationException {
@@ -125,8 +125,9 @@ final class ShadeGestures extends XC_MethodHook {
     // Discard only that row's failed contribution to this window event. Never
     // change the accessibility flags or suppress other events or exceptions.
     private void installRowAccessibilityGuard() throws ReflectiveOperationException {
-        Method populate = ViewGroup.class.getDeclaredMethod("dispatchPopulateAccessibilityEventInternal",
+        Method populate = row.getMethod("dispatchPopulateAccessibilityEvent",
                 android.view.accessibility.AccessibilityEvent.class);
+        if (!populate.getDeclaringClass().getName().startsWith("com.android.systemui.")) return;
         XposedBridge.hookMethod(populate, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) throws ReflectiveOperationException {
                 if (!(p.getThrowable() instanceof IllegalArgumentException error) || !row.isInstance(p.thisObject)
@@ -264,6 +265,7 @@ final class ShadeGestures extends XC_MethodHook {
                     // Cancel even a not-yet-focused editor before the shade takes over.
                     opening.clear();
                     shadeDown = Float.NaN;
+                    if (replyRows.isEmpty() && banners.isEmpty()) return;
                     View v = rowAt(window, e);
                     if (v == null) {
                         if (!banners.isEmpty() && e.getRawY() <= 64 * window.getResources().getDisplayMetrics().density)
@@ -293,12 +295,13 @@ final class ShadeGestures extends XC_MethodHook {
                     p.setResult(true);
                     return;
                 }
-                if (action == MotionEvent.ACTION_MOVE && e.getRawY() - shadeDown >
+                if (action == MotionEvent.ACTION_MOVE && !Float.isNaN(shadeDown) && e.getRawY() - shadeDown >
                         ViewConfiguration.get(window.getContext()).getScaledTouchSlop()) {
                     shadeDown = Float.NaN;
                     for (View card : new java.util.ArrayList<>(banners.keySet()))
                         if (card != null && card.getRootView() == window.getRootView()) leaveBanner(card);
                 }
+                if (pulls.isEmpty()) return;
                 Pull pull = pulls.get(window);
                 if (pull == null) return;
                 float dy = e.getRawY() - pull.y, dx = Math.abs(e.getRawX() - pull.x);
@@ -406,10 +409,12 @@ final class ShadeGestures extends XC_MethodHook {
         XC_MethodHook update = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) throws ReflectiveOperationException {
                 View card = (View)p.thisObject;
+                replyRows.remove(card);
                 Object item = entry.invoke(card);
                 if (item == null || !(sbn.get(item) instanceof StatusBarNotification n)
                         || !"com.tencent.mm".equals(n.getPackageName())
                         || n.getNotification().extras.getString(TOKEN) == null) return;
+                replyRows.add(card);
                 decorate(card, ReplyMotion.surface(card), messageColor(card));
             }
         };

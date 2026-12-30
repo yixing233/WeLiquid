@@ -267,12 +267,6 @@ final class HomeTopBarCards {
             XposedBridge.hookMethod(View.class.getDeclaredMethod("setPaddingRelative",
                     int.class, int.class, int.class, int.class), guard);
         } catch (Throwable ignored) { }
-        try {
-            Method internal = View.class.getDeclaredMethod("internalSetPadding",
-                    int.class, int.class, int.class, int.class);
-            internal.setAccessible(true);
-            XposedBridge.hookMethod(internal, guard);
-        } catch (Throwable ignored) { }
     }
 
     private static void installOverlayGuard() {

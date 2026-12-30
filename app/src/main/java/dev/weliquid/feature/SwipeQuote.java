@@ -24,6 +24,8 @@ import dev.weliquid.xposed.XposedBridge;
 
 /** Invoke the host's own quote action, never synthesize a sent message. */
 final class SwipeQuote extends XC_MethodHook {
+    private static final int AVATAR_SLOT = 0x7f090f43;
+    private static final int QUOTE_CONTENT = 0x7f09551b;
     private static volatile boolean enabled;
     private static volatile boolean suppressMessageLayout;
     private static final SwipeQuote gesture = new SwipeQuote();
@@ -62,15 +64,14 @@ final class SwipeQuote extends XC_MethodHook {
 
     private View hit(View v, int px, int py, int depth, View bound) {
         if (depth > 55 || v.getVisibility() != View.VISIBLE || v.getAlpha() == 0
-                || v.getId() == 0x7f090f43 || !v.getGlobalVisibleRect(bounds) || !bounds.contains(px, py)) return null;
-        if (bound == null && ChatMessageDirection.bound(v)) bound = v;
+                || v.getId() == AVATAR_SLOT || !v.getGlobalVisibleRect(bounds) || !bounds.contains(px, py)) return null;
         if (v instanceof ViewGroup group) {
             for (int i = group.getChildCount()-1; i >= 0; i--) {
                 View child = hit(group.getChildAt(i), px, py, depth+1, bound);
                 if (child != null) return child;
             }
         }
-        if (bound == null || v == bound || !v.isLongClickable() || !v.isEnabled()) return null;
+        if (v == bound || !v.isLongClickable() || !v.isEnabled()) return null;
         row = new WeakReference<>(bound);
         return v;
     }
@@ -101,7 +102,15 @@ final class SwipeQuote extends XC_MethodHook {
             density = root.getResources().getDisplayMetrics().density;
             x = e.getX(); y = e.getY(); down = e.getDownTime();
             if (x < 22*density || x > root.getWidth()-22*density) return;
-            View found = hit(root, (int)x, (int)y, 0, null);
+            ViewGroup list = ChatAvatarGrouping.listAt(root, (int)x, (int)y, bounds);
+            if (list == null) return;
+            View found = null;
+            for (int i = list.getChildCount() - 1; i >= 0; i--) {
+                View child = list.getChildAt(i);
+                if (!ChatMessageDirection.bound(child)) continue;
+                found = hit(child, (int)x, (int)y, 0, child);
+                if (found != null) break;
+            }
             if (found == null) return;
             sequence++;
             if (transfer != null) transfer.animation.cancel();
@@ -173,7 +182,7 @@ final class SwipeQuote extends XC_MethodHook {
         releaseClips(view, host);
         moving = view;
         baseX = view.getTranslationX();
-        View avatar = host == null ? null : host.findViewById(0x7f090f43);
+        View avatar = host == null ? null : host.findViewById(AVATAR_SLOT);
         if (avatar != null && avatar.isShown() && !isInside(avatar, view) && !isInside(view, avatar)) {
             releaseClips(avatar, host);
             movingAvatar = avatar;
@@ -349,27 +358,21 @@ final class SwipeQuote extends XC_MethodHook {
             }
             boolean animate = root != null && !from.isEmpty() && ValueAnimator.areAnimatorsEnabled();
             FloatingChatFooterFeature.beforeQuote(root);
-            QuoteFooterMotion footer = animate ? QuoteFooterMotion.observe(root) : null;
             if (button.performClick()) {
-                if (animate) awaitQuote(root, from, request, footer);
+                if (animate) awaitQuote(root, from, request);
             } else {
                 restore.run();
-                if (footer != null) footer.close();
             }
         });
     }
 
-    private static void awaitQuote(View root, Rect from, int request, QuoteFooterMotion footer) {
+    private static void awaitQuote(View root, Rect from, int request) {
         // Measure the native row before its first draw, not on the following frame.
         var observer = root.getViewTreeObserver();
-        if (!observer.isAlive()) {
-            if (footer != null) footer.close();
-            return;
-        }
+        if (!observer.isAlive()) return;
         class Await implements android.view.ViewTreeObserver.OnPreDrawListener, Runnable {
             @Override public void run() {
                 stopWatching();
-                if (footer != null) footer.close();
             }
             private void stopWatching() {
                 if (observer.isAlive()) observer.removeOnPreDrawListener(this);
@@ -378,12 +381,12 @@ final class SwipeQuote extends XC_MethodHook {
             @Override public boolean onPreDraw() {
                 if (!enabled || request != sequence || !root.isAttachedToWindow()) { run(); return true; }
                 View row = ChatFooterOverlay.quote(root);
-                View content = row == null ? null : row.findViewById(0x7f09551b);
+                View content = row == null ? null : row.findViewById(QUOTE_CONTENT);
                 if (content == null || content.getWidth() <= 0 || content.getHeight() <= 0 || !content.isShown()) return true;
                 if (content.getAnimation() != null || row.getAnimation() != null) return true;
                 if (transfer != null) transfer.animation.cancel();
                 stopWatching();
-                transfer = new Transfer(root, content, from, footer);
+                transfer = new Transfer(root, content, from);
                 transfer.start();
                 return true;
             }
@@ -400,15 +403,13 @@ final class SwipeQuote extends XC_MethodHook {
         final ValueAnimator animation = ValueAnimator.ofFloat(0f, 1f);
         final View root;
         final View content;
-        final QuoteFooterMotion footer;
         final Rect from;
         final int[] pos = new int[2];
         // Hide the native quote content during flight. Layout, hit testing and
         // accessibility remain native. Clearing this animation restores it in one frame.
         final android.view.animation.AlphaAnimation textMask = new android.view.animation.AlphaAnimation(0f, 0f);
         float progress;
-        Transfer(View root, View content, Rect from, QuoteFooterMotion footer) {
-            this.footer = footer;
+        Transfer(View root, View content, Rect from) {
             this.root = root;
             this.content = content;
             this.from = from;
@@ -426,12 +427,10 @@ final class SwipeQuote extends XC_MethodHook {
                     a.cancel(); return;
                 }
                 progress = (float)a.getAnimatedValue();
-                if (footer != null) footer.update(progress);
                 invalidateSelf();
             });
             animation.addListener(new android.animation.AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(android.animation.Animator a) {
-                    if (footer != null) footer.close();
                     if (content.getAnimation() == textMask) content.clearAnimation();
                     root.getOverlay().remove(Transfer.this);
                     if (transfer == Transfer.this) transfer = null;
