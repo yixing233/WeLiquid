@@ -531,6 +531,7 @@ public class XposedBridge {
 }''',
 "com/tencent/mm/ui/base/preference/MMPreference.java": r'''package com.tencent.mm.ui.base.preference;
 public class MMPreference extends android.app.Activity {}''',
+"com/tencent/mm/ui/chatting/AppAttachNewDownloadUI.java": "package com.tencent.mm.ui.chatting;public class AppAttachNewDownloadUI extends android.app.Activity {}",
 "com/tencent/mm/plugin/subapp/ui/pluginapp/AddMoreFriendsUI.java": r'''package com.tencent.mm.plugin.subapp.ui.pluginapp;
 public class AddMoreFriendsUI extends com.tencent.mm.ui.base.preference.MMPreference {}''',
 "com/tencent/mm/plugin/subapp/ui/pluginapp/AddFriendSearchPreference.java": r'''package com.tencent.mm.plugin.subapp.ui.pluginapp;
@@ -558,6 +559,8 @@ public class WexStore {
 "dev/weliquid/feature/NativeTopBarCards.java": r'''package dev.weliquid.feature;
 public final class NativeTopBarCards {
     public static Object owner;public static android.view.View root;
+    public static boolean isFilePreview(String n){return n.equals("com.tencent.mm.ui.chatting.AppAttachNewDownloadUI");}
+    public static void syncEmbedded(Object o,android.app.Activity a,android.view.View r,String page){if(isFilePreview(page))syncEmbedded(o,a,r);}
     public static void syncEmbedded(Object o,android.app.Activity a,android.view.View r){owner=o;root=r;}
     public static void releaseEmbedded(Object o){if(owner==o){owner=null;root=null;}}
 }''',

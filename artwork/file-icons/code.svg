@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="c cc cpp cxx h hpp cs go rs rb php lua swift kt kts dart vue svelte scala sqlx r pl asm m mm gradle">
+  <path fill="#7563D6" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M17.7 18.7L20 21L14.5 26L20 31L17.7 33.3L10 26ZM30.3 18.7L38 26L30.3 33.3L28 31L33.5 26L28 21ZM25 16H28L23 36H20Z"/>
+</svg>

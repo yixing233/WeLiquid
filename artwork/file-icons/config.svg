@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="yml yaml toml ini cfg conf properties env config">
+  <path fill="#627E99" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M13 18H17V16H21V23H17V21H13ZM23 18H35V21H23ZM13 25H26V28H13ZM28 23H32V25H35V28H32V30H28ZM13 32H20V30H24V37H20V35H13ZM26 32H35V35H26Z"/>
+</svg>

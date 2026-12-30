@@ -165,7 +165,11 @@ final class InteractionGlass {
         Card(View body, View source, String material) { this(body, source, material, null); }
 
         Card(View body, android.view.Window host) {
-            this(body, host.getDecorView(), "message_menu", host);
+            this(body, host, "message_menu");
+        }
+
+        Card(View body, android.view.Window host, String material) {
+            this(body, host.getDecorView(), material, host);
         }
 
         private Card(View body, View source, String material, android.view.Window host) {
@@ -174,10 +178,13 @@ final class InteractionGlass {
             outline = body.getOutlineProvider();
             clip = body.getClipToOutline();
             if (source != null && source.getRootView() != body.getRootView()) {
-                PopupGlassSurface popup = host == null ? new PopupGlassSurface(body, source).material(material)
-                        : new SheetGlassSurface(body, host);
-                popup.configure(dark, density, host != null);
-                surface = popup;
+                if (host != null) {
+                    surface = new SheetGlassSurface(body, host, material, dark, density);
+                } else {
+                    PopupGlassSurface popup = new PopupGlassSurface(body, source).material(material);
+                    popup.configure(dark, density);
+                    surface = popup;
+                }
             } else {
                 ChatGlassSurface glass = new ChatGlassSurface(body).material(material);
                 int mode = ChatGlassSurface.mode(material);
@@ -255,7 +262,7 @@ final class InteractionGlass {
             if (bar == null || !bar.isShown() || bar.getBackground() instanceof ChatGlassSurface) return;
             View editor = bar.findViewById(EDITOR);
             if (editor == null || !(editor.getParent() instanceof View field)) return;
-            Card card = new Card(bar, null, "chat_footer");
+            Card card = new Card(bar, (View) null, "chat_footer");
             GradientDrawable inset = new GradientDrawable();
             inset.setCornerRadius(12f * bar.getResources().getDisplayMetrics().density);
             inset.setColor(card.dark ? 0x21ffffff : 0xaaffffff);

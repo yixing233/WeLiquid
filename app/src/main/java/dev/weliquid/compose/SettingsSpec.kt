@@ -176,6 +176,7 @@ private val glassComponents = listOf(
     "chat_multiselect" to "消息多选操作栏",
     "chat_toolbar" to "输入区快捷工具",
     "message_menu" to "消息长按菜单",
+    "message_delete" to "消息删除确认框",
     "conversation_menu" to "会话长按菜单",
     "message_cards" to "链接与文件卡片",
     "message_voice" to "语音消息",
@@ -379,8 +380,9 @@ private fun messageAppearancePage() = SettingsPage(
         )),
         Section("长按菜单与删除", null, listOf(
             Setting.Flag("delete_card_enabled", "单条消息删除确认卡片"),
+            componentMaterialLink("message_delete", "删除确认框材质"),
             Setting.Flag("chat_message_menu_glass_enabled", "消息菜单玻璃卡片"),
-            componentMaterialLink("message_menu"),
+            componentMaterialLink("message_menu", "长按菜单材质"),
         )),
         Section("图片与分享卡片", null, listOf(
             Setting.Flag("chat_message_images_rounded", "图片消息圆角", "统一图片边缘，保留原图清晰度"),

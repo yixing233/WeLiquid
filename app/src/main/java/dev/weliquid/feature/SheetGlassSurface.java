@@ -24,10 +24,11 @@ final class SheetGlassSurface extends PopupGlassSurface {
     }
     private boolean released;
 
-    SheetGlassSurface(View panel, Window host) {
+    SheetGlassSurface(View panel, Window host, String component, boolean dark, float density) {
         super(panel, host.getDecorView());
-        material("message_menu");
-        capture(panel, host, true);
+        material(component);
+        configure(dark, density, "message_menu".equals(component));
+        if (needsBackdrop()) capture(panel, host, true);
     }
 
     private void capture(View panel, Window host, boolean retry) {

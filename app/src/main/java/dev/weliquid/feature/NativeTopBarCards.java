@@ -40,7 +40,9 @@ import dev.weliquid.xposed.XposedBridge;
 import dev.weliquid.WexStore;
 
 /** Standard WeChat action bars. Each native view still owns its action, ripple and menu. */
-final class NativeTopBarCards {
+public final class NativeTopBarCards {
+    private static final String READER = "com.tencent.mm.pluginsdk.ui.tools.MiniQBReaderUI";
+    private static final String CHAT_MEDIA = "com.tencent.mm.ui.chatting.gallery.ImageGalleryUI";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Watcher> WATCHERS = new WeakHashMap<>();
     private static final WeakHashMap<Object, Watcher> EMBEDDED_WATCHERS = new WeakHashMap<>();
@@ -48,7 +50,12 @@ final class NativeTopBarCards {
 
     private NativeTopBarCards() { }
 
-    static synchronized void init() {
+    static void init() { init(false); }
+
+    /** MiniQB is hosted in :tools. Do not bootstrap other features in that process. */
+    public static void initReader() { init(true); }
+
+    private static synchronized void init(boolean readerOnly) {
         if (initialized) return;
         initialized = true;
         XposedBridge.hookAllMethods(Activity.class, "onPostResume", new XC_MethodHook() {
@@ -56,8 +63,27 @@ final class NativeTopBarCards {
                 try {
                     if (param.hasThrowable() || !(param.thisObject instanceof Activity)) return;
                     Activity activity = (Activity) param.thisObject;
+                    if (readerOnly) {
+                        if (!READER.equals(activity.getClass().getName())) return;
+                        WexStore.INSTANCE.invalidateCache();
+                        GlassMaterialSettings.refresh();
+                        LiquidGlassSettings.refresh();
+                    }
                     if (!eligible(activity)) return;
                     Watcher existing = WATCHERS.get(activity);
+                    boolean litePreview = AttachmentPageStyle.isLitePreview(activity);
+                    if (existing != null && litePreview != existing.litePreview) {
+                        release(activity);
+                        existing = null;
+                    }
+                    if (existing != null && litePreview) {
+                        existing.attachment.setEnabled(enabled());
+                        return;
+                    }
+                    if (existing != null && existing.media != null && existing.toolbar == null) {
+                        existing.media.setEnabled(enabled());
+                        if (existing.media.bound()) return;
+                    }
                     if (existing != null && existing.toolbar != null && existing.toolbar.isAttachedToWindow()) {
                         existing.ensureObserver();
                         existing.onPreDraw();
@@ -66,7 +92,7 @@ final class NativeTopBarCards {
                         return;
                     }
                     release(activity);
-                    Watcher watcher = new Watcher(activity);
+                    Watcher watcher = new Watcher(activity, null, activity.getClass().getName(), litePreview);
                     WATCHERS.put(activity, watcher);
                     watcher.discover(0);
                 } catch (Throwable ignored) { }
@@ -110,6 +136,8 @@ final class NativeTopBarCards {
         catch (RuntimeException error) { return true; }
     }
 
+    static boolean previewGradient() { return overlayEnabled() && progressiveEnabled(); }
+
     private static boolean progressiveEnabled() {
         try { return WexStore.INSTANCE.getBool(HomeTopBarCards.KEY_PROGRESSIVE, true); }
         catch (RuntimeException error) { return true; }
@@ -123,6 +151,8 @@ final class NativeTopBarCards {
                 List<Watcher> watchers = new ArrayList<>(WATCHERS.values());
                 watchers.addAll(EMBEDDED_WATCHERS.values());
                 for (Watcher watcher : watchers) {
+                    if (watcher.attachment != null) watcher.attachment.setEnabled(on);
+                    if (watcher.media != null) watcher.media.setEnabled(on);
                     if (!on) watcher.clearDressing();
                     else if (watcher.toolbar != null && watcher.toolbar.isAttachedToWindow()) {
                         watcher.onPreDraw();
@@ -134,9 +164,31 @@ final class NativeTopBarCards {
         });
     }
 
+    static boolean isFilePreview(String name) {
+        return switch (name) {
+            case READER, CHAT_MEDIA, "com.tencent.mm.ui.chatting.AppAttachNewDownloadUI",
+                    "com.tencent.mm.ui.chatting.TextPreviewUI",
+                    "com.tencent.mm.ui.chatting.gallery.ImageGalleryGridUI",
+                    "com.tencent.mm.ui.chatting.gallery.MediaHistoryGalleryUI",
+                    "com.tencent.mm.ui.chatting.history.MsgHistoryGalleryUI",
+                    "com.tencent.mm.ui.media.MediaGalleryContainerUI",
+                    "com.tencent.mm.plugin.qqmail.ui.CompressPreviewUI",
+                    "com.tencent.mm.plugin.qqmail.ui.AttachDownloadPage",
+                    "com.tencent.mm.plugin.qqmail.ui.MailImageDownloadUI",
+                    "com.tencent.mm.plugin.choosemsgfile.ui.ChooseMsgFileShowUI",
+                    "com.tencent.mm.plugin.record.ui.RecordMsgFileUI",
+                    "com.tencent.mm.plugin.component.editor.EditorFileUI",
+                    "com.tencent.mm.plugin.fav.ui.detail.FavoriteFileDetailUI",
+                    "com.tencent.mm.plugin.fav.ui.FavImgGalleryUI",
+                    "com.tencent.mm.plugin.fav.ui.gallery.FavMediaGalleryUI" -> true;
+            default -> false;
+        };
+    }
+
     private static boolean eligible(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
                 || !"com.tencent.mm".equals(activity.getPackageName())) return false;
+        if (isFilePreview(activity.getClass().getName())) return true;
         for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
             String name = type.getName();
             if (name.equals("com.tencent.mm.ui.LauncherUI") || name.contains(".chatting.")
@@ -158,10 +210,14 @@ final class NativeTopBarCards {
 
     /** VAS pages share LauncherUI but own a separate toolbar and content subtree. */
     static void syncEmbedded(Object owner, Activity activity, View root) {
+        syncEmbedded(owner, activity, root, activity.getClass().getName());
+    }
+
+    static void syncEmbedded(Object owner, Activity activity, View root, String page) {
         Watcher watcher = EMBEDDED_WATCHERS.get(owner);
-        if (watcher == null || watcher.scopeRoot != root) {
+        if (watcher == null || watcher.scopeRoot != root || !watcher.page.equals(page)) {
             releaseEmbedded(owner);
-            watcher = new Watcher(activity, root);
+            watcher = new Watcher(activity, root, page, false);
             EMBEDDED_WATCHERS.put(owner, watcher);
         }
         if (watcher.toolbar == null || !watcher.toolbar.isAttachedToWindow()) watcher.discover(0);
@@ -183,20 +239,41 @@ final class NativeTopBarCards {
     private static final class Watcher implements ViewTreeObserver.OnPreDrawListener {
         final Activity activity;
         final View scopeRoot;
+        final AttachmentPageStyle attachment;
+        final boolean litePreview;
+        final String page;
+        final MediaPreviewStyle media;
         View toolbar;
         ViewTreeObserver observer;
         Dressing dressing;
         int preDrawSkips;
 
-        Watcher(Activity activity) { this(activity, null); }
-        Watcher(Activity activity, View scopeRoot) { this.activity = activity; this.scopeRoot = scopeRoot; }
+        Watcher(Activity activity, View scopeRoot, String page, boolean litePreview) {
+            this.activity = activity;
+            this.scopeRoot = scopeRoot;
+            this.page = page;
+            this.litePreview = litePreview;
+            View root = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
+            attachment = litePreview || page.equals("com.tencent.mm.ui.chatting.AppAttachNewDownloadUI")
+                    ? new AttachmentPageStyle(root, litePreview) : null;
+            media = CHAT_MEDIA.equals(page) || page.equals("com.tencent.mm.ui.media.MediaGalleryContainerUI")
+                    ? new MediaPreviewStyle(root) : null;
+        }
 
         void discover(int attempt) {
             if ((WATCHERS.get(activity) != this && !EMBEDDED_WATCHERS.containsValue(this))
                     || activity.isFinishing() || activity.isDestroyed()
                     || activity.getWindow() == null) return;
             View decor = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
+            if (attachment != null && attempt == 0) attachment.setEnabled(enabled());
+            if (litePreview) return; // Flutter owns the actions. There is no Android Toolbar to discover.
+            if (media != null && attempt == 0) media.setEnabled(enabled());
+            if (media != null && media.bound()) return;
             toolbar = findTopBar(decor);
+            if (isFilePreview(page) && (toolbar == null || iconTargets(toolbar).isEmpty())) {
+                View custom = findPreviewBar(decor);
+                if (custom != null || toolbar == null || attempt < 10) toolbar = custom;
+            }
             if (toolbar == null || !toolbar.isAttachedToWindow()) {
                 if (attempt < 10) MAIN.postDelayed(() -> discover(attempt + 1), 150L);
                 return;
@@ -242,7 +319,7 @@ final class NativeTopBarCards {
                     preDrawSkips = 0;
                 } else {
                     if (dressing == null) dressing = new Dressing(activity, toolbar,
-                            scopeRoot != null ? scopeRoot : activity.findViewById(android.R.id.content), scopeRoot);
+                            scopeRoot != null ? scopeRoot : activity.findViewById(android.R.id.content), scopeRoot, page);
                     boolean layoutMutated = dressing.update(icons);
                     if (layoutMutated && preDrawSkips < 4) {
                         preDrawSkips++;
@@ -258,6 +335,8 @@ final class NativeTopBarCards {
         }
 
         void dispose() {
+            if (media != null) media.setEnabled(false);
+            if (attachment != null) attachment.setEnabled(false);
             if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
             observer = null;
             preDrawSkips = 0;
@@ -332,6 +411,30 @@ final class NativeTopBarCards {
                 current.getLocationInWindow(at);
                 if (at[1] - origin[1] <= maxTop) return current;
             }
+        }
+        return null;
+    }
+
+    // Some file viewers inflate a plain action row after creating the reader. Only consider
+    // compact, full-width top rows with clickable images on both edges, outside the document.
+    static View findPreviewBar(View root) {
+        float d = root.getResources().getDisplayMetrics().density;
+        int width = root.getWidth();
+        if (width <= 0) return null;
+        int[] origin = new int[2], at = new int[2];
+        root.getLocationInWindow(origin);
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int i = 0; !queue.isEmpty() && i < 128; i++) {
+            View v = queue.removeFirst();
+            if (!(v instanceof ViewGroup group) || !visible(v) || scroller(v) || isWeb(v.getClass())
+                    || v.getWidth() < width * .85f) continue;
+            v.getLocationInWindow(at);
+            int y = at[1] - origin[1];
+            if (y > 80 * d) continue;
+            if (v != root && y >= 0 && v.getHeight() >= 36 * d && v.getHeight() <= 72 * d
+                    && iconTargets(v).size() >= 2) return v;
+            for (int j = 0; j < group.getChildCount(); j++) queue.addLast(group.getChildAt(j));
         }
         return null;
     }
@@ -791,7 +894,7 @@ final class NativeTopBarCards {
     static final class Dressing extends Drawable {
         final Activity activity;
         final View toolbar, decorView, scopeRoot;
-        final boolean fullscreenGallery;
+        final boolean fullscreenGallery, filePreview;
         View container, content, overlayLayout, barBranch;
         ViewGroup sharedParent;
         final ProgressiveTopBlur band = new ProgressiveTopBlur();
@@ -823,7 +926,7 @@ final class NativeTopBarCards {
         boolean barOffsetMarginOwned, barOffsetPadOwned;
         int savedSystemUiVis, savedStatusAppearance, savedBarOffset, initialStrip;
         int top, bottom, statusColor;
-        boolean active, overlay, promoted, statusOwned;
+        boolean active, overlay, promoted, statusOwned, fixedGradient;
         String lastDiagSig;
         int diagCount;
         int profileReservedInset;
@@ -833,12 +936,19 @@ final class NativeTopBarCards {
         }
 
         Dressing(Activity activity, View toolbar, View hintContent, View scopeRoot) {
+            this(activity, toolbar, hintContent, scopeRoot, activity.getClass().getName());
+        }
+
+        Dressing(Activity activity, View toolbar, View hintContent, View scopeRoot, String page) {
             this.activity = activity;
             this.toolbar = toolbar;
             this.scopeRoot = scopeRoot;
             this.decorView = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
-            String page = activity.getClass().getName();
+            filePreview = isFilePreview(page);
             fullscreenGallery = page.equals("com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI")
+                    || CHAT_MEDIA.equals(page) || page.equals("com.tencent.mm.ui.media.MediaGalleryContainerUI")
+                    || page.equals("com.tencent.mm.plugin.fav.ui.FavImgGalleryUI")
+                    || page.equals("com.tencent.mm.plugin.fav.ui.gallery.FavMediaGalleryUI")
                     || page.equals("com.tencent.mm.plugin.gallery.ui.ImagePreviewUI")
                     || page.equals("com.tencent.mm.plugin.subapp.ui.gallery.GestureGalleryUI")
                     || page.equals("com.tencent.mm.plugin.sns.ui.SnsGalleryUI");
@@ -1820,6 +1930,11 @@ final class NativeTopBarCards {
 
             toolbar.getLocationInWindow(origin);
             int newTop = -origin[1];
+            boolean nextFixedGradient = filePreview && !nextOverlay && previewGradient();
+            if (nextFixedGradient && scopeRoot != null) {
+                scopeRoot.getLocationInWindow(at);
+                newTop = Math.max(newTop, at[1] - origin[1]);
+            }
             if (nextOverlay) {
                 clearBarChrome();
                 applyOverlayWindowAndMasks();
@@ -1843,12 +1958,14 @@ final class NativeTopBarCards {
                     }
                 }
                 bandBackdrop.stop();
-                band.release();
+                if (!nextFixedGradient || overlay) band.release();
             }
 
             int newBottom = newTop + Math.round((toolbar.getHeight() - newTop) * ProgressiveTopBlur.HEIGHT_FACTOR);
-            boolean changed = !active || overlay != nextOverlay || newTop != top || newBottom != bottom
+            boolean changed = !active || overlay != nextOverlay || fixedGradient != nextFixedGradient
+                    || newTop != top || newBottom != bottom
                     || buttons.size() != icons.size();
+            fixedGradient = nextFixedGradient;
             overlay = nextOverlay;
             top = newTop;
             bottom = newBottom;
@@ -1939,7 +2056,8 @@ final class NativeTopBarCards {
                     }
                 }
             }
-            if (overlay && progressiveEnabled()) dirty.set(0, top, toolbar.getWidth(), Math.max(toolbar.getHeight(), bottom));
+            if ((overlay && progressiveEnabled()) || fixedGradient)
+                dirty.set(0, top, toolbar.getWidth(), Math.max(toolbar.getHeight(), bottom));
             else dirty.set(0, 0, toolbar.getWidth(), toolbar.getHeight());
             active = true;
             if (changed) invalidateSelf();
@@ -2067,6 +2185,10 @@ final class NativeTopBarCards {
                 } else {
                     if (toolbarBackground != null) toolbarBackground.draw(canvas);
                     boolean darkBar = barIsDark(toolbar.getContext());
+                    // Fixed reader surfaces cannot be moved behind the toolbar or sampled reliably.
+                    if (fixedGradient) {
+                        band.draw(canvas, null, toolbar.getWidth(), top, bottom, density, darkBar, 1f);
+                    }
                     int fill = darkBar ? 0xFF282828 : 0xFFF7F7F7;
                     strokePaint.setColor(darkBar ? 0x26FFFFFF : 0xB8FFFFFF);
                     float halfStroke = strokePaint.getStrokeWidth() / 2f;

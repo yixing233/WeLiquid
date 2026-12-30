@@ -456,6 +456,7 @@ def runtime_checks(jdk):
         run([sys.executable, "-I", ROOT / "scripts/tests/discover_page_cards_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/plus_menu_card_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/message_menu_card_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", ROOT / "scripts/tests/sheet_glass_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/avatar_corner_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/chat_avatar_grouping_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/wallpaper_checks.py", "--jdk", jdk])

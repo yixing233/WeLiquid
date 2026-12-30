@@ -32,6 +32,7 @@ import dev.weliquid.feature.ChatToolbarFeature;
 import dev.weliquid.feature.ConversationFilterFeature;
 import dev.weliquid.feature.FeatureBootstrap;
 import dev.weliquid.feature.ImagePicker;
+import dev.weliquid.feature.NativeTopBarCards;
 import dev.weliquid.feature.PlusMenuExtra;
 import dev.weliquid.feature.TabBackgroundFeature;
 import dev.weliquid.feature.TopBarFeature;
@@ -105,6 +106,10 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
                             Context attached = (!param.hasThrowable() && param.thisObject instanceof Context)
                                     ? (Context) param.thisObject : null;
                             if (lpparam.processName != null && !TARGET_PACKAGE.equals(lpparam.processName)) {
+                                if (attached != null && (TARGET_PACKAGE + ":tools").equals(lpparam.processName)) {
+                                    try { NativeTopBarCards.initReader(); }
+                                    catch (Throwable error) { XposedBridge.log(error); }
+                                }
                                 return;
                             }
                             if (attached != null) {

@@ -6,10 +6,14 @@ import android.graphics.ColorFilter;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.widget.ActionBarContainer;
 import androidx.appcompat.widget.ActionBarOverlayLayout;
@@ -28,6 +32,12 @@ public final class MomentsTopBarChecks {
     static void check(boolean value, String reason) { assertions++; if (!value) throw new AssertionError(reason); }
 
     public static void main(String[] args) throws Throwable {
+        if (args.length == 1 && "reader".equals(args[0])) {
+            NativeTopBarCards.initReader();
+            readerProcess();
+            System.out.println("PASS isolated reader process (" + assertions + " assertions)");
+            return;
+        }
         ImproveSnsTimelineUI activity = new ImproveSnsTimelineUI();
         activity.getResources().getDisplayMetrics().density = 3f;
         ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
@@ -135,6 +145,9 @@ public final class MomentsTopBarChecks {
         Activity unrelated = new Activity(); XposedBridge.invoke(unrelated, "onResume", new Class<?>[0]); Handler.drain();
         check(unrelated.getWindow().getDecorView().getViewTreeObserver().listeners.isEmpty(), "other activities are untouched");
         nativeBarsOpaque();
+        fileReceiptAndArchive();
+        previewBars();
+        packageReceiptAction();
         nativeBarsOverlay(new Activity(), false);
         nativeBarsOverlay(new com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI(), true);
         nativeBarsPromotedOverlay();
@@ -155,6 +168,269 @@ public final class MomentsTopBarChecks {
         notificationChatGuards();
         nativeBarsTopAnchoringAndGuards();
         System.out.println("PASS: Moments, standard, and home top bars, geometry, icon centering and restore ("+assertions+" assertions; host doubles, no GPU claim)");
+    }
+
+    private static void fileReceiptAndArchive() throws Throwable {
+        Activity a = new com.tencent.mm.ui.chatting.AppAttachNewDownloadUI();
+        a.getResources().getDisplayMetrics().density = 1f;
+        ViewGroup root = (ViewGroup) a.getWindow().getDecorView();
+        LinearLayout body = new LinearLayout(a), info = new LinearLayout(a);
+        body.setId(android.R.id.content);
+        body.setOrientation(LinearLayout.VERTICAL); info.setOrientation(LinearLayout.VERTICAL);
+        ImageView icon = new ImageView(a), back = new ImageView(a), more = new ImageView(a);
+        TextView name = new TextView(a), size = new TextView(a), warning = new TextView(a);
+        StateListDrawable nativeName = new StateListDrawable();
+        nativeName.addState(new int[0], new ColorDrawable(0xFFFFFFFF));
+        name.setBackground(nativeName);
+        name.setOnLongClickListener(v -> true);
+        name.setPadding(4,2,4,2);
+        Toolbar bar = new Toolbar(a);
+        root.addView(body); root.addView(bar); bar.addView(back); bar.addView(more);
+        back.setClickable(true); more.setClickable(true);
+        back.setImageDrawable(new ColorDrawable(-1)); more.setImageDrawable(new ColorDrawable(-1));
+        body.addView(info); info.addView(icon); info.addView(name); info.addView(size); body.addView(warning);
+        root.layout(0,0,400,900); bar.layout(0,44,400,92);
+        back.layout(0,0,44,48); more.layout(344,0,400,48);
+        body.layout(0,92,400,900); body.setPadding(1,2,3,6);
+        info.layout(0,0,400,600); icon.layout(168,80,232,144);
+        name.layout(24,168,376,222); size.layout(80,240,320,268);
+        root.insets = new android.view.WindowInsets(); root.insets.nav = 24; root.attach();
+        XposedBridge.invoke(a,"onPostResume",new Class<?>[0]);
+        check(bar.getBackground() instanceof NativeTopBarCards.Dressing
+                && ((NativeTopBarCards.Dressing)bar.getBackground()).buttons.size()==2,
+                "file receipt opts in both native actions despite chatting package");
+        check(body.getPaddingBottom()==32 && body.getPaddingLeft()==1 && body.getPaddingTop()==2,
+                "receipt clears gesture area with breathing room, preserving other padding");
+        Canvas canvas = new Canvas(); info.getBackground().draw(canvas);
+        check(canvas.roundRects.get(0).top==56 && canvas.roundRects.get(0).bottom==292,
+                "summary wraps actual icon, multiline name and file size");
+        StateListDrawable feedback = (StateListDrawable) name.getBackground();
+        check(((ColorDrawable)feedback.forState(0)).getColor()==0,
+                "filename rests directly on the card without an opaque rectangle");
+        check(((GradientDrawable)feedback.forState(android.R.attr.state_pressed)).radius==8f
+                        && name.performLongClick() && name.getPaddingTop()==2 && name.getPaddingLeft()==4,
+                "rounded filename feedback preserves long press and padding");
+        int writes = name.backgroundWrites;
+        size.setVisibility(View.GONE); root.getViewTreeObserver().global();
+        check(name.getBackground()==feedback && name.backgroundWrites==writes,
+                "repeated layouts reuse the filename selector");
+        canvas = new Canvas(); info.getBackground().draw(canvas);
+        check(canvas.roundRects.get(0).bottom==246 && body.getPaddingBottom()==32,
+                "hidden size shrinks card without accumulating bottom insets");
+        body.layout(0,92,400,876); root.getViewTreeObserver().global();
+        check(body.getPaddingBottom()==8,"already inset page only needs residual spacing");
+        body.setPadding(1,2,3,14); root.getViewTreeObserver().global();
+        check(body.getPaddingBottom()==14,"larger new host padding is retained");
+        root.insets.nav=48; root.getViewTreeObserver().global();
+        check(body.getPaddingBottom()==32,"navigation height changes re-evaluate remaining space");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED,false);
+        NativeTopBarCards.refresh(); Handler.drain();
+        check(info.getBackground()==null && body.getPaddingBottom()==14 && root.getViewTreeObserver().globals.isEmpty(),
+                "disable restores latest host values and unregisters geometry observer");
+        check(name.getBackground()==nativeName,"disable restores original filename selector");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_ENABLED,true);
+        NativeTopBarCards.refresh(); Handler.drain();
+        check(body.getPaddingBottom()==32 && info.getBackground()!=null,"re-enable restores receipt styling");
+        LinearLayout download = new LinearLayout(a), alternate = new LinearLayout(a);
+        download.setOrientation(LinearLayout.VERTICAL); alternate.setOrientation(LinearLayout.VERTICAL);
+        download.addView(alternate); download.addView(new TextView(a));
+        alternate.addView(new ImageView(a)); alternate.addView(new TextView(a)); alternate.addView(new TextView(a));
+        Drawable nativeBackground = new ColorDrawable(0xFF202020);
+        alternate.setBackground(nativeBackground);
+        alternate.getChildAt(1).setBackground(nativeName);
+        root.addView(download); download.layout(0,92,400,900); download.attach();
+        body.setVisibility(View.GONE); root.getViewTreeObserver().global();
+        check(body.getPaddingBottom()==14 && info.getBackground()==null && download.getPaddingBottom()==56,
+                "changing the active transfer state moves bottom spacing to the visible column");
+        check(alternate.getBackground()==nativeBackground, "never replace an existing summary background");
+        check(name.getBackground()==nativeName && alternate.getChildAt(1).getBackground()==nativeName,
+                "only the active WeLiquid card changes filename styling");
+        download.setVisibility(View.GONE); body.setVisibility(View.VISIBLE); root.getViewTreeObserver().global();
+        check(download.getPaddingBottom()==0 && body.getPaddingBottom()==32,
+                "switching back restores the original download column");
+        Drawable replacement = new ColorDrawable(0xFF222222);
+        name.setBackground(replacement);
+        XposedBridge.invoke(a,"onDestroy",new Class<?>[0]);
+        check(name.getBackground()==replacement,"teardown preserves a later host background");
+        check(body.getPaddingBottom()==14 && info.getBackground()==null,"destroy restores receipt");
+
+        Activity lite = new com.tencent.mm.plugin.lite.ui.WxaLiteAppLiteUI();
+        lite.getResources().getDisplayMetrics().density=3f;
+        ViewGroup decor = (ViewGroup)lite.getWindow().getDecorView();
+        ViewGroup flutter = new ViewGroup(lite); flutter.setId(android.R.id.content); decor.addView(flutter);
+        decor.layout(0,0,1200,2670); flutter.layout(0,0,1200,2670); decor.attach();
+        SystemBarsCoordinator.forcedTop=134;
+        lite.getIntent().putExtra("page","pages/archiveLocal");
+        check(!AttachmentPageStyle.isLitePreview(lite),"unrelated lite app cannot claim the archive route");
+        lite.getIntent().putExtra("LiteAppId","wxalite1bb2f5d7cc00eda04a5fa173bf6643b8");
+        XposedBridge.invoke(lite,"onPostResume",new Class<?>[0]);
+        XposedBridge.invoke(lite,"onPostResume",new Class<?>[0]);
+        check(flutter.getOverlay().items.size()==1 && flutter.getChildCount()==0,
+                "one drawable with no input target even across resumes");
+        canvas=new Canvas(); flutter.getOverlay().items.get(0).draw(canvas);
+        check(canvas.roundRects.size()==4 && canvas.roundRects.get(0).centerY()==200
+                && canvas.roundRects.get(2).centerX()==1116,"archive rings align with Flutter title actions");
+        flutter.layout(0,134,900,2670); decor.getViewTreeObserver().global();
+        canvas=new Canvas(); flutter.getOverlay().items.get(0).draw(canvas);
+        check(canvas.roundRects.get(0).centerY()==66 && canvas.roundRects.get(2).centerX()==816,
+                "inset Flutter root after resize does not double the status inset");
+        lite.getIntent().putExtra("page","pages/markdown");
+        XposedBridge.invoke(lite,"onPostResume",new Class<?>[0]);
+        check(flutter.getOverlay().items.size()==1 && flutter.getOverlay().items.get(0).getBounds().bottom==156,
+                "Markdown retains native touch routing, with fade beyond the action row");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE,false);
+        NativeTopBarCards.refresh(); Handler.drain();
+        check(flutter.getOverlay().items.size()==1 && flutter.getOverlay().items.get(0).getBounds().bottom==132,
+                "gradient can be disabled independently of LiteApp buttons");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE,true);
+        lite.getIntent().putExtra("page","pages/home");
+        XposedBridge.invoke(lite,"onPostResume",new Class<?>[0]);
+        check(flutter.getOverlay().items.isEmpty() && decor.getViewTreeObserver().globals.isEmpty(),
+                "a different route on the same activity drops archive chrome");
+        XposedBridge.invoke(lite,"onDestroy",new Class<?>[0]);
+        SystemBarsCoordinator.forcedTop=0;
+    }
+
+    private static void readerProcess() throws Throwable {
+        for (Activity activity : new Activity[]{new Activity(), new com.tencent.mm.pluginsdk.ui.tools.MiniQBReaderUI()}) {
+            activity.getResources().getDisplayMetrics().density = 1f;
+            ViewGroup root = (ViewGroup)activity.getWindow().getDecorView();
+            ViewGroup row = new ViewGroup(activity);
+            ImageView back = new ImageView(activity), more = new ImageView(activity);
+            root.addView(row); row.addView(back); row.addView(more);
+            back.setImageDrawable(new ColorDrawable(-1)); more.setImageDrawable(new ColorDrawable(-1));
+            root.layout(0,0,400,900); row.layout(0,32,400,80);
+            back.layout(0,0,44,48); more.layout(356,0,400,48);
+            back.setClickable(true); root.attach();
+            check(NativeTopBarCards.findPreviewBar(root)==null,"do not treat an in-document image as an action");
+            more.setClickable(true);
+            check(NativeTopBarCards.findPreviewBar(root)==row,"recognize custom reader controls");
+            XposedBridge.invoke(activity,"onPostResume",new Class<?>[0]);
+            boolean reader = activity instanceof com.tencent.mm.pluginsdk.ui.tools.MiniQBReaderUI;
+            check((row.getBackground() instanceof NativeTopBarCards.Dressing)==reader,"only MiniQB is decorated in tools");
+            XposedBridge.invoke(activity,"onDestroy",new Class<?>[0]);
+            check(row.getBackground()==null,"reader restores the original background");
+        }
+    }
+
+    private static void previewBars() throws Throwable {
+        Activity a = new com.tencent.mm.ui.chatting.gallery.ImageGalleryUI();
+        ViewGroup root = (ViewGroup)a.getWindow().getDecorView();
+        ViewGroup layer = new ViewGroup(a), back = new ViewGroup(a), frame = new ViewGroup(a);
+        View top = new View(a);
+        layer.setId(0x7f09177b); back.setId(0x7f091766); top.setId(0x7f091779);
+        Drawable shade = new ColorDrawable(-1), button = new ColorDrawable(-2);
+        top.setBackground(shade); frame.setBackground(button);
+        int[] taps = {0}; back.setOnClickListener(v -> taps[0]++);
+        root.addView(layer); layer.addView(top); layer.addView(back); back.addView(frame);
+        frame.addView(new ImageView(a)); root.layout(0,0,400,900); root.attach();
+        XposedBridge.invoke(a,"onPostResume",new Class<?>[0]);
+        check(frame.getBackground() instanceof GradientDrawable && top.getBackground()!=shade
+                && back.performClick() && taps[0]==1, "gallery layer keeps the native back callback");
+        int writes = frame.backgroundWrites;
+        root.getViewTreeObserver().global();
+        check(frame.backgroundWrites==writes,"unchanged gallery does not rewrite chrome");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE,false);
+        NativeTopBarCards.refresh(); Handler.drain();
+        check(top.getBackground()==shade && frame.getBackground()!=button,"restore only the gradient");
+        dev.weliquid.WexStore.INSTANCE.flags.put(HomeTopBarCards.KEY_PROGRESSIVE,true);
+        NativeTopBarCards.refresh(); Handler.drain();
+        Drawable newer = new ColorDrawable(-3); top.setBackground(newer);
+        XposedBridge.invoke(a,"onDestroy",new Class<?>[0]);
+        check(top.getBackground()==newer && frame.getBackground()==button
+                && root.getViewTreeObserver().globals.isEmpty(),"gallery restores only owned backgrounds and listeners");
+
+        Activity reader = new com.tencent.mm.pluginsdk.ui.tools.MiniQBReaderUI();
+        reader.getResources().getDisplayMetrics().density=1f;
+        root = (ViewGroup)reader.getWindow().getDecorView();
+        Toolbar bar = new Toolbar(reader); root.addView(bar);
+        ImageView left = new ImageView(reader), right = new ImageView(reader);
+        bar.addView(left); bar.addView(right); left.setClickable(true); right.setClickable(true);
+        left.setImageDrawable(new ColorDrawable(-1)); right.setImageDrawable(new ColorDrawable(-1));
+        root.layout(0,0,400,900); bar.layout(0,32,400,80);
+        left.layout(0,0,48,48); right.layout(352,0,400,48);
+        bar.setBackground(new ColorDrawable(-1)); root.attach();
+        XposedBridge.invoke(reader,"onPostResume",new Class<?>[0]);
+        NativeTopBarCards.Dressing style = (NativeTopBarCards.Dressing)bar.getBackground();
+        style.draw(new Canvas());
+        check(style.buttons.size()==2 && style.band.draws==1 && style.band.top==-32 && style.band.bottom>48,
+                "fixed document toolbar uses two buttons and a gradient without moving the document");
+        XposedBridge.invoke(reader,"onDestroy",new Class<?>[0]);
+    }
+
+    private static void packageReceiptAction() {
+        Activity activity = new com.tencent.mm.ui.chatting.AppAttachNewDownloadUI();
+        ViewGroup root = (ViewGroup) activity.getWindow().getDecorView();
+        LinearLayout column = new LinearLayout(activity), info = new LinearLayout(activity);
+        column.setOrientation(LinearLayout.VERTICAL); info.setOrientation(LinearLayout.VERTICAL);
+        TextView file = new TextView(activity), status = new TextView(activity), notice = new TextView(activity);
+        TextView blocked = new TextView(activity);
+        Button other = new Button(activity), browser = new Button(activity);
+        root.addView(column); column.addView(info);
+        ImageView icon = new ImageView(activity);
+        Drawable unknown = new ColorDrawable(-1);
+        icon.setImageDrawable(unknown);
+        info.addView(icon); info.addView(file); info.addView(new TextView(activity));
+        column.addView(status); column.addView(notice); column.addView(blocked);
+        column.addView(browser); column.addView(other);
+        String warning = "安装未知来源的应用可能会造成你的个人隐私泄漏，或者影响财产安全。";
+        file.setText("YuanADB.apk.1"); status.setText("已接收"); notice.setText(warning);
+        blocked.setText("此文件已被用户投诉并核实存在安全风险，无法接收。"); blocked.setVisibility(View.GONE);
+        browser.setText("用QQ浏览器打开"); browser.setVisibility(View.GONE);
+        other.setText("用其他应用打开"); other.setVisibility(View.GONE);
+        root.layout(0,0,400,900); column.layout(0,80,400,900); root.attach();
+        AttachmentPageStyle style = new AttachmentPageStyle(root,false);
+        style.setEnabled(true);
+        Drawable apkIcon = icon.getDrawable();
+        check(apkIcon instanceof FileIcon && ((FileIcon)apkIcon).data==FileIconData.APK,
+                "numeric APK suffix gets an Android mark");
+        style.onGlobalLayout();
+        check(icon.getDrawable()==apkIcon && apkIcon.getIntrinsicHeight()==unknown.getIntrinsicHeight()
+                && apkIcon.getIntrinsicWidth()==unknown.getIntrinsicWidth(), "same icon and geometry on subsequent layouts");
+        check(other.getVisibility()==View.GONE && warning.equals(notice.getText()),
+                "no substitute action without a native listener");
+        int[] calls = {0};
+        other.setOnClickListener(v -> calls[0]++);
+        other.setEnabled(false); style.onGlobalLayout();
+        check(other.getVisibility()==View.GONE && !other.isEnabled(), "never enable a disabled action");
+        other.setEnabled(true); status.setText("接收中"); style.onGlobalLayout();
+        check(other.getVisibility()==View.GONE && warning.equals(notice.getText()), "ignore incomplete downloads");
+        status.setText("已接收"); style.onGlobalLayout(); style.onGlobalLayout();
+        check(other.isShown() && "未知来源应用".contentEquals(notice.getText()) && calls[0]==0,
+                "received apk.1 shows the existing button and a short warning without launching anything");
+        check(other.performClick() && calls[0]==1 && browser.getVisibility()==View.GONE,
+                "the user's tap reaches the original open-with callback once");
+        blocked.setVisibility(View.VISIBLE); style.onGlobalLayout();
+        check(!other.isShown() && warning.equals(notice.getText()) && blocked.isShown(),
+                "a separate verified risk message suspends the shortcut");
+        blocked.setVisibility(View.GONE);
+        for (String filename : new String[]{"sample.apk","sample.APK.12","some.file.apk.1"}) {
+            file.setText(filename); style.onGlobalLayout();
+            check(other.isShown() && "未知来源应用".contentEquals(notice.getText()),"package receipt " + filename);
+        }
+        for (String filename : new String[]{"sample.apk.pdf","sample.zip","sample.apk.1.png","sample.docx","sample.apkx"}) {
+            file.setText(filename); style.onGlobalLayout();
+            check(icon.getDrawable()==unknown, "native file icon kept for " + filename);
+            check(!other.isShown() && warning.equals(notice.getText()),"native preview remains untouched for " + filename);
+        }
+        icon.source=5;
+        file.setText("video.ts"); style.onGlobalLayout();
+        check(icon.getDrawable()==unknown, "a recognized host resource wins over the extension");
+        icon.source=2;
+        file.setText("new.apk"); style.onGlobalLayout();
+        check(icon.getDrawable() instanceof FileIcon, "generic dark receipt after a recognized file");
+        notice.setText("文件已过期"); style.onGlobalLayout();
+        check(!other.isShown() && "文件已过期".contentEquals(notice.getText()), "host expiration message wins");
+        notice.setText(warning); style.onGlobalLayout(); style.setEnabled(false);
+        check(icon.getDrawable()==unknown, "disabling receipt style restores the native icon");
+        for (String ext : new String[]{"doc","xlsx","ppt","pdf","txt","md","epub","ofd","zip","rar","png","mp4","mp3","unknown",""}) {
+            check(FileIcon.resolve("file."+ext)==null, "no replacement for " + ext);
+        }
+        check(FileIcon.resolve("source.TAR.GZ")==FileIconData.ARCHIVE
+                && FileIcon.resolve("icon.SVG")==FileIconData.SVG
+                && FileIcon.resolve(".env")==FileIconData.CONFIG, "case insensitive and compound names");
+        check(other.getVisibility()==View.GONE && warning.equals(notice.getText()) && calls[0]==1,
+                "teardown restores original text and visibility without any extra clicks");
     }
 
     private static void nativeBarsOpaque() throws Throwable {

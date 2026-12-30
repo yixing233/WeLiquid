@@ -212,6 +212,7 @@ final class ChatMessageCards {
         final WeakReference<View> owner;
         final boolean image, voice, sticker;
         final String material;
+        final FileIcon.Binding fileIcon;
         final WeakReference<View> pressTarget;
         final List<Cleared> cleared=new ArrayList<>();
         ViewOutlineProvider originalOutline;
@@ -245,6 +246,8 @@ final class ChatMessageCards {
 
         State(View view,boolean image,boolean voice,boolean sticker) {
             owner=new WeakReference<>(view);this.image=image;this.voice=voice;this.sticker=sticker;
+            fileIcon = named(view,"ChattingNewFileMvvmView") || named(view,"ChattingFileMvvmView")
+                    ? new FileIcon.Binding() : null;
             press=new HeaderButtonRipple(.97f,!sticker);
             material=voice?VOICE_MATERIAL:MATERIAL;
             View touch=voice&&view.getId()==VOICE_SHELL?view.findViewById(VOICE_IDLE):view;
@@ -258,6 +261,7 @@ final class ChatMessageCards {
 
         boolean apply(boolean nextOutgoing) {
             View view=owner.get();if(view==null)return false;
+            if(fileIcon!=null)fileIcon.syncCard(view);
             float density=view.getResources().getDisplayMetrics().density;
             boolean nextDark=SettingsTheme.isDark(view.getContext());
             float nextRadius=(voice?voiceCorner:sticker?stickerCorner:corner)*density;
@@ -380,6 +384,7 @@ final class ChatMessageCards {
         }
 
         boolean restore() {
+            if(fileIcon!=null)fileIcon.restore();
             View view=owner.get();
             boolean layoutChanged = restoreImageMargin();
             press.stop();press.setListener(null);

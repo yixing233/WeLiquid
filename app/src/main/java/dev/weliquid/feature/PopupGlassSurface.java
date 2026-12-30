@@ -37,13 +37,15 @@ class PopupGlassSurface extends Drawable {
 
     void configure(boolean dark, float density) { configure(dark, density, false); }
 
-    void configure(boolean dark, float density, boolean sheet) {
+    boolean needsBackdrop() { return mode != ChatGlassSurface.PLAIN; }
+
+    void configure(boolean dark, float density, boolean menuDefaults) {
         this.density = density;
         radius = 18f * density;
-        mode = sheet ? ChatGlassSurface.LIQUID : ChatGlassSurface.mode(component);
+        mode = menuDefaults ? ChatGlassSurface.LIQUID : ChatGlassSurface.mode(component);
         blur = ChatGlassSurface.blurRadiusDp(component, mode) * density;
         opacity = ChatGlassSurface.opacity(component);
-        if (sheet) {
+        if (menuDefaults) {
             blur = Math.max(blur, 12f * density);
             opacity = opacity < 0 ? 40 : Math.max(24, Math.min(65, opacity));
         }
@@ -85,7 +87,7 @@ class PopupGlassSurface extends Drawable {
         rect.set(b.left, b.top, b.right, b.bottom);
         visible.set(b);
         if (b.isEmpty()) return;
-        boolean canSample = mode != ChatGlassSurface.PLAIN && canvas.isHardwareAccelerated()
+        boolean canSample = needsBackdrop() && canvas.isHardwareAccelerated()
                 && root != null && root.isAttachedToWindow() && root.isShown()
                 && root.getRootView() != view.getRootView();
         if (canSample && dirty) {

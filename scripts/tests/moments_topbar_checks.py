@@ -19,6 +19,9 @@ def main():
         sources[path] = sources[path].replace(old, new)
 
     replace("android/R.java", "content=16908290", "text1=16908308,content=16908290")
+    replace("dev/weliquid/WexStore.java", "public class WexStore {", "public class WexStore {public void invalidateCache(){}")
+    sources["dev/weliquid/feature/GlassMaterialSettings.java"] = "package dev.weliquid.feature; class GlassMaterialSettings {static void refresh(){}static long revision(){return 0;}}"
+    sources["dev/weliquid/feature/LiquidGlassSettings.java"] = "package dev.weliquid.feature; class LiquidGlassSettings {static void refresh(){}}"
     replace("android/content/res/Resources.java", "public class Resources {", 'public class Resources {public int getIdentifier(String n,String t,String p){return n.equals("actionbar_up_indicator")?700:0;}')
     replace("android/view/View.java", "public void setClickable(boolean v){}", "public void setClickable(boolean v){clickable=v;}")
     replace("android/view/View.java", "public void setOnClickListener(OnClickListener c){}public void setOnLongClickListener(OnLongClickListener c){}", "public OnClickListener click;public OnLongClickListener longClick;public void setOnClickListener(OnClickListener c){click=c;setClickable(true);}public void setOnLongClickListener(OnLongClickListener c){longClick=c;}public boolean isLongClickable(){return longClick!=null;}public boolean performClick(){if(click!=null)click.onClick(this);return click!=null;}public boolean performLongClick(){return longClick!=null&&longClick.onLongClick(this);}")
@@ -49,7 +52,36 @@ def main():
     replace("dev/weliquid/feature/ChatGlassSurface.java", "public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}", "public ViewBackdropSampler sharedSampler(){running=true;return new ViewBackdropSampler();}")
     replace("dev/weliquid/feature/ChatGlassSurface.java", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}", "public void stop(){stops++;running=false;source=null;}public void backdrop(android.view.View source,android.view.View content){this.source=source;}")
     replace("dev/weliquid/feature/ChatWindowInsetsCoordinator.java", "public static boolean isBottomOwned(android.view.Window w){return owned;}", "public static boolean topOwned;public static boolean isTopOwned(android.view.Window w){return topOwned;}public static boolean isBottomOwned(android.view.Window w){return owned;}")
+    replace("android/content/Intent.java", "private String action;", """private String action;
+        private final java.util.Map<String,String> extras=new java.util.HashMap<>();
+        public Intent putExtra(String k,String v){extras.put(k,v);return this;}
+        public String getStringExtra(String k){return extras.get(k);}""")
+    replace("android/app/Activity.java", "public boolean finishing,destroyed;", """public boolean finishing,destroyed;
+        private final android.content.Intent intent=new android.content.Intent();
+        public android.content.Intent getIntent(){return intent;}""")
+    replace("android/view/View.java", "public int getTop(){return t;}", """public int getTop(){return t;}
+        private boolean enabled=true; public boolean isEnabled(){return enabled;}
+        public void setEnabled(boolean e){enabled=e;} public boolean hasOnClickListeners(){return click!=null;}
+        private final ViewOverlay overlay=new ViewOverlay(); public ViewOverlay getOverlay(){return overlay;}""")
+    replace("android/graphics/Paint.java", "public int color;", "public int color;public int getColor(){return color;}")
     sources.update({
+        "android/graphics/drawable/StateListDrawable.java": """package android.graphics.drawable;
+        public class StateListDrawable extends Drawable {
+            private final java.util.Map<Integer,Drawable> items=new java.util.HashMap<>();
+            public void addState(int[] states,Drawable d){items.put(states.length==0?0:states[0],d);}
+            public Drawable forState(int state){return items.get(state);}
+        }""",
+        "android/widget/Button.java": "package android.widget;public class Button extends TextView {public Button(android.content.Context c){super(c);}}",
+        "android/view/ViewOverlay.java": """package android.view;import android.graphics.drawable.Drawable;
+        public class ViewOverlay {
+            public final java.util.List<Drawable> items=new java.util.ArrayList<>();
+            public void add(Drawable d){items.add(d);}
+            public void remove(Drawable d){items.remove(d);}
+        }""",
+        "com/tencent/mm/ui/chatting/AppAttachNewDownloadUI.java": "package com.tencent.mm.ui.chatting;public class AppAttachNewDownloadUI extends android.app.Activity {}",
+        "com/tencent/mm/ui/chatting/gallery/ImageGalleryUI.java": "package com.tencent.mm.ui.chatting.gallery; public class ImageGalleryUI extends android.app.Activity {}",
+        "com/tencent/mm/pluginsdk/ui/tools/MiniQBReaderUI.java": "package com.tencent.mm.pluginsdk.ui.tools; public class MiniQBReaderUI extends android.app.Activity {}",
+        "com/tencent/mm/plugin/lite/ui/WxaLiteAppLiteUI.java": "package com.tencent.mm.plugin.lite.ui;public class WxaLiteAppLiteUI extends android.app.Activity {}",
         "dev/weliquid/feature/HomeActionPreview.java": "package dev.weliquid.feature; class HomeActionPreview { boolean visible; void clear(){visible=false;} void remember(android.app.Activity a,android.view.View v,android.view.View p, android.graphics.RectF r, java.util.List<android.graphics.RectF> b){} void extend(){} boolean active(){return visible;} void draw(android.graphics.Canvas c,android.view.View v, boolean left, boolean right){} }",
 
         "com/tencent/mm/plugin/forcenotify/ui/ForceNotifyAcceptUI.java": '''package com.tencent.mm.plugin.forcenotify.ui;
@@ -83,7 +115,6 @@ public class EdgeToEdgeWrapperLayout extends android.widget.FrameLayout {
         "android/text/Layout.java": "package android.text;public abstract class Layout {public abstract int getLineCount();public abstract float getLineLeft(int line);public abstract float getLineRight(int line);}",
         "android/widget/ScrollView.java": "package android.widget;public class ScrollView extends android.view.ViewGroup {public ScrollView(android.content.Context c){super(c);}}",
         "dev/weliquid/feature/NavigationBarFeature.java": "package dev.weliquid.feature;public class NavigationBarFeature {public static android.view.View pager(){return null;}}",
-        "dev/weliquid/feature/NavigationBottomSpace.java": "package dev.weliquid.feature;public class NavigationBottomSpace {public static int layoutTop(android.view.View v){int top=0;for(android.view.View c=v;c!=null;c=c.getParent() instanceof android.view.View?(android.view.View)c.getParent():null)top+=c.getTop();return top;}}",
         "dev/weliquid/feature/LucideIcons.java": "package dev.weliquid.feature;public class LucideIcons {public static android.graphics.Bitmap bitmap(String name,int size,int color,float padding){return new android.graphics.Bitmap();}}",
         "android/graphics/drawable/BitmapDrawable.java": "package android.graphics.drawable;public class BitmapDrawable extends Drawable {public BitmapDrawable(android.content.res.Resources resources,android.graphics.Bitmap bitmap){}}",
         "com/tencent/mm/ui/widget/imageview/WeImageView.java": "package com.tencent.mm.ui.widget.imageview;public class WeImageView extends android.widget.ImageView {private int iconColor=-1;public int colorWrites;public boolean p=true,o;public void setEnableColorFilter(boolean value){p=value;}public void setClearColorFilter(boolean value){o=value;}public WeImageView(android.content.Context c){super(c);}public int getIconColor(){return iconColor;}public void setIconColor(int c){iconColor=c;colorWrites++;}}",
@@ -169,6 +200,9 @@ final class FeedCards {
     static android.view.View wallpaper(android.view.View host) { return null; }
     static void drawWallpaper(android.graphics.Canvas canvas, android.view.View host, android.view.View image, boolean bar) {}
 }"""
+    runpy.run_path(str(Path(__file__).with_name("file_icon_doubles.py")))["add_file_icons"](sources)
+    replace("android/widget/ImageView.java", "private android.graphics.drawable.Drawable drawable;",
+            "public int source=1;public int getSourceResId(){return source;}private android.graphics.drawable.Drawable drawable;")
     with tempfile.TemporaryDirectory(prefix="weliquid-moments-") as temp:
         temp = Path(temp)
         files = []
@@ -181,6 +215,11 @@ final class FeedCards {
                   ROOT / "app/src/main/java/dev/weliquid/feature/ConversationDividerGuard.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/MomentsTopBarCards.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/NativeTopBarCards.java",
+                  ROOT / "app/src/main/java/dev/weliquid/feature/AttachmentPageStyle.java",
+                  ROOT / "app/src/main/java/dev/weliquid/feature/MediaPreviewStyle.java",
+                  ROOT / "app/src/main/java/dev/weliquid/feature/FileIcon.java",
+                  ROOT / "app/src/main/java/dev/weliquid/feature/FileIconData.java",
+                  ROOT / "app/src/main/java/dev/weliquid/feature/NavigationBottomSpace.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/HeaderButtonRipple.java",
                   ROOT / "app/src/main/java/dev/weliquid/feature/FloatingButtonPress.java",
                   ROOT / "scripts/tests/moments-topbar/dev/weliquid/feature/MomentsTopBarChecks.java"]
@@ -190,7 +229,9 @@ final class FeedCards {
         result = subprocess.run([str(args.jdk / f"bin/javac{suffix}"), "-encoding", "UTF-8", "-d", str(classes), *map(str, files)], cwd=ROOT)
         if result.returncode:
             return result.returncode
-        return subprocess.run([str(args.jdk / f"bin/java{suffix}"), "-ea", "-cp", str(classes), "dev.weliquid.feature.MomentsTopBarChecks"], cwd=ROOT).returncode
+        command = [str(args.jdk / f"bin/java{suffix}"), "-ea", "-cp", str(classes), "dev.weliquid.feature.MomentsTopBarChecks"]
+        subprocess.run([*command, "reader"], cwd=ROOT, check=True)
+        return subprocess.run(command, cwd=ROOT).returncode
 
 
 if __name__ == "__main__":

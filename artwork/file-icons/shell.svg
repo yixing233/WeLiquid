@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" data-extensions="sh bash zsh fish cmd bat ps1">
+  <path fill="#364A62" d="M9 0H28L43 15V44Q43 48 39 48H9Q5 48 5 44V4Q5 0 9 0Z"/>
+  <path fill="#000000" fill-opacity=".13" d="M28 0L43 15H31Q28 15 28 12Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M13 18L22 26L13 34L10.7 31.5L17 26L10.7 20.5ZM22 31H36V34H22Z"/>
+</svg>

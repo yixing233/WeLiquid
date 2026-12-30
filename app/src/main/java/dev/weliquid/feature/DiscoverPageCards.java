@@ -362,11 +362,16 @@ public final class DiscoverPageCards {
         Object page = arguments.getClass().getMethod("getSerializable", String.class).invoke(arguments, "VAS_CLASS");
         if (!(page instanceof Class<?>)) return;
         Class<?> pageType = (Class<?>) page;
-        if (!isSettingsActivityName(pageType.getName(), isPreferenceType(pageType))) return;
+        boolean preview = NativeTopBarCards.isFilePreview(pageType.getName());
+        if (!preview && !isSettingsActivityName(pageType.getName(), isPreferenceType(pageType))) return;
         Object rawView = type.getMethod("getView").invoke(fragment);
         Object rawActivity = type.getMethod("getActivity").invoke(fragment);
         if (!(rawView instanceof View) || !(rawActivity instanceof Activity)) return;
         View view = (View) rawView;
+        if (preview) {
+            NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view, pageType.getName());
+            return;
+        }
         if ("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI".equals(pageType.getName())) {
             NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view);
         }

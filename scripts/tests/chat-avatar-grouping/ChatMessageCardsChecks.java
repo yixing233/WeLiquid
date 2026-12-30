@@ -12,8 +12,54 @@ import dev.weliquid.WexStore;
 public final class ChatMessageCardsChecks {
     static int checks;
     static void check(boolean ok,String message){checks++;if(!ok)throw new AssertionError(message);}
+    private static void fileIcons(Context context) {
+        for (FileCard card : new FileCard[]{new ChattingNewFileMvvmView(context),new ChattingFileMvvmView(context)}) {
+            ViewGroup row = new ViewGroup(context);
+            row.addView(card);
+            card.addView(card.icon);
+            card.layout(0,0,255,154);
+            card.q = 1;
+            card.i = "some.long.filename.APK.12";
+            card.icon.setImageDrawable(new ColorDrawable(-1));
+            ChatMessageCards.apply(row);
+            Drawable written = card.icon.getDrawable();
+            check(written instanceof FileIcon && ((FileIcon)written).data == FileIconData.APK,
+                    "light generic icon replaced from the full model name");
+            written.setBounds(0,0,48,64);
+            android.graphics.Canvas canvas = new android.graphics.Canvas();
+            written.draw(canvas);
+            check(canvas.drawnPaths == 3, "sheet, corner and mark drawn");
+            ChatMessageCards.apply(row);
+            check(card.icon.getDrawable() == written && card.reads == 1, "stable card skips rebinding");
+            card.q = 2;
+            card.i = "main.Py";
+            Drawable dark = new ColorDrawable(-2);
+            card.icon.setImageDrawable(dark);
+            ChatMessageCards.apply(row);
+            check(((FileIcon)card.icon.getDrawable()).data == FileIconData.PYTHON, "reused dark card updates its mark");
+            ChatMessageCards.restore(row);
+            check(card.icon.getDrawable() == dark, "restore uses latest original");
+            for (int resource : new int[]{0,1,3,4,5}) {
+                card.q = resource;
+                card.o = resource == 1 ? new Object() : null;
+                Drawable nativeIcon = new ColorDrawable(resource);
+                card.icon.setImageDrawable(nativeIcon);
+                ChatMessageCards.apply(row);
+                check(card.icon.getDrawable() == nativeIcon, "keep thumbnails, status and known resources " + resource);
+            }
+            card.q = 1;
+            card.icon.setImageDrawable(dark);
+            ChatMessageCards.apply(row);
+            Drawable replacement = new ColorDrawable(123);
+            card.icon.setImageDrawable(replacement);
+            ChatMessageCards.restore(row);
+            check(card.icon.getDrawable() == replacement, "host image replacement survives teardown");
+        }
+    }
+
     public static void main(String[] args) throws Throwable {
         Context context=new Context();ChatMessageCards.init(ChatMessageCardsChecks.class.getClassLoader());
+        fileIcons(context);
         imageAlignment(context);
         voiceMessages(context);
         stickerMessages(context);
