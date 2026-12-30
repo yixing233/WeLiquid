@@ -689,6 +689,7 @@ public final class FloatingChatFooterFeature {
         PanelState panelState;
         ChatFooterOverlay overlay;
         FloatingFooterSeparatedStyle separated;
+        final QuoteFooterCard quoteCard = new QuoteFooterCard();
         StripState stripState;
         Window edgeWindow, observedWindow;
         Drawable background, surface, owned;
@@ -818,9 +819,10 @@ public final class FloatingChatFooterFeature {
                         && scroll instanceof android.widget.LinearLayout
                         && footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams;
                 View editor = ChatFooterOverlay.input(footer);
+                View quote = editor == null || voiceInput.active() ? null : ChatFooterOverlay.quote(footer);
                 // voiceInput.apply already searched the footer, including the usually absent voice panel.
                 ChatFooterOverlay.Input input = editor == null ? null : new ChatFooterOverlay.Input(
-                        panel, editor, voiceInput.active() ? ChatVoiceInputPanel.find(footer) : null);
+                        panel, editor, voiceInput.active() ? ChatVoiceInputPanel.find(footer) : null, quote);
                 fitState = fitState(footer, input);
                 boolean useOverlay = supported && panelHooksReady() && !panelFailed
                         && fitState != FitState.TOO_SMALL && input != null;
@@ -863,6 +865,7 @@ public final class FloatingChatFooterFeature {
                 if (panelReady && panel.getVisibility() == View.VISIBLE) resizePanel(footer, panel);
                 bindBottomEdge(footer);
                 margins(footer, fitState, input);
+                quoteCard.place(footer, editor, quote);
                 style(footer);
                 diagnose((footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ? "styled+margins" : "styled/no-margin-params")
                         + (panelReady ? "/panel-above" : "/native-panel"), footer);
@@ -1163,6 +1166,7 @@ public final class FloatingChatFooterFeature {
                         background = beforeBg;
                     }
                     owned = separated.drawable();
+                    quoteCard.style(separated.glass(), config.corner, config.glass, config.glassBlur);
                     outlineWidth = -1; outlineHeight = -1; outlineCorner = -1;
                     styled = true;
                     return;
@@ -1193,7 +1197,7 @@ public final class FloatingChatFooterFeature {
             int color = SettingsTheme.isDark(footer.getContext()) ? 0xFF252825 : 0xFFF7F7F7;
             float density = footer.getResources().getDisplayMetrics().density;
             int radius = Math.round(config.corner * density);
-            boolean glass = config.glass != ChatGlassSurface.PLAIN;
+            boolean glass = config.glass != ChatGlassSurface.PLAIN || quoteCard.inputTop > 0;
             Drawable current = footer.getBackground();
             if (glass) {
                 // The card keeps its elevation/algebra; only the fill becomes the home-bar material.
@@ -1208,6 +1212,8 @@ public final class FloatingChatFooterFeature {
                         SettingsTheme.isDark(footer.getContext()), config.glass, config.glassBlur);
                 ((ChatGlassSurface) surface).visibleHeight(overlay != null && overlay.applied != null
                         ? overlay.visibleHeight() : -1);
+                ((ChatGlassSurface) surface).cardInsets(0, quoteCard.inputTop, 0, 0);
+                quoteCard.style((ChatGlassSurface) surface, config.corner, config.glass, config.glassBlur);
             } else {
                 if (surface instanceof ChatGlassSurface) { ((ChatGlassSurface) surface).stop(); surface = null; surfaceCorner = -1; }
                 if (!(surface instanceof GradientDrawable)) { surface = new GradientDrawable(); surfaceCorner = -1; }
@@ -1545,6 +1551,7 @@ public final class FloatingChatFooterFeature {
             View footer = footerRef.get();
             try {
                 voiceInput.restore();
+                quoteCard.restore();
                 if (overlay != null) releaseOverlay();
                 Drawable ownedSeparated = separated == null ? null : separated.drawable();
                 if (separated != null) { separated.restore(footer); separated = null; }

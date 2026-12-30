@@ -198,7 +198,11 @@ final class HeaderButtonRipple extends Drawable {
     }
 
     @Override public void draw(Canvas canvas) {
-        if (!drawFeedback || strength <= 0f || radius <= 0f || pill.isEmpty()) return;
+        if (drawFeedback) drawFeedback(canvas);
+    }
+
+    void drawFeedback(Canvas canvas) {
+        if (strength <= 0f || radius <= 0f || pill.isEmpty()) return;
         int save = canvas.save();
         shape(clip,pill,0f);
         canvas.clipPath(clip);

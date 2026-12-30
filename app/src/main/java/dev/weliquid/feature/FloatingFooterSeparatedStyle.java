@@ -41,6 +41,7 @@ final class FloatingFooterSeparatedStyle {
     private static final String PANEL = "com.tencent.mm.pluginsdk.ui.chat.ChatFooterBottom";
     private static final String APP_PANEL = "com.tencent.mm.pluginsdk.ui.chat.AppPanel";
     private static final String SMILEY_PANEL = "com.tencent.mm.view.SmileyPanel";
+    private static final int SPEECH_ACTION = 0x7f0910a3;
 
     private final SeparatedDrawable drawable;
     private final FloatingButtonPress.Group press = new FloatingButtonPress.Group();
@@ -49,6 +50,7 @@ final class FloatingFooterSeparatedStyle {
     private final Map<View, Integer> hiddenDividers = new IdentityHashMap<>();
     private final Map<ViewGroup, boolean[]> unclippedGroups = new IdentityHashMap<>();
     private final Rect tmpRect = new Rect();
+    private final EditorPadding editorPadding = new EditorPadding();
     private final List<Slot> visibleSlots = new ArrayList<>(6);
     private SendButtonStyle sendButton;
 
@@ -65,8 +67,6 @@ final class FloatingFooterSeparatedStyle {
     private float panelOutlineRadius;
     private int panelSurfaceColor;
     private float singleLineCenterHeight = -1f;
-    private View quoteView;
-    private LinearLayout.LayoutParams quoteNative, quoteOwned;
 
     FloatingFooterSeparatedStyle(View footer) {
         this.drawable = new SeparatedDrawable(footer, press);
@@ -75,6 +75,8 @@ final class FloatingFooterSeparatedStyle {
     Drawable drawable() {
         return drawable;
     }
+
+    ChatGlassSurface glass() { return drawable.glass; }
 
     void beforeMeasure() {
         // The host animates the text button's width on every frame. Normalize the
@@ -198,18 +200,9 @@ final class FloatingFooterSeparatedStyle {
             centerTop = Math.max(0f, centerRect.top - 4f * density);
         }
         RectF centerPill = new RectF(centerLeft, centerTop, centerRight, pillBottom);
-        View quote = ChatFooterOverlay.quote(footer);
-        if (quote != quoteView) restoreQuoteGeometry();
-        if (quote != null && placeQuote(footerGroup, quote, centerLeft, centerRight, density)) {
-            boundsInFooter(footerGroup, quote, tmpRect);
-            if (tmpRect.top >= pillTop && tmpRect.bottom <= visibleLimit && tmpRect.bottom > pillBottom) {
-                float fullHeight = Math.min(visibleLimit, tmpRect.bottom + 5f * density) - pillBottom;
-                centerPill.bottom = pillBottom + fullHeight * QuoteFooterMotion.growth(footer);
-                clearOpaqueBackground(quote);
-            }
-        }
 
         clearInputDecorations(footerGroup, parts, rightIsNativeText, density);
+        fitEditor(footerGroup, parts, centerPill, Math.min(cornerDp * density, diameter / 2f), density);
         unclipTree(footerGroup);
 
         boolean panelInsideFooter = panel != null && isDescendant(footerGroup, panel);
@@ -235,22 +228,21 @@ final class FloatingFooterSeparatedStyle {
         boolean animatePress = footer.isAttachedToWindow() && footer.isShown();
         Set<View> activePressTargets = new HashSet<>();
         if (animatePress && !leftPill.isEmpty()) {
-            View clickable = press.bind(footer, parts.left, leftPill, leftPill.height() / 2f, dark, footer::invalidate);
+            View clickable = press.bindHostCircle(footer, parts.left, leftPill.centerX(),
+                    leftPill.centerY(), leftPill.height() / 2f, dark, footer::invalidate);
             if (clickable != null) activePressTargets.add(clickable);
         }
         if (animatePress && drawRight && !rightPill.isEmpty()) {
             // Each action keeps its own hit target and feedback inside the shared capsule.
+            float radius = rightPill.height() / 2f;
             if (parts.emoji != null) {
-                float cx = buttonCenterX(footerGroup, parts.emoji, emojiRect);
-                RectF feedback = new RectF(Math.max(rightPill.left, cx - diameter / 2f), pillTop,
-                        Math.min(rightPill.right, cx + diameter / 2f), pillBottom);
-                View clickable = press.bind(footer, parts.emoji, feedback, diameter / 2f, dark, footer::invalidate);
+                View clickable = press.bindHostCircle(footer, parts.emoji, rightPill.left + radius,
+                        rightPill.centerY(), radius, dark, footer::invalidate);
                 if (clickable != null) activePressTargets.add(clickable);
             }
-            if (!rightIsNativeText) {
-                RectF feedback = new RectF(rightPill.left, rightPill.top, rightPill.right, rightPill.bottom);
-                if (parts.emoji != null) feedback.left = Math.max(feedback.left, rightRect.left);
-                View clickable = press.bind(footer, parts.right, feedback, diameter / 2f, dark, footer::invalidate);
+            if (!rightIsNativeText && (send == null || !send.isShown())) {
+                View clickable = press.bindHostCircle(footer, parts.right, rightPill.right - radius,
+                        rightPill.centerY(), radius, dark, footer::invalidate);
                 if (clickable != null) activePressTargets.add(clickable);
             }
         }
@@ -289,7 +281,6 @@ final class FloatingFooterSeparatedStyle {
         press.clear();
         if (sendButton != null) { sendButton.restore(); sendButton = null; }
         drawable.stop();
-        restoreQuoteGeometry();
         restorePanelGeometry();
         for (Map.Entry<View, Drawable> entry : clearedBackgrounds.entrySet()) {
             View target = entry.getKey();
@@ -299,6 +290,7 @@ final class FloatingFooterSeparatedStyle {
         }
         clearedBackgrounds.clear();
         clearedReplacements.clear();
+        editorPadding.restore();
         for (Map.Entry<View, Integer> entry : hiddenDividers.entrySet()) {
             View divider = entry.getKey();
             if (divider != null && divider.getVisibility() == View.GONE) {
@@ -319,34 +311,6 @@ final class FloatingFooterSeparatedStyle {
         if (footer != null && footer.getBackground() == drawable) {
             footer.setBackground(null);
         }
-    }
-
-    private boolean placeQuote(ViewGroup footer, View quote, float left, float right, float density) {
-        if (!(quote.getParent() instanceof LinearLayout parent)
-                || !(quote.getLayoutParams() instanceof LinearLayout.LayoutParams params)) return false;
-        boundsInFooter(footer, parent, tmpRect);
-        int inset = Math.round(8f * density);
-        int marginLeft = Math.max(0, Math.round(left) - tmpRect.left + inset - parent.getPaddingLeft());
-        int marginRight = Math.max(0, tmpRect.right - Math.round(right) + inset - parent.getPaddingRight());
-        if (tmpRect.width() - marginLeft - marginRight < 48f * density) return false;
-        if (params != quoteOwned || params.leftMargin != marginLeft || params.rightMargin != marginRight) {
-            if (params != quoteOwned) quoteNative = params;
-            quoteView = quote;
-            quoteOwned = new LinearLayout.LayoutParams(quoteNative);
-            quoteOwned.leftMargin = marginLeft;
-            quoteOwned.rightMargin = marginRight;
-            boolean rtl = parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            quoteOwned.setMarginStart(rtl ? marginRight : marginLeft);
-            quoteOwned.setMarginEnd(rtl ? marginLeft : marginRight);
-            quote.setLayoutParams(quoteOwned);
-        }
-        return true;
-    }
-
-    private void restoreQuoteGeometry() {
-        if (quoteView != null && quoteView.getLayoutParams() == quoteOwned) quoteView.setLayoutParams(quoteNative);
-        quoteView = null;
-        quoteNative = quoteOwned = null;
     }
 
     private void syncExpandedPanel(ViewGroup footer, View panel, boolean insideFooter,
@@ -737,18 +701,82 @@ final class FloatingFooterSeparatedStyle {
             // The emoji action shares the right capsule with '+' / 'send'.
             emoji = visibleSlots.get(centerIdx + 1).view;
         }
-        return new Parts(row, left, center.view, emoji, right);
+        return new Parts(row, left, center.view, emoji, right, anchor instanceof EditText edit ? edit : null);
     }
 
-    private void boundsInFooter(ViewGroup footer, View child, Rect out) {
+    private void fitEditor(ViewGroup footer, Parts parts, RectF pill, float radius, float density) {
+        EditText edit = parts.editor;
+        if (edit == null || !edit.isShown() || edit.getWidth() <= 0) {
+            editorPadding.restore();
+            return;
+        }
+        // The editor sits inside several native wrappers. Count their existing
+        // space, and use the single-line radius so wrapping never changes the inset.
+        boundsInFooter(footer, edit, tmpRect);
+        int left = tmpRect.left, right = tmpRect.right;
+        float inset = Math.min(18f * density, 8f * density + .4f * radius);
+        int requiredLeft = Math.round(pill.left + inset) - left;
+        int requiredRight = right - Math.round(pill.right - inset);
+        View speech = parts.center.findViewById(SPEECH_ACTION);
+        if (speech != null && speech.isShown() && speech.getWidth() > 0) {
+            boundsInFooter(footer, speech, tmpRect);
+            int gap = Math.round(4 * density);
+            int middle = (left + right) / 2;
+            if (tmpRect.left >= middle) requiredRight = Math.max(requiredRight, right - tmpRect.left + gap);
+            else if (tmpRect.right <= middle) requiredLeft = Math.max(requiredLeft, tmpRect.right - left + gap);
+        }
+        editorPadding.apply(edit, requiredLeft, requiredRight, density);
+    }
+
+    private static final class EditorPadding {
+        private EditText view;
+        private int baseLeft, baseRight, appliedLeft, appliedRight;
+
+        void apply(EditText edit, int left, int right, float density) {
+            if (edit != view) {
+                restore();
+                view = edit;
+                appliedLeft = appliedRight = -1;
+            }
+            if (view.getPaddingLeft() != appliedLeft) baseLeft = view.getPaddingLeft();
+            if (view.getPaddingRight() != appliedRight) baseRight = view.getPaddingRight();
+            int nativeLeft = baseLeft + view.getCompoundPaddingLeft() - view.getPaddingLeft();
+            int nativeRight = baseRight + view.getCompoundPaddingRight() - view.getPaddingRight();
+            int extraLeft = Math.max(0, left - nativeLeft);
+            int extraRight = Math.max(0, right - nativeRight);
+            // On narrow split screens preserve room for typing before adding cosmetic padding.
+            int budget = Math.max(0, view.getWidth() - nativeLeft - nativeRight - Math.round(64 * density));
+            if (extraLeft + extraRight > budget) {
+                extraLeft = Math.round(budget * (float) extraLeft / (extraLeft + extraRight));
+                extraRight = budget - extraLeft;
+            }
+            appliedLeft = baseLeft + extraLeft;
+            appliedRight = baseRight + extraRight;
+            write(appliedLeft, appliedRight);
+        }
+
+        void restore() {
+            if (view == null) return;
+            write(view.getPaddingLeft() == appliedLeft ? baseLeft : view.getPaddingLeft(),
+                    view.getPaddingRight() == appliedRight ? baseRight : view.getPaddingRight());
+            view = null;
+        }
+
+        private void write(int left, int right) {
+            if (left == view.getPaddingLeft() && right == view.getPaddingRight()) return;
+            int top = view.getPaddingTop(), bottom = view.getPaddingBottom();
+            if (view.isPaddingRelative()) {
+                boolean rtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                view.setPaddingRelative(rtl ? right : left, top, rtl ? left : right, bottom);
+            } else view.setPadding(left, top, right, bottom);
+        }
+    }
+
+    private static void boundsInFooter(ViewGroup footer, View child, Rect out) {
+        // Layout coordinates already exclude the press scale. Only window
+        // coordinates need pivot compensation in FloatingButtonPress.bind.
         child.getDrawingRect(out);
         footer.offsetDescendantRectToMyCoords(child, out);
-        // Compensate press spring scaling so pill bounds never drift while pressed.
-        int[] origin = new int[]{out.left, out.top};
-        FloatingButtonPress.unscale(footer, child, origin);
-        int dx = origin[0] - out.left;
-        int dy = origin[1] - out.top;
-        if (dx != 0 || dy != 0) out.offset(dx, dy);
     }
 
     private static View findVisibleHoldToTalk(View view, int depth) {
@@ -872,8 +900,10 @@ final class FloatingFooterSeparatedStyle {
     private static final class Parts {
         final ViewGroup row;
         final View left, center, emoji, right;
-        Parts(ViewGroup row, View left, View center, View emoji, View right) {
+        final EditText editor;
+        Parts(ViewGroup row, View left, View center, View emoji, View right, EditText editor) {
             this.row = row; this.left = left; this.center = center; this.emoji = emoji; this.right = right;
+            this.editor = editor;
         }
     }
 
@@ -1073,6 +1103,11 @@ final class FloatingFooterSeparatedStyle {
         }
 
         @Override public void draw(Canvas canvas) {
+            drawGlass(canvas);
+            press.drawHostFeedback(canvas);
+        }
+
+        private void drawGlass(Canvas canvas) {
             if (panelRect.isEmpty() && (leftView == null || press.scaleFor(leftView) == 1f)
                     && (rightView == null || press.scaleFor(rightView) == 1f)) {
                 glass.material("chat_footer").configure(color, centerRadius, density, dark, glassMode, glassBlur);

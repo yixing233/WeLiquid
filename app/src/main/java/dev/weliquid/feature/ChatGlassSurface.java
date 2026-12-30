@@ -67,7 +67,12 @@ final class ChatGlassSurface extends Drawable {
 
     void pinnedStack(float minBlur, Runnable invalidate) {
         blur = minBlur;
+        cardRedraw(invalidate);
+    }
+
+    void cardRedraw(Runnable invalidate) {
         invalidateCards = invalidate;
+        if (sampler != null) sampler.cards(invalidate);
     }
 
     void pinnedSource(ChatGlassSurface owner) { pinnedSource = owner; }

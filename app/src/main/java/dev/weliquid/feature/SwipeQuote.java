@@ -358,27 +358,21 @@ final class SwipeQuote extends XC_MethodHook {
             }
             boolean animate = root != null && !from.isEmpty() && ValueAnimator.areAnimatorsEnabled();
             FloatingChatFooterFeature.beforeQuote(root);
-            QuoteFooterMotion footer = animate ? QuoteFooterMotion.observe(root) : null;
             if (button.performClick()) {
-                if (animate) awaitQuote(root, from, request, footer);
+                if (animate) awaitQuote(root, from, request);
             } else {
                 restore.run();
-                if (footer != null) footer.close();
             }
         });
     }
 
-    private static void awaitQuote(View root, Rect from, int request, QuoteFooterMotion footer) {
+    private static void awaitQuote(View root, Rect from, int request) {
         // Measure the native row before its first draw, not on the following frame.
         var observer = root.getViewTreeObserver();
-        if (!observer.isAlive()) {
-            if (footer != null) footer.close();
-            return;
-        }
+        if (!observer.isAlive()) return;
         class Await implements android.view.ViewTreeObserver.OnPreDrawListener, Runnable {
             @Override public void run() {
                 stopWatching();
-                if (footer != null) footer.close();
             }
             private void stopWatching() {
                 if (observer.isAlive()) observer.removeOnPreDrawListener(this);
@@ -392,7 +386,7 @@ final class SwipeQuote extends XC_MethodHook {
                 if (content.getAnimation() != null || row.getAnimation() != null) return true;
                 if (transfer != null) transfer.animation.cancel();
                 stopWatching();
-                transfer = new Transfer(root, content, from, footer);
+                transfer = new Transfer(root, content, from);
                 transfer.start();
                 return true;
             }
@@ -409,15 +403,13 @@ final class SwipeQuote extends XC_MethodHook {
         final ValueAnimator animation = ValueAnimator.ofFloat(0f, 1f);
         final View root;
         final View content;
-        final QuoteFooterMotion footer;
         final Rect from;
         final int[] pos = new int[2];
         // Hide the native quote content during flight. Layout, hit testing and
         // accessibility remain native. Clearing this animation restores it in one frame.
         final android.view.animation.AlphaAnimation textMask = new android.view.animation.AlphaAnimation(0f, 0f);
         float progress;
-        Transfer(View root, View content, Rect from, QuoteFooterMotion footer) {
-            this.footer = footer;
+        Transfer(View root, View content, Rect from) {
             this.root = root;
             this.content = content;
             this.from = from;
@@ -435,12 +427,10 @@ final class SwipeQuote extends XC_MethodHook {
                     a.cancel(); return;
                 }
                 progress = (float)a.getAnimatedValue();
-                if (footer != null) footer.update(progress);
                 invalidateSelf();
             });
             animation.addListener(new android.animation.AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(android.animation.Animator a) {
-                    if (footer != null) footer.close();
                     if (content.getAnimation() == textMask) content.clearAnimation();
                     root.getOverlay().remove(Transfer.this);
                     if (transfer == Transfer.this) transfer = null;

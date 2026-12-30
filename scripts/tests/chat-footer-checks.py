@@ -206,10 +206,16 @@ public class ChatGlassSurface extends android.graphics.drawable.Drawable {
  public static int blurRadiusDp(int value){return 8;}
  public static final java.util.List<Integer> drawnRegions=new java.util.ArrayList<>();
  public void drawRegion(android.graphics.Canvas canvas,int regionId){drawnRegions.add(regionId);draw(canvas);}
- public boolean drawRow(android.graphics.Canvas canvas,Object... args){return false;}
+ public static boolean batchRow;
+ public boolean drawRow(android.graphics.Canvas canvas,Object... args){return batchRow;}
  public boolean drawToolbar(android.graphics.Canvas canvas,android.graphics.RectF[] chips,int count){return false;}
  public void pinnedStack(float minBlur,Runnable redraw){}
- public void pinnedSource(ChatGlassSurface owner){}
+ public ChatGlassSurface sharedSource;
+ public Runnable redrawCards;
+ public void pinnedSource(ChatGlassSurface owner){sharedSource=owner;}
+ public void cardRedraw(Runnable redraw){redrawCards=redraw;}
+ public int[] insets;
+ public void cardInsets(int l,int t,int r,int b){insets=new int[]{l,t,r,b};}
  public void configure(int color,float radius,float density,boolean dark,int mode,int blur){this.color=color;this.radius=radius;this.density=density;this.dark=dark;this.mode=mode;glassBlur=blur;}
  public void stop(){stops++;}
 }
@@ -278,7 +284,19 @@ public float getAnimatedFraction(){return fraction;}public void start(){running=
 public void frame(float value){if(!running)return;fraction=value;listener.onAnimationUpdate(this);if(value>=1)running=false;}
 }''',
     "android/widget/EditText.java": r'''package android.widget;
-public class EditText extends android.view.View {public EditText(android.content.Context c){super(c);}}''',
+public class EditText extends TextView {
+ public EditText(android.content.Context c){super(c);}
+ public int paddingWrites;
+ private boolean relative;
+ @Override public void setPadding(int l,int t,int r,int b){super.setPadding(l,t,r,b);paddingWrites++;relative=false;}
+ public boolean isPaddingRelative(){return relative;}
+ public void setPaddingRelative(int start,int t,int end,int b){
+  if(getLayoutDirection()==LAYOUT_DIRECTION_RTL)setPadding(end,t,start,b);else setPadding(start,t,end,b);
+  relative=true;
+ }
+ public int getCompoundPaddingLeft(){return getPaddingLeft();}
+ public int getCompoundPaddingRight(){return getPaddingRight();}
+}''',
     "android/graphics/drawable/ColorDrawable.java": r'''package android.graphics.drawable;
 public class ColorDrawable extends Drawable {private final int color;public ColorDrawable(int value){color=value;}public int getColor(){return color;}}''',
     "androidx/recyclerview/widget/p2.java": r'''package androidx.recyclerview.widget;
@@ -347,6 +365,9 @@ public class StateListDrawable extends Drawable {}'''
 SOURCES["android/graphics/Canvas.java"] = r'''package android.graphics;
 public class Canvas {
  public final java.util.List<RectF> rects=new java.util.ArrayList<>();
+ public final java.util.List<Float> radii=new java.util.ArrayList<>();
+ public float dx,dy;
+ public void translate(float x,float y){dx+=x;dy+=y;}
  public final java.util.List<Integer> colors=new java.util.ArrayList<>();
  public final java.util.List<float[]> circles=new java.util.ArrayList<>();
  public final java.util.List<Integer> circleColors=new java.util.ArrayList<>();
@@ -358,7 +379,7 @@ public class Canvas {
  public void clipPath(Path p){}
  public void drawCircle(float cx,float cy,float r,Paint p){circles.add(new float[]{cx,cy,r});circleColors.add(p.getColor());}
  public void drawPath(Path path,Paint paint){pathColors.add(paint.getColor());}
- public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r));colors.add(p==null?0:p.getColor());}
+ public void drawRoundRect(RectF r,float rx,float ry,Paint p){rects.add(new RectF(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy));radii.add(rx);colors.add(p==null?0:p.getColor());}
 }'''
 SOURCES["android/graphics/Color.java"] = r'''package android.graphics;
 public class Color {
@@ -498,6 +519,7 @@ final class LiquidGlassDecoration {
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public int getHeight(){return b-t;}",
     "public int getHeight(){return b-t;}public boolean layoutRequested,clickable,pressed;public int scrollY;public int getScrollY(){return scrollY;}public int getTop(){return t;}"
+    "public void offsetTopAndBottom(int dy){t+=dy;b+=dy;}"
     "private android.graphics.drawable.Drawable foreground;"
     "public android.graphics.drawable.Drawable getForeground(){return foreground;}"
     "public void setForeground(android.graphics.drawable.Drawable fg){foreground=fg;}"
@@ -584,9 +606,6 @@ def main():
             classes = temp / variant / "classes"
             classes.mkdir(parents=True)
             variant_sources = dict(SOURCES)
-            variant_sources["dev/weliquid/feature/QuoteFooterMotion.java"] = (
-                "package dev.weliquid.feature; final class QuoteFooterMotion {"
-                "static float growth(android.view.View footer){return 1f;}static void position(android.view.View footer){}}")
             variant_sources["android/view/View.java"] = variant_sources["android/view/View.java"].replace(
                 "public boolean isClickable(){return clickable;}",
                 "public boolean isClickable(){return clickable;}public void invalidate(){outlines++;}"
@@ -617,7 +636,7 @@ def main():
                           FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
                           FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java",
-                          FEATURE / "ChatBottomScroll.java"]
+                          FEATURE / "ChatBottomScroll.java", FEATURE / "QuoteFooterCard.java"]
             if variant == "pre-fix-observe":
                 current = real.read_text(encoding="utf-8")
                 start = current.index("    private static void observe(View footer) {")

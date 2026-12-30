@@ -54,12 +54,13 @@ final class ChatFooterOverlay {
     ChatFooterOverlay(View footer) { this.footer = footer; }
 
     static final class Geometry {
-        int height, card, visible, gap, side, mode, panelHeight;
+        int height, card, visible, gap, side, mode, panelHeight, quoteHeight;
         boolean open;
         boolean same(Geometry other) {
             return other != null && height == other.height && card == other.card
                     && visible == other.visible && gap == other.gap && side == other.side
-                    && mode == other.mode && panelHeight == other.panelHeight && open == other.open;
+                    && mode == other.mode && panelHeight == other.panelHeight && open == other.open
+                    && quoteHeight == other.quoteHeight;
         }
     }
 
@@ -114,26 +115,27 @@ final class ChatFooterOverlay {
 
     // Shared by fit and overlay only within one apply pass. Never retain native views across draws.
     static final class Input {
-        final View panel, editor, voice;
+        final View panel, editor, voice, quote;
         private int height = -1;
 
-        Input(View panel, View editor, View voice) {
+        Input(View panel, View editor, View voice, View quote) {
             this.panel = panel;
             this.editor = editor;
             this.voice = voice;
+            this.quote = quote;
         }
 
         int height(View footer) {
-            if (height < 0) height = inputHeight(footer, panel, editor, voice);
+            if (height < 0) height = inputHeight(footer, panel, editor, voice, quote);
             return height;
         }
     }
 
     int inputHeight(View panel) {
-        return inputHeight(footer, panel, input(footer), ChatVoiceInputPanel.find(footer));
+        return inputHeight(footer, panel, input(footer), ChatVoiceInputPanel.find(footer), quote(footer));
     }
 
-    private static int inputHeight(View footer, View panel, View anchor, View voice) {
+    private static int inputHeight(View footer, View panel, View anchor, View voice, View quote) {
         // Voice input is a direct child with its own native slide animation.
         // Its translation must not move the footer's reserved geometry too.
         if (voice != null) return Math.min(footer.getHeight(), voice.getTop() + voice.getHeight());
@@ -151,7 +153,6 @@ final class ChatFooterOverlay {
             if (contains(row, panel)) continue;
             card = Math.max(card, bandBottom(footer, row, footerHeight, panelTop, panelCollapsed, pad));
         }
-        View quote = quote(footer);
         if (quote != null) card = Math.max(card, bandBottom(footer, quote, footerHeight, panelTop, panelCollapsed, pad));
         if (card == 0) {
             View host = shownHost != null ? shownHost : footer;
@@ -259,10 +260,12 @@ final class ChatFooterOverlay {
         if (open && (panel == null || !panel.isShown() || panel.getHeight() <= 0
                 || panel.isLayoutRequested())) return awaitGeometry();
         View editor = measured != null ? measured.editor : input(footer);
-        int card = measured != null ? measured.height(footer) : inputHeight(footer, panel, editor, voice);
+        View quote = measured != null ? measured.quote : quote(footer);
+        int card = measured != null ? measured.height(footer) : inputHeight(footer, panel, editor, voice, quote);
         if (card <= 0) return awaitGeometry();
         Geometry next = new Geometry();
         next.height = footer.getHeight(); next.card = card; next.mode = mode; next.open = open;
+        next.quoteHeight = quote == null ? 0 : quote.getHeight();
         next.visible = open ? Math.max(card, bounds(footer, panel).bottom) : card;
         next.panelHeight = open ? panel.getHeight() : 0;
         next.gap = Math.round(gapDp * density()); next.side = Math.round(sideDp * density());
@@ -271,6 +274,15 @@ final class ChatFooterOverlay {
                 - FloatingFooterLayout.bottomCorrection(host);
         if (open && !animateNext) clearNativeLift();
         if (footer.isLayoutRequested()) { stable = 0; return awaitGeometry(); }
+        // A measured quote resize moves the entire stack by exactly the new
+        // space. Commit before drawing the editor against the old, shorter clip.
+        if (applied != null && next.quoteHeight != applied.quoteHeight && !animateNext && expansion == null
+                && next.mode == applied.mode && next.panelHeight == applied.panelHeight && next.open == applied.open
+                && next.card != applied.card && next.visible - applied.visible == next.card - applied.card
+                && next.height - applied.height == next.card - applied.card) {
+            candidate = next;
+            stable = 2;
+        }
         if (!next.same(candidate)) { candidate = next; stable = 0; return awaitGeometry(); }
         if (++stable < 2) return awaitGeometry();
         if (open && resizePanel(panel, natural, mode, panelLimit(card, next.gap))) {
@@ -572,7 +584,6 @@ final class ChatFooterOverlay {
         View list = ensureTailList();
         if (list == null || tail == null) return;
         ViewGroup parent = (ViewGroup) footer.getParent();
-        QuoteFooterMotion.position(footer);
         int[] footerAt = new int[2], listAt = new int[2];
         footer.getLocationOnScreen(footerAt); list.getLocationOnScreen(listAt);
         // Screen coordinates already include IME translation and viewport resize.
