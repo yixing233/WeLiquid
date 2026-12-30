@@ -58,10 +58,12 @@ final class SettingsPanelModel {
         flag(ChatJumpToBottom.KEY, false, ChatJumpToBottom::refresh);
         flag("chat_swipe_quote", false, SwipeQuote::refresh);
         flag("notification_quick_reply", false, NotificationReply::refresh);
+        flag("notification_delay", false, NotificationReply::refresh);
         flag("notification_pull", false, NotificationReply::refresh);
         flag("notification_hold", false, NotificationReply::refresh);
         flag("notification_blur", false, NotificationReply::refresh);
         flag("notification_bubbles", false, NotificationReply::refresh);
+        flag("notification_bubble_keep", false, NotificationReply::refresh);
         number("conversation_cards_corner_dp", 16, 0, 40, FeedCards::refresh);
         flag("moments_cards_enabled", true, FeedCards::refresh);
         number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);

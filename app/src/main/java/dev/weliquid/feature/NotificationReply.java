@@ -29,6 +29,7 @@ final class NotificationReply extends XC_MethodHook {
     private static Context app;
     private static ClassLoader host;
     private static NotificationReply instance;
+    private static volatile NotificationRetention retention;
     private static volatile boolean enabled;
     private static volatile boolean bubbles;
     private record Incoming(String talker, String member) {}
@@ -57,19 +58,32 @@ final class NotificationReply extends XC_MethodHook {
         gestures = (WexStore.INSTANCE.getBool("notification_pull", false) ? 1 : 0)
                 | (WexStore.INSTANCE.getBool("notification_hold", false) ? 2 : 0)
                 | (WexStore.INSTANCE.getBool("notification_blur", false) ? 4 : 0);
-        if ((!enabled && !bubbles) || instance != null || host == null) return;
+        if (host == null) return;
+        if (instance != null) {
+            refreshRetention();
+            return;
+        }
+        if (!enabled && !bubbles) return;
         try {
             if (!"8.0.76".equals(app.getPackageManager().getPackageInfo("com.tencent.mm", 0).versionName))
                 throw new IllegalStateException();
             instance = new NotificationReply();
             instance.captureIncoming();
             instance.resolveAvatar();
+            refreshRetention();
         } catch (Throwable error) {
             enabled = false;
             bubbles = false;
             XposedBridge.log("WeLiquid: 通知快捷回复不可用 " + error.getClass().getSimpleName());
             app.getMainExecutor().execute(() -> Toast.makeText(app, "当前微信版本未能启用通知快捷回复", Toast.LENGTH_SHORT).show());
         }
+    }
+
+    private static void refreshRetention() {
+        boolean delay = enabled && WexStore.INSTANCE.getBool("notification_delay", false);
+        boolean keep = bubbles && WexStore.INSTANCE.getBool("notification_bubble_keep", false);
+        if (retention == null && (delay || keep)) retention = NotificationRetention.install(app, host);
+        if (retention != null) retention.configure(delay, keep);
     }
 
     private NotificationReply() throws ReflectiveOperationException {
@@ -249,6 +263,8 @@ final class NotificationReply extends XC_MethodHook {
 
     private final class PublishHook extends XC_MethodHook {
         @Override protected void beforeHookedMethod(MethodHookParam p) {
+            NotificationRetention policy = retention;
+            if (policy != null && p.args[0] == null) policy.posting(p);
             if ((!enabled && !bubbles) || !(p.args[2] instanceof Notification original)
                     || !"message_channel_new_id".equals(original.getChannelId())
                     || (original.flags & Notification.FLAG_GROUP_SUMMARY) != 0
@@ -275,6 +291,10 @@ final class NotificationReply extends XC_MethodHook {
                     } catch (RuntimeException ignored) { /* Keep the working native reply action. */ }
                 }
                 if (copy == original) return;
+                if (policy != null && p.args[0] == null) {
+                    policy.prepare(p, copy, account, copy.extras.getString(TOKEN),
+                            original.getBubbleMetadata() == null && copy.getBubbleMetadata() != null);
+                }
                 p.setObjectExtra(TOKEN, original);
                 p.args[2] = copy;
             } catch (RuntimeException error) {
@@ -283,6 +303,8 @@ final class NotificationReply extends XC_MethodHook {
         }
 
         @Override protected void afterHookedMethod(MethodHookParam p) {
+            NotificationRetention policy = retention;
+            if (policy != null && p.args[0] == null) policy.posted(p);
             if (!(p.getObjectExtra(TOKEN) instanceof Notification original)) return;
             if (!p.hasThrowable()) {
                 android.util.Log.i("WeLiquidReply", ((Notification) p.args[2]).extras.containsKey(TOKEN)
@@ -425,6 +447,8 @@ final class NotificationReply extends XC_MethodHook {
     // As in ShadeReply, end RemoteInput before cancelling: an immediate cancel
     // can leave a SystemUI history entry even after the app notification is gone.
     static void finishReply(Context context, String token) {
+        NotificationRetention policy = retention;
+        if (policy != null) policy.replied(token);
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             try {
                 var options = android.app.BroadcastOptions.makeBasic().setShareIdentityEnabled(true);

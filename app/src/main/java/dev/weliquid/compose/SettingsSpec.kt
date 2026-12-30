@@ -421,12 +421,15 @@ private fun notificationRepliesPage() = SettingsPage(
     summary = "通知横幅、桌面聊天气泡与模拟消息",
     sections = listOf(
         Section("通知横幅", rows = listOf(
+            Setting.Flag("notification_delay", "延迟消失", "微信在后台过早收起通知时，保留到消息通知发出后 6.5 秒。可以随时划掉。"),
             Setting.Flag("notification_pull", "下拉回复", "下拉展开回复，上滑收起，再上滑关闭横幅。"),
             Setting.Flag("notification_hold", "长按回复", "长按横幅或通知中心的微信卡片展开回复。"),
             Setting.Flag("notification_blur", "回复模糊过渡", "回复框展开时从模糊过渡到清晰。"),
         ), master = Setting.Flag("notification_quick_reply", "悬浮通知快捷回复",
             "直接回复新消息。使用下拉或长按手势，需在 LSPosed 勾选系统界面，更新模块后重启手机。")),
-        Section("桌面气泡", rows = emptyList(),
+        Section("桌面气泡", rows = listOf(
+            Setting.Flag("notification_bubble_keep", "保留聊天气泡", "微信收起通知时，已显示的气泡最多再保留 5 分钟。手动关闭或息屏后结束。"),
+        ),
             master = Setting.Flag("notification_bubbles", "原生聊天气泡快捷回复",
                 "点击悬浮头像打开聊天小窗。请先在系统通知设置中允许微信气泡。")),
         Section("本机测试", rows = listOf(

@@ -3,6 +3,8 @@ package android.content;
 import java.util.HashMap;
 
 public class Intent {
+    public static final String ACTION_SCREEN_OFF = "screen_off";
+    public String getAction() { return token; }
     private final String token;
     private final HashMap<String, String> extras = new HashMap<>();
     public Intent(String token) { this.token = token; }

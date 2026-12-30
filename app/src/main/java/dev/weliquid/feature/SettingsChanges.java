@@ -75,7 +75,8 @@ public final class SettingsChanges {
         if ("chat_jump_to_bottom".equals(key)) return false;
         if ("chat_swipe_quote".equals(key) || "notification_quick_reply".equals(key) || "notification_pull".equals(key)
                 || "notification_hold".equals(key) || "notification_blur".equals(key)
-                || "notification_bubbles".equals(key)) return false;
+                || "notification_bubbles".equals(key) || "notification_delay".equals(key)
+                || "notification_bubble_keep".equals(key)) return false;
         if ("device_card_enabled".equals(key) || "fold_card_enabled".equals(key)
                 || "mini_search_enabled".equals(key) || "forward_sheet_enabled".equals(key)
                 || "sheet_glass_enabled".equals(key) || "sheet_motion_enabled".equals(key)

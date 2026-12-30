@@ -22,7 +22,8 @@ def settings_catalog_checks(spec):
     overview = spec.split("private fun settingsGroups(", 1)[1].split("internal fun SettingsState.pageOf", 1)[0]
     for name, keys in {
         "messageActions": ("chat_swipe_quote", "chat_jump_to_bottom", "message_keep_recalled"),
-        "notificationReplies": ("notification_quick_reply", "notification_bubbles", "sampleMessage"),
+        "notificationReplies": ("notification_quick_reply", "notification_delay", "notification_bubbles",
+                                "notification_bubble_keep", "sampleMessage"),
         "messageAppearance": ("chat_message_grouping_enabled", "chat_avatar_grouping_enabled", "chat_message_voice_enabled"),
         "moments": ("top_moments_cards", "moments_cards_enabled"),
         "conversationCards": ("conversation_cards_enabled", "device_card_enabled", "fold_card_enabled"),
@@ -401,6 +402,7 @@ def runtime_checks(jdk):
              ROOT / "app/src/main/java/dev/weliquid/feature/ReplyRoute.java",
              *sorted((ROOT / "scripts/tests/reply-route").rglob("*.java"))])
         run([jdk / "bin/java.exe", "-cp", routes, "dev.weliquid.feature.ReplyRouteChecks"])
+        run([sys.executable, "-I", ROOT / "scripts/tests/notification_retention_checks.py", "--jdk", jdk])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
              ROOT / "scripts/tests/android/content/Context.java",
              ROOT / "scripts/tests/android/content/ContextWrapper.java",
