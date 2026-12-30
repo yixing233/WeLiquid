@@ -34,11 +34,14 @@ final class WallpaperGlass extends Drawable {
             onViewAttachedToWindow(view);
         }
         @Override public void onViewAttachedToWindow(View view) {
-            tree = view.getViewTreeObserver();
-            tree.addOnPreDrawListener(this);
+            ViewTreeObserver next = view.getViewTreeObserver();
+            if (tree == next && next.isAlive()) return;
+            if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
+            tree = next;
+            if (tree.isAlive()) tree.addOnPreDrawListener(this);
         }
         @Override public void onViewDetachedFromWindow(View view) {
-            if (tree.isAlive()) tree.removeOnPreDrawListener(this);
+            if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
             tree = null;
             node.discardDisplayList();
         }

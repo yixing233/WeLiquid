@@ -329,6 +329,7 @@ private fun discoverCardsPage() = SettingsPage(
             componentMaterialLink("conversation_cards", "会话卡片材质"),
         ), master = Setting.Flag("conversation_cards_enabled", "独立会话卡片")),
         Section("朋友圈", rows = listOf(
+            Setting.Flag("moments_comment_cards_enabled", "评论卡片布局", "昵称与正文分行、作者标记、回复缩进与虚线分隔"),
             Setting.Range("moments_cards_corner_dp", "动态卡片圆角", 0, 40, dp()),
             componentMaterialLink("moments_cards", "动态卡片材质"),
         ), master = Setting.Flag("moments_cards_enabled", "朋友圈动态卡片")),

@@ -49,6 +49,12 @@ final class FloatingFooterSeparatedStyle {
     private final Map<View, Integer> hiddenDividers = new IdentityHashMap<>();
     private final Map<ViewGroup, boolean[]> unclippedGroups = new IdentityHashMap<>();
     private final Rect tmpRect = new Rect();
+    // Per-footer scratch geometry: apply runs on every pre-draw, including IME frames.
+    private final RectF rowRect = new RectF(), centerRect = new RectF();
+    private final RectF leftRect = new RectF(), emojiRect = new RectF(), rightRect = new RectF();
+    private final RectF leftPill = new RectF(), rightPill = new RectF(), centerPill = new RectF();
+    private final RectF panelPill = new RectF(), feedback = new RectF(), emptyPill = new RectF();
+    private final Set<View> activePressTargets = new HashSet<>();
     private final List<Slot> visibleSlots = new ArrayList<>(6);
     private SendButtonStyle sendButton;
 
@@ -106,9 +112,9 @@ final class FloatingFooterSeparatedStyle {
         visibleLimit = Math.max(0, visibleLimit);
 
         boundsInFooter(footerGroup, parts.row, tmpRect);
-        RectF rowRect = new RectF(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
+        rowRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
         boundsInFooter(footerGroup, parts.center, tmpRect);
-        RectF centerRect = new RectF(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
+        centerRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
 
         boolean hasLeft = parts.left != null;
         boolean hasRight = parts.right != null;
@@ -124,17 +130,17 @@ final class FloatingFooterSeparatedStyle {
         boolean rightIsNativeText = hasRight && isOpaqueTextButton(parts.right);
         boolean rightIsTransparentText = hasRight && !rightIsNativeText && isTextAction(parts.right);
 
-        RectF leftRect = new RectF();
+        leftRect.setEmpty();
         if (hasLeft) {
             boundsInFooter(footerGroup, parts.left, tmpRect);
             leftRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
         }
-        RectF emojiRect = new RectF();
+        emojiRect.setEmpty();
         if (parts.emoji != null) {
             boundsInFooter(footerGroup, parts.emoji, tmpRect);
             emojiRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
         }
-        RectF rightRect = new RectF();
+        rightRect.setEmpty();
         if (hasRight) {
             boundsInFooter(footerGroup, parts.right, tmpRect);
             rightRect.set(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom);
@@ -153,14 +159,14 @@ final class FloatingFooterSeparatedStyle {
             pillBottom = Math.min(visibleLimit, pillBottom + shift);
         }
 
-        RectF leftPill = new RectF();
+        leftPill.setEmpty();
         if (hasLeft) {
             float cx = buttonCenterX(footerGroup, parts.left, leftRect);
             float left = clamp(cx - diameter / 2f, 0f, Math.max(0f, footerWidth - diameter));
             leftPill.set(left, pillTop, left + diameter, pillBottom);
         }
 
-        RectF rightPill = new RectF();
+        rightPill.setEmpty();
         float rightReserveLeft = footerWidth;
         boolean drawRight = false;
         if (hasRight) {
@@ -197,7 +203,7 @@ final class FloatingFooterSeparatedStyle {
         if (centerRect.height() > diameter + 6f * density && centerRect.top < pillTop) {
             centerTop = Math.max(0f, centerRect.top - 4f * density);
         }
-        RectF centerPill = new RectF(centerLeft, centerTop, centerRight, pillBottom);
+        centerPill.set(centerLeft, centerTop, centerRight, pillBottom);
         View quote = ChatFooterOverlay.quote(footer);
         if (quote != quoteView) restoreQuoteGeometry();
         if (quote != null && placeQuote(footerGroup, quote, centerLeft, centerRight, density)) {
@@ -213,7 +219,7 @@ final class FloatingFooterSeparatedStyle {
         unclipTree(footerGroup);
 
         boolean panelInsideFooter = panel != null && isDescendant(footerGroup, panel);
-        RectF panelPill = new RectF();
+        panelPill.setEmpty();
         float verticalGap = Math.max(componentGapDp * density, 6f * density);
         if (panelOpen && panel != null && panel.isShown()) {
             syncExpandedPanel(footerGroup, panel, panelInsideFooter,
@@ -233,7 +239,7 @@ final class FloatingFooterSeparatedStyle {
         }
 
         boolean animatePress = footer.isAttachedToWindow() && footer.isShown();
-        Set<View> activePressTargets = new HashSet<>();
+        activePressTargets.clear();
         if (animatePress && !leftPill.isEmpty()) {
             View clickable = press.bind(footer, parts.left, leftPill, leftPill.height() / 2f, dark, footer::invalidate);
             if (clickable != null) activePressTargets.add(clickable);
@@ -242,13 +248,13 @@ final class FloatingFooterSeparatedStyle {
             // Each action keeps its own hit target and feedback inside the shared capsule.
             if (parts.emoji != null) {
                 float cx = buttonCenterX(footerGroup, parts.emoji, emojiRect);
-                RectF feedback = new RectF(Math.max(rightPill.left, cx - diameter / 2f), pillTop,
+                feedback.set(Math.max(rightPill.left, cx - diameter / 2f), pillTop,
                         Math.min(rightPill.right, cx + diameter / 2f), pillBottom);
                 View clickable = press.bind(footer, parts.emoji, feedback, diameter / 2f, dark, footer::invalidate);
                 if (clickable != null) activePressTargets.add(clickable);
             }
             if (!rightIsNativeText) {
-                RectF feedback = new RectF(rightPill.left, rightPill.top, rightPill.right, rightPill.bottom);
+                feedback.set(rightPill.left, rightPill.top, rightPill.right, rightPill.bottom);
                 if (parts.emoji != null) feedback.left = Math.max(feedback.left, rightRect.left);
                 View clickable = press.bind(footer, parts.right, feedback, diameter / 2f, dark, footer::invalidate);
                 if (clickable != null) activePressTargets.add(clickable);
@@ -259,18 +265,19 @@ final class FloatingFooterSeparatedStyle {
             float cx = (tmpRect.left + tmpRect.right) / 2f;
             float cy = (tmpRect.top + tmpRect.bottom) / 2f;
             float radius = Math.min(32f * density, Math.min(tmpRect.width(), tmpRect.height())) / 2f;
-            View clickable = press.bind(footer, send, new RectF(cx - radius, cy - radius,
-                    cx + radius, cy + radius), radius, dark, footer::invalidate);
+            feedback.set(cx - radius, cy - radius, cx + radius, cy + radius);
+            View clickable = press.bind(footer, send, feedback, radius, dark, footer::invalidate);
             if (clickable != null) activePressTargets.add(clickable);
         }
         press.prune(activePressTargets);
+        activePressTargets.clear();
 
         float centerRadius = Math.min(cornerDp * density, centerPill.height() / 2f);
         float panelRadius = panelPill.isEmpty() ? 0f : Math.min(cornerDp * density, panelPill.height() / 2f);
         drawable.update(
                 leftPill, hasLeft ? parts.left : null,
                 centerPill, centerRadius,
-                drawRight ? rightPill : new RectF(), drawRight && parts.emoji == null ? parts.right : null,
+                drawRight ? rightPill : emptyPill, drawRight && parts.emoji == null ? parts.right : null,
                 rightPill.height() / 2f,
                 panelPill, panelRadius,
                 cardColor, density, dark, glassMode, glassBlurDp, elevationDp

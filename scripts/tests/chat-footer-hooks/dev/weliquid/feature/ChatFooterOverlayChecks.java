@@ -28,6 +28,7 @@ public final class ChatFooterOverlayChecks {
         nativePanelOrderStillOverlays();
         messagesFollowVisibleArea();
         animatedTailKeepsAnchor();
+        quoteMeasurePreservesViewport();
         resizedImeDoesNotReserveTwice();
         linearPanelExpansion();
         panelShrinkKeepsBottomAnchored();
@@ -328,6 +329,25 @@ public final class ChatFooterOverlayChecks {
         spacer.update(400, false);
         check(list.scrollOffset == history,
                 "the same animated tail never pulls history readers to the end");
+        overlay.restore();
+    }
+
+    private static void quoteMeasurePreservesViewport() {
+        Tree tree = new Tree();
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        for (int i = 0; i < 4; i++) overlay.apply(0, 0, 356, 10, 12, true);
+        check(overlay.applied != null, "quote measure starts with a committed floating footer");
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
+        int top = params.topMargin;
+        for (int height : new int[]{600, 472, 600, 472, 740, 472}) {
+            tree.footer.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            overlay.afterMeasure();
+            check(tree.footer.getMeasuredHeight() + params.topMargin + params.bottomMargin == 0,
+                    "quote add/remove preserves weighted viewport in the same measurement: " + height);
+            check(params.topMargin == top && tree.footer.getLayoutParams() == params,
+                    "measurement keeps the visual anchor and never replaces layout params");
+        }
         overlay.restore();
     }
 

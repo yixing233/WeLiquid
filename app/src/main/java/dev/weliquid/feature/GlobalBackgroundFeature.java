@@ -307,6 +307,9 @@ public final class GlobalBackgroundFeature {
         set.add(host + "plugin.subapp.ui.gallery.GestureGalleryUI");
         set.add(host + "plugin.gallery.picker.view.ImageCropUI");
         set.add(host + "plugin.sns.ui.SnsBrowseUI");
+        // This translucent preview must show the timeline underneath, not a new wallpaper.
+        set.add(host + "plugin.sns.ui.widget.SnsCommentEmoticonDetailUI");
+        set.add(host + "plugin.sns.ui.SnsCommentImageFlowUI");
         set.add(host + "plugin.finder.ui.FinderShareFeedRelUI");
         set.add(host + "plugin.gallery.ui.ImagePreviewUI");
         set.add(host + "plugin.gallery.ui.AlbumPreviewUI");

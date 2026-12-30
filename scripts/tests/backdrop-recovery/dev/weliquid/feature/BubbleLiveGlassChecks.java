@@ -54,6 +54,9 @@ public final class BubbleLiveGlassChecks {
         senderTint(bubble);
         separateMaterial(bubble);
         componentCardMaterial(bubble);
+        nativePaymentColors();
+        nativePaymentOutline();
+        packetArtworkOpacity();
         System.out.println("GREEN live bubble glass: "+checks+" assertions (GPU command checks)");
     }
 
@@ -292,5 +295,215 @@ public final class BubbleLiveGlassChecks {
                 "rebinding the same dark glass drawable removes green on the next draw");
         check(green.renderedNodes.get(0)==neutral.renderedNodes.get(0),"tint change retains the filtered backdrop");
         recycled.dispose();
+    }
+
+    private static android.view.ViewGroup paymentCover(boolean packet) {
+        android.view.ViewGroup cover = new android.view.ViewGroup();
+        cover.id = 0x7f090f51;
+        View icon = packet ? new android.widget.ImageView() : new View();
+        icon.id = packet ? 0x7f0905a9 : 0x7f0905cb;
+        cover.add(icon);
+        View title = new View();
+        title.id = packet ? 0x7f0905b6 : 0x7f0905ce;
+        cover.add(title);
+        return cover;
+    }
+
+    private static RenderNode latestPaymentMaterial() {
+        return RenderNode.instances.stream().filter(node -> node.name.equals("WeLiquid-payment-background"))
+                .reduce((first, last) -> last).orElseThrow();
+    }
+
+    private static void nativePaymentColors() {
+        BubbleSettings.values.clear();
+        LiquidGlassSettings.refresh();
+        for (boolean outgoing : new boolean[]{false, true}) {
+            for (int nativeColor : new int[]{0xFFFA9D3B, 0xFFF9D4A8, 0xFF905C2A}) {
+                android.view.ViewGroup cover = paymentCover(false);
+                android.graphics.drawable.ColorDrawable original = new android.graphics.drawable.ColorDrawable(nativeColor);
+                cover.setBackground(original);
+                BubbleLiveGlass glass = new BubbleLiveGlass(cover, true, 24, 8, 70, false, 1, outgoing);
+                cover.setBackground(glass);
+                glass.setBounds(0, 0, cover.width, cover.height);
+                Canvas frame = new Canvas();
+                glass.draw(frame);
+                RenderNode material = latestPaymentMaterial();
+                String recorded = material.content().toString();
+                check(recorded.contains("color:" + Integer.toHexString(nativeColor)), "transfer records its actual native state color");
+                check(recorded.contains("wallpaper-only") && frame.renderedNodes.contains(material), "native background and refracted wallpaper reach one material");
+                check(material.renderEffect.shader.source.contains("mix(color, wallpaper, transmission)")
+                                && material.renderEffect.shader.source.contains("original.a"),
+                        "glass is derived from native artwork with its own alpha mask");
+                int records = material.beginCalls;
+                glass.draw(new Canvas());
+                check(material.beginCalls == records, "stationary native payment material is cached");
+                glass.setOutgoing(!outgoing);
+                glass.draw(new Canvas());
+                check(material.beginCalls == records && original.getColor() == nativeColor, "sender tint cannot recolor a transfer");
+                Canvas software = new Canvas();
+                software.hardwareAccelerated = false;
+                glass.draw(software);
+                check(software.operations.contains("content:color:" + Integer.toHexString(nativeColor)), "software fallback retains native color");
+                cover.setBackground(original);
+                glass.dispose();
+                check(original.getCallback() == cover && !material.hasDisplayList(), "restoration retains host callback and releases GPU material");
+            }
+        }
+
+        android.view.ViewGroup cover = paymentCover(false);
+        android.graphics.drawable.ColorDrawable original = new android.graphics.drawable.ColorDrawable(0xFFFA9D3B) {
+            @Override public boolean isStateful() { return true; }
+            @Override protected boolean onStateChange(int[] state) {
+                setColor(state.length > 0 ? 0xFFF9D4A8 : 0xFFFA9D3B);
+                return true;
+            }
+            @Override protected boolean onLevelChange(int level) { setColor(0xFF905C2A); return true; }
+        };
+        cover.setBackground(original);
+        BubbleLiveGlass glass = new BubbleLiveGlass(cover, true, 24, 8, 70, false, 1, true);
+        cover.setBackground(glass);
+        glass.setBounds(0, 0, cover.width, cover.height);
+        glass.draw(new Canvas());
+        RenderNode material = latestPaymentMaterial();
+        int records = material.beginCalls;
+        check(glass.isStateful() && glass.setState(new int[]{1}), "host drawable state passes through glass");
+        glass.draw(new Canvas());
+        check(material.beginCalls == records + 1 && material.content().toString().contains("color:fff9d4a8"), "received state refreshes the cached native color");
+        glass.setLevel(2);
+        glass.draw(new Canvas());
+        check(material.content().toString().contains("color:ff905c2a"), "native drawable level changes update the glass surface");
+        BubbleGlass.current.ready = false;
+        Canvas unavailable = new Canvas();
+        glass.draw(unavailable);
+        check(unavailable.operations.contains("content:color:ff905c2a") && unavailable.renderedNodes.isEmpty(), "missing wallpaper uses current native artwork");
+        BubbleGlass.current.ready = true;
+        BubbleLiveGlass replacement = new BubbleLiveGlass(cover, true, 24, 8, 90, true, 1, false);
+        cover.setBackground(replacement);
+        glass.dispose();
+        replacement.setBounds(0, 0, cover.width, cover.height);
+        replacement.draw(new Canvas());
+        check(latestPaymentMaterial().content().toString().contains("color:ff905c2a"), "settings refresh unwraps native background instead of nesting glass");
+        replacement.dispose();
+        check(original.getCallback() == null, "discarded payment wrapper releases its native callback");
+
+        android.view.ViewGroup packet = paymentCover(true);
+        android.graphics.drawable.ColorDrawable packetBackground = new android.graphics.drawable.ColorDrawable(0xFFF5584B);
+        android.widget.ImageView icon = packet.findViewById(0x7f0905a9);
+        android.graphics.drawable.ColorDrawable artwork = new android.graphics.drawable.ColorDrawable(0xFFFFDD77);
+        icon.setImageDrawable(artwork);
+        packet.setBackground(packetBackground);
+        BubbleLiveGlass packetGlass = new BubbleLiveGlass(packet, true, 24, 8, 70, false, 1, false);
+        packet.setBackground(packetGlass);
+        packetGlass.setBounds(0, 0, packet.width, packet.height);
+        packetGlass.draw(new Canvas());
+        check(latestPaymentMaterial().content().toString().contains("color:fff5584b"), "red packet retains its own native background color");
+        check(icon.getDrawable() != artwork, "red packet icon retains the existing artwork glass effect");
+        packet.setBackground(packetBackground);
+        packetGlass.dispose();
+        check(icon.getDrawable() == artwork && artwork.getCallback() == icon, "red packet artwork and callback restore on disposal");
+        check(BubbleGlass.released(), "all native payment materials release their shared backdrops");
+    }
+
+    private static void nativePaymentOutline() {
+        WexStore.INSTANCE.bubbleFollowsGlobal = true;
+        LiquidGlassSettings.refreshBubble();
+        for (boolean packet : new boolean[]{false, true}) {
+            for (float density : new float[]{1f, 3f}) {
+                android.view.ViewGroup cover = paymentCover(packet);
+                cover.setBackground(new android.graphics.drawable.ColorDrawable(0xFFF9D4A8));
+                BubbleLiveGlass glass = new BubbleLiveGlass(cover, true, 24f * density, 8f * density,
+                        70, false, density, true);
+                cover.setBackground(glass);
+                glass.setBounds(0, 0, cover.width, cover.height);
+                for (int group : new int[]{0, 2, 3, 1, 0}) {
+                    ChatMessageGrouping.value = group;
+                    float radius = Math.min(24f * density, Math.min(cover.width, cover.height) / 2f);
+                    float top = ChatMessageGrouping.top(group, radius, density);
+                    float bottom = ChatMessageGrouping.bottom(group, radius, density);
+                    Canvas frame = new Canvas();
+                    glass.draw(frame);
+                    check(!frame.clipRadii.isEmpty(), "payment material keeps the existing bubble outline");
+                    float[] clip = frame.clipRadii.get(0);
+                    check(clip[0] == top && clip[2] == top && clip[4] == bottom && clip[6] == bottom,
+                            "native material follows grouped bubble corners");
+                    check(frame.operations.indexOf("clip") < frame.operations.indexOf("node:"
+                                    + latestPaymentMaterial().id + ":" + latestPaymentMaterial().content()),
+                            "native surface is clipped before drawing the payment material");
+                    check(!frame.shaders.isEmpty(), "payment material retains the existing border highlight");
+                    RuntimeShader rim = (RuntimeShader)frame.shaders.get(0);
+                    float[] rimCorners = rim.uniforms.get("cornerRadii");
+                    check(rimCorners[0] == top && rimCorners[1] == top
+                                    && rimCorners[2] == bottom && rimCorners[3] == bottom,
+                            "existing highlight border matches the native material clipping");
+                    check(latestPaymentMaterial().content().stream().anyMatch(operation -> operation.startsWith("scale:")),
+                            "native corners and tail stay outside the recorded inner surface");
+                    Canvas software = new Canvas();
+                    software.hardwareAccelerated = false;
+                    glass.draw(software);
+                    check(software.clipRadii.get(0)[0] == top && software.clipRadii.get(0)[4] == bottom,
+                            "software fallback keeps the same grouped outline");
+                    check(software.operations.stream().anyMatch(operation -> operation.startsWith("scale:")),
+                            "software fallback also excludes native border and tail");
+                }
+                glass.dispose();
+            }
+        }
+        ChatMessageGrouping.value = 0;
+        check(BubbleGlass.released(), "outline handling releases all payment backdrops");
+    }
+
+    private static void packetArtworkOpacity() {
+        android.view.ViewGroup cover = paymentCover(true);
+        cover.setBackground(new android.graphics.drawable.ColorDrawable(0xFFF9D4A8));
+        android.widget.ImageView icon = cover.findViewById(0x7f0905a9);
+        android.graphics.drawable.Drawable original = new android.graphics.drawable.Drawable() {
+            @Override public void draw(Canvas canvas) { canvas.mark("packet-alpha:" + getAlpha()); }
+        };
+        icon.setImageDrawable(original);
+        icon.setImageAlpha(128);
+        BubbleLiveGlass glass = new BubbleLiveGlass(cover, true, 24, 8, 70, false, 1, false);
+        cover.setBackground(glass);
+        glass.setBounds(0, 0, cover.width, cover.height);
+        glass.draw(new Canvas());
+        android.graphics.drawable.Drawable wrapped = icon.getDrawable();
+        for (int alpha : new int[]{128, 64, 0, 192, 255}) {
+            icon.setImageAlpha(alpha);
+            Canvas frame = new Canvas();
+            wrapped.draw(frame);
+            RenderNode material = frame.renderedNodes.get(0);
+            check(material.content().contains("content:packet-alpha:" + alpha),
+                    "image alpha refreshes native packet recording at " + alpha);
+            check(frame.operations.stream().noneMatch(operation -> operation.startsWith("alpha:")),
+                    "packet image alpha is applied once inside the original artwork");
+            check(wrapped.getAlpha() == alpha && original.getAlpha() == alpha,
+                    "packet wrapper reports the actual native opacity");
+            float[] transmission = vector(material.renderEffect, "transmissionRange");
+            check(transmission != null && transmission[0] == .02f && transmission[1] == .02f,
+                    "packet keeps low wallpaper transmission to preserve native red and gold");
+            check(material.content().stream().noneMatch(operation -> operation.equals("rect:" + (35 << 24 | 0xFFFFFF))),
+                    "packet wallpaper source has no white tint veil");
+            int records = material.beginCalls;
+            wrapped.draw(new Canvas());
+            check(material.beginCalls == records, "unchanged packet opacity reuses its recording");
+            Canvas software = new Canvas();
+            software.hardwareAccelerated = false;
+            wrapped.draw(software);
+            check(software.operations.contains("content:packet-alpha:" + alpha),
+                    "software packet fallback uses the same native opacity");
+            BubbleGlass.current.ready = false;
+            Canvas unavailable = new Canvas();
+            wrapped.draw(unavailable);
+            check(unavailable.operations.contains("content:packet-alpha:" + alpha) && unavailable.renderedNodes.isEmpty(),
+                    "missing wallpaper preserves packet opacity and artwork");
+            BubbleGlass.current.ready = true;
+        }
+        float[] backgroundTransmission = vector(latestPaymentMaterial().renderEffect, "transmissionRange");
+        check(backgroundTransmission != null && backgroundTransmission[0] == .10f && backgroundTransmission[1] == .08f,
+                "packet icon tuning preserves the cover native color transmission");
+        icon.setImageAlpha(96);
+        glass.dispose();
+        check(icon.getDrawable() == original && original.getAlpha() == 96 && original.getCallback() == icon,
+                "packet disposal restores the artwork with current host image opacity");
+        check(BubbleGlass.released(), "packet opacity handling releases all backdrop references");
     }
 }

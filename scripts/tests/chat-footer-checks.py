@@ -376,6 +376,7 @@ public class RectF {
  public float centerX(){return (left+right)/2f;}
  public float centerY(){return (top+bottom)/2f;}
  public void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
+ public void setEmpty(){set(0,0,0,0);}
  public void set(RectF o){if(o!=null){left=o.left;top=o.top;right=o.right;bottom=o.bottom;}}
  public boolean isEmpty(){return left>=right||top>=bottom;}
 }'''
@@ -503,7 +504,7 @@ SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "public float getScaleX(){return scaleX;}public void setScaleX(float v){scaleX=v;}"
     "public float getScaleY(){return scaleY;}public void setScaleY(float v){scaleY=v;}"
     "public boolean isClickable(){return clickable;}public boolean isPressed(){return pressed;}"
-    "public boolean isLayoutRequested(){return layoutRequested;}public void postInvalidateOnAnimation(){}"
+    "public boolean isLayoutRequested(){return layoutRequested;}public boolean isInLayout(){return false;}public void postInvalidateOnAnimation(){}"
     "public void getDrawingRect(Rect out){out.left=0;out.top=0;out.right=getWidth();out.bottom=getHeight();}")
 SOURCES["android/view/ViewGroup.java"] = SOURCES["android/view/ViewGroup.java"].replace(
     " // These are footer-private",
@@ -612,7 +613,8 @@ def main():
                           FEATURE / "FloatingButtonPress.java",
                           FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
-                          FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java"]
+                          FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java",
+                          FEATURE / "LayoutSafeUpdate.java"]
             if variant == "pre-fix-observe":
                 current = real.read_text(encoding="utf-8")
                 start = current.index("    private static void observe(View footer) {")

@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioManager;
 import android.service.notification.StatusBarNotification;
 import android.widget.Toast;
 
@@ -362,8 +363,16 @@ final class NotificationReply extends XC_MethodHook {
     // Adapted from ShadeReply WeChatNotifications: never combine different
     // accounts, talkers or notification slots. Dismissal ends the context.
     private Notification conversationStyle(Notification copy, Notification original, Route route, String tag, int id) {
-        if (original.extras.containsKey(Notification.EXTRA_MESSAGES) || original.bigContentView != null
+        if (original.extras.containsKey(Notification.EXTRA_MESSAGES) || original.contentView != null
+                || original.bigContentView != null || original.headsUpContentView != null
                 || original.extras.containsKey(Notification.EXTRA_TEXT_LINES)) return copy;
+        // HyperOS uses a compact heads-up template during calls. Keep WeChat's
+        // native content there, including the RemoteInput action added above.
+        AudioManager audio = app.getSystemService(AudioManager.class);
+        if (audio != null) {
+            int mode = audio.getMode();
+            if (mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL) return copy;
+        }
         CharSequence title = original.extras.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence body = original.extras.getCharSequence(Notification.EXTRA_TEXT);
         if (title == null || title.toString().isBlank() || java.util.Set.of("微信", "WeChat", "Weixin").contains(title.toString())) return copy;

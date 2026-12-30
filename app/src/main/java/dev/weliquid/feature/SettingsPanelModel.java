@@ -64,6 +64,7 @@ final class SettingsPanelModel {
         flag("notification_bubbles", false, NotificationReply::refresh);
         number("conversation_cards_corner_dp", 16, 0, 40, FeedCards::refresh);
         flag("moments_cards_enabled", true, FeedCards::refresh);
+        flag("moments_comment_cards_enabled", false, FeedCards::refresh);
         number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);
         flag("bottom_bar_enabled", false, () -> NavigationBarFeature.refresh());
         flag("home_side_panel_enabled", false);

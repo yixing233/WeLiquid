@@ -107,6 +107,11 @@ public final class FloatingChatFooterFeature {
                 State current = existing((View) param.thisObject);
                 if (current != null && current.separated != null) current.separated.beforeMeasure();
             }
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                if (!config.enabled || param.hasThrowable() || !(param.thisObject instanceof View)) return;
+                State current = existing((View) param.thisObject);
+                if (current != null && current.overlay != null) current.overlay.afterMeasure();
+            }
         }, int.class, int.class);
         hookPanelContentTransitions(footer);
         hookActivity(Activity.class);
@@ -758,9 +763,12 @@ public final class FloatingChatFooterFeature {
             return true;
         }
 
+        final LayoutSafeUpdate layoutUpdate = new LayoutSafeUpdate(this::apply);
+
         void apply() {
             View footer = footerRef.get();
             if (footer == null || applying) return;
+            if (layoutUpdate.defer(footer)) return;
             if (!config.enabled) { restore(); return; }
             if (!footer.isAttachedToWindow()) { restore(true); return; }
             if (!footer.isShown()) {

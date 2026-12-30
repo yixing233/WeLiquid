@@ -41,6 +41,7 @@ final class ChatFooterOverlay {
     private boolean holding;
     private float heldTranslation, hostTranslation;
     private final int[] screenLocation = new int[2];
+    private final int[] footerAt = new int[2], listAt = new int[2];
     private int settlingFrames;
     private float nativeShift;
     private int tailFooterTop = Integer.MIN_VALUE, tailViewport = -1;
@@ -49,6 +50,22 @@ final class ChatFooterOverlay {
     private Rect originalPanelClip, ownedPanelClip;
 
     ChatFooterOverlay(View footer) { this.footer = footer; }
+
+    void afterMeasure() {
+        if (applied == null || !(footer.getParent() instanceof android.widget.LinearLayout)
+                || !(footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        int height = footer.getMeasuredHeight();
+        if (height <= 0) return;
+        // LinearLayout reads these margins immediately after measuring this child.
+        // A quote changes the measured height before preDraw can commit geometry;
+        // stale negative margins would consume the quote height for one traversal,
+        // shrinking the weighted message/wallpaper host and then expanding it again.
+        // Preserve the overlay's zero layout budget in that same measure pass.
+        // Mutate only the current params: setLayoutParams/requestLayout here would
+        // schedule another traversal while the parent is already measuring.
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) footer.getLayoutParams();
+        params.bottomMargin = -height - params.topMargin;
+    }
 
     static final class Geometry {
         int height, card, visible, gap, side, mode, panelHeight;
@@ -557,7 +574,6 @@ final class ChatFooterOverlay {
         if (list == null || tail == null) return;
         ViewGroup parent = (ViewGroup) footer.getParent();
         QuoteFooterMotion.position(footer);
-        int[] footerAt = new int[2], listAt = new int[2];
         footer.getLocationOnScreen(footerAt); list.getLocationOnScreen(listAt);
         // Screen coordinates already include IME translation and viewport resize.
         // Reserving the lift again would leave an extra keyboard-sized blank tail.

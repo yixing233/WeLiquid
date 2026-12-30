@@ -8,7 +8,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Controllable platform boundary. Callbacks run only when the test dispatches the fake clock. */
-public class View {
+public class View implements android.graphics.drawable.Drawable.Callback {
+    public int id = -1;
+    public int getId() { return id; }
+    @SuppressWarnings("unchecked")
+    public <T extends View> T findViewById(int value) {
+        if (id == value) return (T)this;
+        if (this instanceof ViewGroup group) {
+            for (View child : group.children) {
+                T found = child.findViewById(value);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
     public interface OnAttachStateChangeListener {
         void onViewAttachedToWindow(View view);
@@ -51,6 +64,16 @@ public class View {
     public View getParent() { return parent; }
     public View getRootView() { return parent == null ? this : parent.getRootView(); }
     public android.graphics.drawable.Drawable getBackground() { return background; }
+    public void setBackground(android.graphics.drawable.Drawable value) {
+        if (background != null) background.setCallback(null);
+        background = value;
+        if (value != null) value.setCallback(this);
+    }
+    public void invalidateDrawable(android.graphics.drawable.Drawable who) { invalidate(); }
+    public void scheduleDrawable(android.graphics.drawable.Drawable who, Runnable task, long when) {
+        postDelayed(task, Math.max(0, when - SystemClock.uptimeMillis()));
+    }
+    public void unscheduleDrawable(android.graphics.drawable.Drawable who, Runnable task) { removeCallbacks(task); }
     public void getLocationOnScreen(int[] result) { getLocationInWindow(result); }
     public boolean getGlobalVisibleRect(Rect result) {
         if (throwBounds) throw new IllegalStateException("injected bounds failure");

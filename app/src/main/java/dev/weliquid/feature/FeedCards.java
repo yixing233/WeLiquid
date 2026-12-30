@@ -25,7 +25,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private static final WeakHashMap<ViewGroup, WeakReference<FeedCards>> lists = new WeakHashMap<>();
     private static final int[] hostAt = new int[2], imageAt = new int[2];
     private static final WeakHashMap<View, Boolean> pinnedRows = new WeakHashMap<>();
-    private static boolean chats, posts, devices, folds, miniSearch;
+    private static boolean chats, posts, devices, folds, miniSearch, commentCards;
     private static int chatRadius, postRadius, revision;
     private final ViewGroup list;
     private final boolean timeline;
@@ -186,6 +186,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
 
     static void init(ClassLoader loader) throws ReflectiveOperationException {
         refresh();
+        MomentsCommentCards.init(loader);
         ConversationListBridge.addListener((adapter, row, conversation, position, count, previous, next) -> {
             pinnedRows.put(row, ConversationGroupingFeature.pinned(conversation));
         });
@@ -252,6 +253,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         folds = WexStore.INSTANCE.getBool("fold_card_enabled", false);
         miniSearch = WexStore.INSTANCE.getBool("mini_search_enabled", false);
         posts = WexStore.INSTANCE.getBool("moments_cards_enabled", true);
+        commentCards = WexStore.INSTANCE.getBool("moments_comment_cards_enabled", false);
         chatRadius = BubbleSettings.readInt("conversation_cards_corner_dp", 16, 0, 40);
         postRadius = BubbleSettings.readInt("moments_cards_corner_dp", 18, 0, 40);
         revision++;
@@ -462,6 +464,11 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         if (list instanceof ListView nativeList) {
             first = Math.max(0, nativeList.getHeaderViewsCount() - nativeList.getFirstVisiblePosition());
             end = Math.min(end, nativeList.getCount() - nativeList.getFooterViewsCount() - nativeList.getFirstVisiblePosition());
+            if (timeline && nativeList.getDivider() != null) {
+                nativeDivider = nativeList.getDivider();
+                dividerHeight = nativeList.getDividerHeight();
+                nativeList.setDivider(null);
+            }
             if (!timeline) {
                 divider.hide(nativeList);
                 if (folded && chats && nativeList.getDivider() != null) {
@@ -555,6 +562,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         ViewGroup comments;
         int commentCount = -1;
         final ArrayList<MessageMenuCard.Saved> commentStates = new ArrayList<>();
+        MomentsCommentCards commentLayout;
 
         Row(ViewGroup view, View image, boolean special) {
             this.special = special;
@@ -707,6 +715,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         }
 
         private void restoreComments() {
+            if (commentLayout != null) { commentLayout.restore(); commentLayout = null; }
             for (MessageMenuCard.Saved state : commentStates) state.restore();
             commentStates.clear();
             comments = null;
@@ -714,6 +723,19 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         }
 
         private void styleComments() {
+            // Improve timeline rows draw their own final one-pixel rule in addition
+            // to the list divider. Keep its space but remove the native stroke.
+            for (int i = 0; i < view.getChildCount(); i++) {
+                View line = view.getChildAt(i);
+                if (line.getClass() == View.class && line.getWidth() >= view.getWidth() * .9f
+                        && line.getHeight() > 0 && line.getHeight() <= 2 * view.getResources().getDisplayMetrics().density
+                        && line.getBackground() != null) {
+                    MessageMenuCard.Saved found = null;
+                    for (MessageMenuCard.Saved state : saved) if (state.view == line) { found = state; break; }
+                    if (found == null) replace(line, null);
+                    else { found.original = line.getBackground(); found.setBackground(null); }
+                }
+            }
             // Improve and legacy timelines use different IDs for the likes/comment block.
             View block = view.findViewById(0x7f093890);
             if (block == null) block = view.findViewById(0x7f090328);
@@ -721,6 +743,25 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             ViewGroup replies = panel.findViewById(0x7f093892);
             if (replies == null) replies = panel.findViewById(0x7f0902f1);
             int count = replies == null ? 0 : replies.getChildCount();
+            if (commentCards && replies != null) {
+                if (comments != panel || commentLayout == null || !commentLayout.isFor(replies)) {
+                    restoreComments();
+                    comments = panel;
+                    MessageMenuCard.Saved shell = new MessageMenuCard.Saved(panel);
+                    commentStates.add(shell);
+                    shell.setBackground(null);
+                    commentLayout = new MomentsCommentCards(replies, dark);
+                }
+                if (panel.getBackground() != null) {
+                    MessageMenuCard.Saved shell = commentStates.get(0);
+                    shell.original = panel.getBackground();
+                    shell.setBackground(null);
+                }
+                commentLayout.shiftLeftWithin(view);
+                commentLayout.sync();
+                return;
+            }
+            if (commentLayout != null) restoreComments();
             if (comments == panel && commentCount == count && (count == 0
                     || commentStates.get(1).view == replies.getChildAt(0))) return;
             restoreComments();

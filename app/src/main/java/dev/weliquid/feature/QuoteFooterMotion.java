@@ -14,6 +14,8 @@ final class QuoteFooterMotion implements ViewTreeObserver.OnPreDrawListener, Vie
     private final float originalAlpha;
     private int appliedTop;
     private float progress;
+    private String lastGeometry;
+    private int geometrySamples;
     private final Runnable expiry = this::close;
 
     static QuoteFooterMotion observe(View root) {
@@ -47,6 +49,21 @@ final class QuoteFooterMotion implements ViewTreeObserver.OnPreDrawListener, Vie
         // second time here made its parent, wallpaper and every avatar redraw on alternating
         // frames during a left-swipe quote. Keep this listener as an alpha/visibility gate only.
         appliedTop = footer.getTop();
+        if (geometrySamples < 12) {
+            StringBuilder geometry = new StringBuilder();
+            for (View v = footer; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                geometry.append(v.getClass().getSimpleName()).append(':').append(v.getWidth())
+                        .append('x').append(v.getHeight()).append('@').append(v.getTop()).append('/').append(v.getTranslationY());
+                if (v.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams p)
+                    geometry.append('[').append(p.topMargin).append(',').append(p.bottomMargin).append(']');
+                geometry.append(' ');
+            }
+            String sample = geometry.toString();
+            if (!sample.equals(lastGeometry)) {
+                lastGeometry = sample; geometrySamples++;
+                android.util.Log.i("WeLiquidQuote", sample);
+            }
+        }
         return true;
     }
 
