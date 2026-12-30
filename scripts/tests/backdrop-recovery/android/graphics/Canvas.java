@@ -18,6 +18,10 @@ public class Canvas {
     public int saveLayerAlpha(RectF bounds,int alpha) { operations.add("alpha:"+alpha); return save(); }
     public void restoreToCount(int count) { saveCount = count - 1; }
     public void translate(float x, float y) { operations.add("translate:" + x + "," + y); }
+    public void scale(float x, float y) { operations.add("scale:" + x + "," + y); }
+    public void scale(float x, float y, float cx, float cy) {
+        operations.add("scale:" + x + "," + y + "@" + cx + "," + cy);
+    }
     public void clipPath(Path path) { operations.add("clip");if(path.radii!=null)clipRadii.add(path.radii.clone()); }
     public boolean clipRect(int left, int top, int right, int bottom) {
         operations.add("clipRect:" + left + "," + top + "," + right + "," + bottom); return true;

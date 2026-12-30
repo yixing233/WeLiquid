@@ -8,6 +8,8 @@ import dev.weliquid.WexStore;
 
 /** Shared group position for bubble materials and the native row's measured spacing. */
 final class ChatMessageGrouping {
+    private static final int MESSAGE_BODY = 0x7f090f58;
+    private static final int AVATAR_SLOT = 0x7f090f43;
     static final String KEY_ENABLED = "chat_message_grouping_enabled";
     static final String KEY_GAP = "chat_message_group_gap_dp";
     static final int PREVIOUS = 1, NEXT = 2;
@@ -46,7 +48,7 @@ final class ChatMessageGrouping {
     }
 
     static ViewGroup body(View row) {
-        View body=row.findViewById(0x7f090f58),slot=row.findViewById(0x7f090f43);
+        View body=row.findViewById(MESSAGE_BODY),slot=row.findViewById(AVATAR_SLOT);
         if(body instanceof ViewGroup&&slot!=null&&slot.getParent()==body)return (ViewGroup)body;
         return ChatMessageCards.nativeBody(row);
     }
@@ -58,7 +60,7 @@ final class ChatMessageGrouping {
         State state=ROWS.get(row);
         if(state==null){state=new State();ROWS.put(row,state);}
         if(state.position!=position){state.position=position;row.invalidate();}
-        View body=body(row),slot=row.findViewById(0x7f090f43);
+        View body=body(row),slot=row.findViewById(AVATAR_SLOT);
         if(!(body instanceof ViewGroup)||slot==null||slot.getParent()!=body)return state.restoreLayout();
         View content=ChatMessageCards.nativeColumn(row,(ViewGroup)body);
         ViewGroup group=(ViewGroup)body;

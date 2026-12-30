@@ -50,6 +50,28 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
     private int clipTop = -1, clipBottom = -1, recordedTop = -1, recordedBottom = -1, clipSourceHeight = -1;
     private int contentWidth, contentHeight, contentScrollX, contentScrollY;
     private boolean observedBackgrounds, observedContent;
+    private boolean chatStrip, recordedStrip, sharedStrip;
+    private WeakReference<View> lastEmoji;
+    private int emojiTop, emojiBottom;
+    private Runnable invalidateCards;
+    private int cardPadding;
+
+    // A pinned stack is one consumer for capture, but its child display lists
+    // must be redrawn independently when the shared background moves.
+    void cards(Runnable invalidate) { invalidateCards = invalidate; }
+    void cardPadding(int pixels) { cardPadding = pixels; }
+
+    private void redraw(View consumer) {
+        if (invalidateCards != null) invalidateCards.run();
+        else consumer.invalidate();
+    }
+
+    void chatStrip(boolean enabled, boolean shared) {
+        if (chatStrip == enabled && sharedStrip == shared) return;
+        chatStrip = enabled;
+        sharedStrip = shared;
+        state.captureUnavailable();
+    }
     private Reason reason = Reason.STOPPED;
     private BackdropCaptureState.Key recheckKey;
     private int rechecks;
@@ -144,7 +166,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
             }
             // Never capture inside a timer: re-run every normal-frame gate before recording.
         }
-        consumer.invalidate();
+        redraw(consumer);
     }
 
     private void cancelRetry() {
@@ -186,6 +208,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
 
     private void resetCapture() {
         cancelRetry();
+        lastEmoji = null;
         recheckKey = null; rechecks = 0;
         clipTop = clipBottom = recordedTop = recordedBottom = clipSourceHeight = -1;
         state.invalidate();
@@ -204,17 +227,53 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
     void changed() {
         generation++;
         View consumer = consumerRef.get();
-        if (running && consumer != null && consumer.isShown()) consumer.invalidate();
+        if (running && consumer != null && consumer.isShown()) redraw(consumer);
     }
 
     private void observeHostChanges(View content) {
         boolean dirty = content.isDirty() || content.isLayoutRequested();
         int width = content.getWidth(), height = content.getHeight();
         int scrollX = content.getScrollX(), scrollY = content.getScrollY();
-        if (observedContent && (dirty && !hostDirty || width != contentWidth || height != contentHeight
-                || scrollX != contentScrollX || scrollY != contentScrollY)) contentGeneration++;
+        if (observedContent && (width != contentWidth || height != contentHeight
+                || scrollX != contentScrollX || scrollY != contentScrollY
+                || dirty && !hostDirty && !isolatedEmojiFrame(content))) contentGeneration++;
         contentWidth = width; contentHeight = height; contentScrollX = scrollX; contentScrollY = scrollY;
         hostDirty = dirty; observedContent = true;
+    }
+
+    // A playing emoji dirties its ancestors even when it is nowhere near this
+    // glass strip. Ignore only repeated frames on one unambiguous dirty path.
+    // Explicit scroll revisions, layout, other messages and failed captures
+    // must still reach the normal recording and recovery paths.
+    private boolean isolatedEmojiFrame(View view) {
+        if (!chatStrip || !recordedStrip || reason != Reason.READY || recordedTop < 0
+                || !sourceNode.hasDisplayList() || view.isLayoutRequested()) return false;
+        int budget = TREE_BUDGET;
+        while (view instanceof ViewGroup group) {
+            View next = null;
+            for (int i = 0, n = group.getChildCount(); i < n; i++) {
+                if (--budget < 0) return false;
+                View child = group.getChildAt(i);
+                if (child.getVisibility() == View.GONE) continue;
+                if (child.isLayoutRequested()) return false;
+                if (!child.isDirty()) continue;
+                if (next != null) return false;
+                next = child;
+            }
+            if (next == null) return false;
+            view = next;
+        }
+        if (!"com.tencent.mm.pluginsdk.ui.emoji.ChattingEmojiView".equals(view.getClass().getName())
+                || !view.getGlobalVisibleRect(visible)) return false;
+        view.getRootView().getLocationInWindow(rootPosition);
+        int top = visible.top + rootPosition[1] - sourcePosition[1];
+        int bottom = visible.bottom + rootPosition[1] - sourcePosition[1];
+        boolean same = lastEmoji != null && lastEmoji.get() == view;
+        boolean stationary = same && top == emojiTop && bottom == emojiBottom;
+        if (!same) lastEmoji = new WeakReference<>(view);
+        emojiTop = top;
+        emojiBottom = bottom;
+        return stationary && (bottom <= recordedTop || top >= recordedBottom);
     }
 
     private boolean backgroundsChanged(View source) {
@@ -299,19 +358,33 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         if (token != windowToken) {
             resetCapture(); windowToken = token; generation++;
         }
-        source.getLocationInWindow(sourcePosition);
-        consumer.getLocationInWindow(consumerPosition);
-        offsetX = consumerPosition[0] - sourcePosition[0];
-        offsetY = consumerPosition[1] - sourcePosition[1];
         Reason safety = availability(source, content, consumer, sampleInConsumer);
         if (safety != Reason.READY) return unavailable(safety, source, consumer);
+        // availability already measured both views for this exact capture.
+        offsetX = consumerPosition[0] - sourcePosition[0];
+        offsetY = consumerPosition[1] - sourcePosition[1];
         if (availabilityBlocked) { availabilityBlocked = false; generation++; }
         observeHostContent(source, content);
         BackdropCaptureState.Key key = captureKey(source, token);
-        int margin = Math.max(32, Math.round(48f * key.density));
-        int rawTop = Math.max(0, requested.top - sourcePosition[1] - margin);
-        int rawBottom = Math.min(key.height, Math.max(rawTop, requested.bottom - sourcePosition[1] + margin));
-        int band = Math.max(384, key.height / 4);
+        // A batched row already requested blur and lens padding. Retain only a
+        // small movement allowance around it. The header also feeds a taller band.
+        boolean single = chatStrip && !sharedStrip;
+        int margin = single ? 8 : Math.max(chatStrip ? 64 : 32, Math.round(48f * key.density));
+        int top = requested.top - sourcePosition[1], bottom = requested.bottom - sourcePosition[1];
+        int rawTop = Math.max(0, top - margin);
+        int rawBottom = Math.min(key.height, Math.max(rawTop, bottom + margin));
+        int band = chatStrip ? 64 : Math.max(384, key.height / 4);
+        if (invalidateCards != null && chatStrip) {
+            // Reserve the visible stack, including the same lens margin on both
+            // ends. A later card must not replace an earlier card's source.
+            rawTop = Math.max(0, Math.min(top, offsetY - cardPadding));
+            rawBottom = Math.min(key.height, Math.max(bottom, offsetY + consumer.getHeight() + cardPadding));
+        } else if (chatStrip && sharedStrip && clipSourceHeight == key.height && clipTop >= 0) {
+            // The lens request already includes refraction and blur padding. Reuse
+            // the band's spare pixels instead of reserving a second margin.
+            if (top >= clipTop) rawTop = clipTop;
+            if (bottom <= clipBottom) rawBottom = clipBottom;
+        }
         int reqTop = Math.max(0, (rawTop / band) * band);
         int reqBottom = Math.min(key.height, Math.max(reqTop, ((rawBottom + band - 1) / band) * band));
         if (clipSourceHeight != key.height || clipTop < 0) {
@@ -334,10 +407,21 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
             recording = true;
             boolean began = false;
             Throwable failure = null;
+            boolean strip = chatStrip && clipBottom > clipTop
+                    && (long) key.width * (clipBottom - clipTop) <= 4L * 1024 * 1024;
             try {
-                pendingNode.setPosition(0, 0, key.width, key.height);
-                RecordingCanvas capture = pendingNode.beginRecording(key.width, key.height);
+                // Only flatten a shared strip. For a single row the effect already
+                // owns a layer and can replay the clipped display list directly.
+                int w = strip ? (key.width + 1) / 2 : key.width;
+                int h = strip ? (clipBottom - clipTop + 1) / 2 : key.height;
+                pendingNode.setUseCompositingLayer(strip && sharedStrip, null);
+                pendingNode.setPosition(0, 0, w, h);
+                RecordingCanvas capture = pendingNode.beginRecording(w, h);
                 began = true;
+                if (strip) {
+                    capture.scale(.5f, .5f);
+                    capture.translate(0, -clipTop);
+                }
                 // View.draw does not apply the parent's scroll transform to the pager.
                 if (source == content) {
                     if (clipBottom > clipTop) capture.clipRect(0, clipTop, key.width, clipBottom);
@@ -357,6 +441,7 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
                 RenderNode previous = sourceNode;
                 sourceNode = pendingNode; pendingNode = previous;
                 recordedTop = clipTop; recordedBottom = clipBottom;
+                recordedStrip = strip;
                 state.succeeded(key); contentRevision++;
             } else {
                 pendingNode.discardDisplayList();
@@ -401,7 +486,8 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
 
     void draw(Canvas canvas) {
         int save = canvas.save();
-        canvas.translate(-offsetX, -offsetY);
+        canvas.translate(-offsetX, (recordedStrip ? recordedTop : 0) - offsetY);
+        if (recordedStrip) canvas.scale(2f, 2f);
         canvas.drawRenderNode(sourceNode);
         canvas.restoreToCount(save);
     }
@@ -459,14 +545,44 @@ final class ViewBackdropSampler implements ViewTreeObserver.OnPreDrawListener,
         return outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom;
     }
 
+    // Most chat frames contain only ordinary Views. Prove that first without
+    // walking every message's ancestors to compute its window bounds. Do not
+    // cache across samples: a recycled row can acquire a video during a draw.
+    private boolean ordinaryChatTree(View source, View consumer) {
+        View excluded = excludedRef.get();
+        int count = 0;
+        scanQueue.add(source);
+        try {
+            while (!scanQueue.isEmpty()) {
+                View view = scanQueue.removeLast();
+                if (view == consumer || view == excluded) continue;
+                if (++count > TREE_BUDGET || view instanceof SurfaceView || view instanceof TextureView) return false;
+                if (view instanceof ViewGroup group) {
+                    int children = group.getChildCount();
+                    if (children > TREE_BUDGET - count - scanQueue.size()) return false;
+                    for (int i = 0; i < children; i++) scanQueue.addLast(group.getChildAt(i));
+                }
+            }
+            visited = count;
+            return true;
+        } finally {
+            scanQueue.clear();
+        }
+    }
+
     private Reason hasUncapturableSurface(View source, View consumer) {
+        if (chatStrip && ordinaryChatTree(source, consumer)) return Reason.READY;
         scanQueue.clear();
         scanQueue.add(source);
         try {
             while (!scanQueue.isEmpty()) {
                 View view = scanQueue.removeFirst();
                 if (view == consumer || view == excludedRef.get() || !view.isShown() || view.getAlpha() <= 0f) continue;
-                boolean intersects = windowVisible(view, visible) && Rect.intersects(visible, requested);
+                boolean intersects = view.getGlobalVisibleRect(visible);
+                if (intersects) {
+                    visible.offset(rootPosition[0], rootPosition[1]);
+                    intersects = Rect.intersects(visible, requested);
+                }
                 ViewGroup group = view instanceof ViewGroup ? (ViewGroup) view : null;
                 // Unclipped groups can draw children outside their own bounds: descend conservatively.
                 if (!intersects && (group == null || group.getClipChildren())) continue;

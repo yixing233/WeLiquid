@@ -10,6 +10,10 @@ spec = importlib.util.spec_from_file_location("menu_doubles", Path(__file__).wit
 menu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(menu)
 SOURCES = dict(menu.SOURCES)
+SOURCES["android/graphics/Rect.java"] = SOURCES["android/graphics/Rect.java"].replace(
+    "public Rect() {}", """public Rect() {}
+    public boolean contains(int x,int y){return x>=left && x<right && y>=top && y<bottom;}""")
+SOURCES["dev/weliquid/feature/RecallBadge.java"] = "package dev.weliquid.feature; final class RecallBadge { static boolean enabled; static void clear(android.view.View row) {} static void bind(android.view.View row,String session,long id) {} }"
 SOURCES["android/view/ViewTreeObserver.java"] = SOURCES["android/view/ViewTreeObserver.java"].replace(
     "public interface OnPreDrawListener", """public interface OnGlobalLayoutListener { void onGlobalLayout(); }
     private final java.util.List<OnGlobalLayoutListener> globals = new java.util.ArrayList<>();
@@ -56,6 +60,9 @@ SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     public void postInvalidateOnAnimation() { invalidate(); }
     public void invalidateOutline() {}
     public boolean isShown() { return getVisibility()==VISIBLE; }
+    public boolean getGlobalVisibleRect(android.graphics.Rect out) {
+        out.left=l;out.top=t;out.right=r;out.bottom=b;return isShown()&&!out.isEmpty();
+    }
     public int getWidth()""")
 SOURCES["dev/weliquid/xposed/XposedBridge.java"] = SOURCES["dev/weliquid/xposed/XposedBridge.java"].replace(
     "    public static void hookAllMethods", "    public static void hookMethod(Member method, XC_MethodHook callback) {\n"

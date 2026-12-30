@@ -98,12 +98,12 @@ SOURCES["dev/weliquid/feature/ImagePicker.java"] = '''package dev.weliquid.featu
 SOURCES["dev/weliquid/feature/FloatingChatFooterFeature.java"] = '''package dev.weliquid.feature;public class FloatingChatFooterFeature {public static boolean enabled(){return true;}public static java.util.List<android.view.View> adopted=new java.util.ArrayList<>();static void adopt(android.view.View footer){adopted.add(footer);}}'''
 SOURCES["dev/weliquid/feature/SystemBarsCoordinator.java"] = '''package dev.weliquid.feature;public class SystemBarsCoordinator {public static int forcedTop;public static android.graphics.Insets bars(android.view.View v){android.graphics.Insets i=new android.graphics.Insets(0);i.top=forcedTop;return i;}}'''
 SOURCES["dev/weliquid/feature/ChatWindowInsetsCoordinator.java"] = SOURCES["dev/weliquid/feature/ChatWindowInsetsCoordinator.java"].replace("public static final int BOTTOM=2;", "public static final int TOP=1,BOTTOM=2;")
-SOURCES["android/view/WindowInsetsController.java"] = '''package android.view;public class WindowInsetsController {public static final int APPEARANCE_LIGHT_STATUS_BARS=16;public int appearance,appearanceMask;public void setSystemBarsAppearance(int value,int mask){appearance=value;appearanceMask=mask;}}'''
-SOURCES["android/view/Window.java"] = SOURCES["android/view/Window.java"].replace("public View getDecorView(){return decor;}", "public int statusBarColor;public android.view.WindowInsetsController insetsController=new android.view.WindowInsetsController();public void setStatusBarColor(int color){statusBarColor=color;}public android.view.WindowInsetsController getInsetsController(){return insetsController;}public View getDecorView(){return decor;}")
+SOURCES["android/view/WindowInsetsController.java"] = '''package android.view;public class WindowInsetsController {public static final int APPEARANCE_LIGHT_STATUS_BARS=16;public int appearance,appearanceMask,writes;public int getSystemBarsAppearance(){return appearance;} public void setSystemBarsAppearance(int value,int mask){writes++;appearance=value;appearanceMask=mask;}}'''
+SOURCES["android/view/Window.java"] = SOURCES["android/view/Window.java"].replace("public View getDecorView(){return decor;}", "public int statusBarColor,statusWrites;public int getStatusBarColor(){return statusBarColor;}public android.view.WindowInsetsController insetsController=new android.view.WindowInsetsController();public void setStatusBarColor(int color){statusWrites++;statusBarColor=color;}public android.view.WindowInsetsController getInsetsController(){return insetsController;}public View getDecorView(){return decor;}")
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public static int blurRadiusDp(int value){return 8;}", "public static int blurRadiusDp(int value){return 8;}public void minimumOpacity(int percent){}public int[] insets; public void cardInsets(int l,int t,int r,int b){insets=new int[]{l,t,r,b};}public int lastMode(){return mode;}@Override public void draw(android.graphics.Canvas c){android.graphics.Rect b=getBounds();c.drawRoundRect(new android.graphics.RectF(b.left,b.top,b.right,b.bottom),radius,radius,new android.graphics.Paint());}")
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace("public void stop(){stops++;}", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}")
 SOURCES["dev/weliquid/feature/ChatGlassSurface.java"] = SOURCES["dev/weliquid/feature/ChatGlassSurface.java"].replace(
-    "public void stop(){stops++;}", "public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}public void stop(){stops++;}")
+    "public void stop(){stops++;}", "public static int refreshes;public void refresh(){refreshes++;}public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}public void stop(){stops++;}")
 SOURCES["android/graphics/Outline.java"] = SOURCES["android/graphics/Outline.java"].replace(
     "public float radius;", "public float radius;public float getRadius(){return radius;}"
 ).replace("setEmpty(){", "setEmpty(){radius=0;")
@@ -157,7 +157,7 @@ SOURCES["dev/weliquid/feature/FloatingHeaderStyle.java"] = '''package dev.weliqu
 import android.view.View;import android.graphics.drawable.Drawable;
 public class FloatingHeaderStyle {
  public static int cards,edges;public static class CardState {View view;Drawable background;float elevation;CardState(View v){view=v;background=v.getBackground();elevation=v.getElevation();}}
- public static class WindowHeaderState {}public static class SeparatedState {}public static class TopEdgeState {}public static class TitleSource {public static int installs;public static void install(Class<?> type){installs++;}}
+ public static class WindowHeaderState {}public static class SeparatedState {public void trackScroll(View view){}}public static class TopEdgeState {}public static class TitleSource {public static int installs;public static void install(Class<?> type){installs++;}}
  static int sheetTopInWindow(View host,View backdrop,View header){
   int hostY=0;if(host!=null&&host.isAttachedToWindow()){int[] pos=new int[2];host.getLocationInWindow(pos);hostY=pos[1];}
   int rootY=0;if(header!=null&&header.isAttachedToWindow()){int[] pos=new int[2];header.getLocationInWindow(pos);rootY=pos[1];}
@@ -196,6 +196,18 @@ public class ChatTipsBarGroup extends android.widget.FrameLayout {
   Integer base=(Integer)target.getTag(0);if(base==null){base=observedTop;target.setTag(0,base);}
   target.setPadding(target.getPaddingLeft(),base+extra,target.getPaddingRight(),target.getPaddingBottom());
  }
+}'''
+SOURCES["android/widget/ProgressBar.java"] = '''package android.widget;
+public class ProgressBar extends android.view.View {
+ public static final class Indicator extends android.graphics.drawable.Drawable {
+  public boolean visible=true; public boolean isVisible(){return visible;}
+ }
+ public final Indicator indicator=new Indicator();
+ public boolean spinning=true; public int changes;
+ public ProgressBar(android.content.Context c){super(c);}
+ public boolean isIndeterminate(){return spinning;}
+ public Indicator getIndeterminateDrawable(){return indicator;}
+ public void onVisibilityAggregated(boolean visible){changes++;indicator.visible=visible;}
 }'''
 SOURCES["com/tencent/mm/ui/chatting/view/MMChattingListView.java"] = '''package com.tencent.mm.ui.chatting.view;
 public class MMChattingListView extends android.view.ViewGroup {

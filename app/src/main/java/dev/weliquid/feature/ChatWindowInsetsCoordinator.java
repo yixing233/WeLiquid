@@ -167,7 +167,9 @@ final class ChatWindowInsetsCoordinator {
                 controller.setSystemBarsAppearance(restoredAppearance, mask);
             }
         }
-        if (releaseBottom) SystemBarsCoordinator.restore(window);
+        Activity activity = state.activity.get();
+        boolean folded = HomeWallpaperFeature.isFolded(activity);
+        if (releaseBottom && !folded) SystemBarsCoordinator.restore(window);
         if (releaseLayout) {
             View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
@@ -184,7 +186,11 @@ final class ChatWindowInsetsCoordinator {
         if (controller != null && (controller.getSystemBarsAppearance() & statusMask) != finalStatus) {
             controller.setSystemBarsAppearance(finalStatus, statusMask);
         }
-        if (releaseTop) SystemBarsCoordinator.refreshHome(state.activity.get());
+        if (folded && releaseBottom) {
+            // Return directly to the list's navigation styling, without replaying the pre-chat strip.
+            SystemBarsCoordinator.refreshFoldedBottom(window, activity);
+        }
+        if (releaseTop || folded && releaseBottom) SystemBarsCoordinator.refreshHome(activity);
     }
 
     private static final class State {

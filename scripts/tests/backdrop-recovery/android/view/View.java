@@ -45,6 +45,11 @@ public class View {
     public boolean isAttachedToWindow() { return attached; }
     public boolean isShown() { return shown && visibility == VISIBLE && (parent == null || parent.isShown()); }
     public View parent;
+    public int id = -1;
+    @SuppressWarnings("unchecked")
+    public <T extends View> T findViewById(int target) {
+        return target >= 0 && id == target ? (T) this : null;
+    }
     public android.graphics.drawable.Drawable background;
     public Rect clippedBounds;
     public boolean throwBounds;

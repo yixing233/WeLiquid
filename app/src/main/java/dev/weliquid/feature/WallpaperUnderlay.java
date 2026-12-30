@@ -14,6 +14,9 @@ import java.util.WeakHashMap;
 /** Negative Z keeps wallpaper behind the host without shifting native child indices. */
 final class WallpaperUnderlay extends ImageView implements View.OnAttachStateChangeListener,
         ViewTreeObserver.OnPreDrawListener {
+    private static final int NATIVE_TABS = 0x7f093c64;
+    private static final int LOADING_PANEL = 0x7f094168;
+    private static final int PAGE_FILL = 0x7f0953fe;
     private static final WeakHashMap<WallpaperUnderlay, Boolean> active = new WeakHashMap<>();
 
     static WallpaperUnderlay find(View host) {
@@ -28,6 +31,14 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
     }
 
     private static final WeakHashMap<View, Fill> fills = new WeakHashMap<>();
+
+    // A card taking over a cleared header must not save the temporary transparent
+    // fill as WeChat's background when the wallpaper is later disabled.
+    static Drawable originalBackground(View view) {
+        Fill fill = fills.get(view);
+        return fill != null && fill.applied(view) ? fill.original : view.getBackground();
+    }
+
     private final WeakHashMap<View, Boolean> owned = new WeakHashMap<>();
     private ViewTreeObserver tree;
     private boolean pass;
@@ -110,7 +121,7 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
         View pager = homePager == null ? null : homePager.get();
         if (!homeReady && pager != null && pager.isShown() && HomeWallpaperFeature.OVERLAY_TAG.equals(getTag())) {
             NavigationBarFeature.Config config = NavigationBarFeature.config();
-            View nativeTabs = getRootView().findViewById(0x7f093c64);
+            View nativeTabs = getRootView().findViewById(NATIVE_TABS);
             if (config.enabled && config.floating && nativeTabs != null && nativeTabs.isShown()
                     && startupFrames < 3) {
                 startupFrames++;
@@ -126,7 +137,7 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
     private void visit(View view) {
         // WeChat 8.0.76 marks the loading panel GONE before its exit animation
         // finishes. Keep its fill clear while the parent still draws the fading child.
-        if (view.getId() == 0x7f094168 && view instanceof ViewGroup
+        if (view.getId() == LOADING_PANEL && view instanceof ViewGroup
                 && view.getWidth() * 4 >= getWidth() * 3 && view.getHeight() * 2 >= getHeight()) {
             clearFill(view);
             // The first aligned frame can still contain the placeholder adapter.
@@ -144,7 +155,7 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
             return;
         }
         if (view.getVisibility() != VISIBLE) return;
-        if (view.getId() == 0x7f0953fe && view.getWidth() >= getWidth() && view.getHeight() * 2 >= getHeight()) {
+        if (view.getId() == PAGE_FILL && view.getWidth() >= getWidth() && view.getHeight() * 2 >= getHeight()) {
             clearFill(view);
             return;
         }

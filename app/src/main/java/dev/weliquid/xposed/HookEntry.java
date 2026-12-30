@@ -358,6 +358,7 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
     private static void syncPlusMenu(final Context ctx, ViewGroup container, ViewGroup anchor) {
         try {
             PlusMenuExtra.sync(ctx, container, anchor, v -> {
+                dev.weliquid.feature.PlusMenuCard.dismissContaining(v);
                 Activity act = (ctx instanceof Activity) ? (Activity) ctx : HookEntry.d;
                 if (act == null) {
                     return;

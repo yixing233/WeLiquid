@@ -17,6 +17,9 @@ import java.util.Map;
 
 /** Native integration of the device-verified footer geometry (2026-11-19). */
 final class ChatFooterOverlay {
+    private static final int QUOTE_TEXT = 0x7f094939;
+    private static final int QUOTE_ROW = 0x7f09493c;
+    private static final int QUOTE_ACTION = 0x7f09493b;
     private static final String PANEL = "com.tencent.mm.pluginsdk.ui.chat.ChatFooterBottom";
     private static final String APP = "com.tencent.mm.pluginsdk.ui.chat.AppPanel";
     final View footer;
@@ -43,6 +46,7 @@ final class ChatFooterOverlay {
     private final int[] screenLocation = new int[2];
     private int settlingFrames;
     private float nativeShift;
+    private int tailFooterTop = Integer.MIN_VALUE, tailViewport = -1;
     private boolean returningToIme;
     private View clippedPanel;
     private Rect originalPanelClip, ownedPanelClip;
@@ -98,12 +102,38 @@ final class ChatFooterOverlay {
         return null;
     }
 
-    int inputHeight(View panel) {
-        return inputHeight(footer, panel, input(footer));
+    static View quote(View footer) {
+        if (footer == null) return null;
+        // WeChat 8.0.76: the native quote row is a sibling immediately below the editor row.
+        View row = footer.findViewById(QUOTE_ROW);
+        if (!(row instanceof android.widget.LinearLayout) || !row.isShown() || row.getHeight() == 0
+                || !(row.findViewById(QUOTE_TEXT) instanceof TextView)
+                || row.findViewById(QUOTE_ACTION) == null) return null;
+        return row;
     }
 
-    static int inputHeight(View footer, View panel, View anchor) {
-        View voice = ChatVoiceInputPanel.find(footer);
+    // Shared by fit and overlay only within one apply pass. Never retain native views across draws.
+    static final class Input {
+        final View panel, editor, voice;
+        private int height = -1;
+
+        Input(View panel, View editor, View voice) {
+            this.panel = panel;
+            this.editor = editor;
+            this.voice = voice;
+        }
+
+        int height(View footer) {
+            if (height < 0) height = inputHeight(footer, panel, editor, voice);
+            return height;
+        }
+    }
+
+    int inputHeight(View panel) {
+        return inputHeight(footer, panel, input(footer), ChatVoiceInputPanel.find(footer));
+    }
+
+    private static int inputHeight(View footer, View panel, View anchor, View voice) {
         // Voice input is a direct child with its own native slide animation.
         // Its translation must not move the footer's reserved geometry too.
         if (voice != null) return Math.min(footer.getHeight(), voice.getTop() + voice.getHeight());
@@ -121,6 +151,8 @@ final class ChatFooterOverlay {
             if (contains(row, panel)) continue;
             card = Math.max(card, bandBottom(footer, row, footerHeight, panelTop, panelCollapsed, pad));
         }
+        View quote = quote(footer);
+        if (quote != null) card = Math.max(card, bandBottom(footer, quote, footerHeight, panelTop, panelCollapsed, pad));
         if (card == 0) {
             View host = shownHost != null ? shownHost : footer;
             if (host instanceof ViewGroup) {
@@ -157,6 +189,11 @@ final class ChatFooterOverlay {
         child.getDrawingRect(result);
         ((ViewGroup) footer).offsetDescendantRectToMyCoords(child, result);
         return result;
+    }
+
+    void beforeContentResize() {
+        // Capture the end anchor before the native quote adds height or moves the IME.
+        if (tail != null) tail.transition();
     }
 
     void transition(int mode) {
@@ -204,19 +241,25 @@ final class ChatFooterOverlay {
     }
 
     boolean apply(int mode, int depth, int natural, int gapDp, int sideDp, boolean preDraw) {
+        return apply(mode, depth, natural, gapDp, sideDp, preDraw, null);
+    }
+
+    boolean apply(int mode, int depth, int natural, int gapDp, int sideDp, boolean preDraw, Input measured) {
         changed = false;
         if (!preDraw || depth > 0 || footer.getHeight() <= 0) return false;
         if (animateNext) holdPosition();
         if (expansion != null) positionExpansion();
         if (applied != null && !animateNext && !footer.isLayoutRequested()) updateTail();
-        View panel = component(footer, PANEL);
+        View panel = measured != null ? measured.panel : component(footer, PANEL);
+        View voice = measured != null ? measured.voice : ChatVoiceInputPanel.find(footer);
         // A native closed panel can remain VISIBLE behind negative margins.
         // Only a witnessed switch identifies an open panel.
-        boolean open = ChatVoiceInputPanel.find(footer) == null && (mode == 2 || mode == 3);
+        boolean open = voice == null && (mode == 2 || mode == 3);
         if (open && panel != null && panel.isShown()) clearPanelBackdrops(panel);
         if (open && (panel == null || !panel.isShown() || panel.getHeight() <= 0
                 || panel.isLayoutRequested())) return awaitGeometry();
-        int card = inputHeight(panel);
+        View editor = measured != null ? measured.editor : input(footer);
+        int card = measured != null ? measured.height(footer) : inputHeight(footer, panel, editor, voice);
         if (card <= 0) return awaitGeometry();
         Geometry next = new Geometry();
         next.height = footer.getHeight(); next.card = card; next.mode = mode; next.open = open;
@@ -259,7 +302,7 @@ final class ChatFooterOverlay {
             animateNext = false;
             startExpansion(from);
         }
-        clearBackdrops(footer, 0, 0);
+        clearBackdrops(footer, editor, voice, 0, 0);
         if (open && panel != null && panel.isShown()) clearPanelBackdrops(panel);
         updatePanelClip(panel, open);
         return changed;
@@ -436,27 +479,22 @@ final class ChatFooterOverlay {
         morePanel = moreApp = null; moreParams = null;
     }
 
-    private void clearBackdrops(View view, int depth, int offset) {
-        if (depth > 3 || !(view instanceof ViewGroup) || applied == null) return;
+    private void clearBackdrops(View view, View editor, View voice, int depth, int offset) {
+        if (editor == null || depth > 3 || !(view instanceof ViewGroup) || applied == null) return;
         ViewGroup group = (ViewGroup) view;
-        View voice = depth == 0 ? ChatVoiceInputPanel.find(footer) : null;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
-            if (child == voice || !child.isShown() || PANEL.equals(child.getClass().getName())) continue;
+            // Only editor ancestors own the card fill. Sibling controls own their press feedback.
+            if (!(child instanceof ViewGroup) || child == voice || !child.isShown()
+                    || !contains(child, editor)) continue;
             int top = offset + child.getTop();
             Drawable background = child.getBackground();
             boolean inCard = top < applied.card && top + child.getHeight() <= applied.card + 12;
-            boolean inPanel = applied.open && child instanceof ViewGroup && top >= applied.card - 12;
-            if (background != null && !(background instanceof ChatGlassSurface)
-                    && !(background instanceof ColorDrawable && ((ColorDrawable) background).getColor() == 0)
-                    && (inCard && background instanceof ColorDrawable || inPanel)
-                    && background != cleared.get(child)) {
-                backgrounds.put(child, background);
-                Drawable replacement = new ColorDrawable(0);
-                cleared.put(child, replacement);
-                child.setBackground(replacement);
+            if (inCard && !child.isClickable() && background instanceof ColorDrawable && !background.isStateful()) {
+                clearDrawableBackdrop(child);
             }
-            clearBackdrops(child, depth + 1, top);
+            clearBackdrops(child, editor, null, depth + 1, top);
+            return;
         }
     }
 
@@ -534,6 +572,7 @@ final class ChatFooterOverlay {
         View list = ensureTailList();
         if (list == null || tail == null) return;
         ViewGroup parent = (ViewGroup) footer.getParent();
+        QuoteFooterMotion.position(footer);
         int[] footerAt = new int[2], listAt = new int[2];
         footer.getLocationOnScreen(footerAt); list.getLocationOnScreen(listAt);
         // Screen coordinates already include IME translation and viewport resize.
@@ -542,7 +581,11 @@ final class ChatFooterOverlay {
         // and following it made the bounce settle behind the card before the tail returned.
         int obstruction = Math.max(0, Math.min(list.getHeight(),
                 listAt[1] + ChatTailSpacer.pullOffset(list, parent) + list.getHeight() - footerAt[1]));
-        if (!tail.update(obstruction, expansion != null)) retry();
+        boolean moving = tailFooterTop != Integer.MIN_VALUE && (tailFooterTop != footerAt[1] || tailViewport != list.getHeight());
+        tailFooterTop = footerAt[1];
+        tailViewport = list.getHeight();
+        if (!tail.update(obstruction, expansion != null || moving)) retry();
+
         // The frame about to draw still shows the stale gap above a new message; skip it,
         // the decoration relayout redraws on the next frame.
         if (tail.takeRelayout()) changed = true;

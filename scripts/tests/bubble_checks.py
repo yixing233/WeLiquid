@@ -16,6 +16,7 @@ FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 
 # Boundary doubles, not a copy of the production marker parser or padding logic.
 FAKES = {
+"dev/weliquid/feature/SwipeQuote.java": "package dev.weliquid.feature; final class SwipeQuote { static void unbind(android.view.View row) {} }",
 "dev/weliquid/feature/GlassMaterialSettings.java": '''package dev.weliquid.feature;class GlassMaterialSettings {static int bubbleBlurDp(){return BubbleSettings.blurDp();}static int bubbleTintAlpha(){return BubbleSettings.tintAlpha();}}''',
 "android/graphics/Bitmap.java": r'''package android.graphics;
 import java.awt.image.BufferedImage;

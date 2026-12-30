@@ -267,12 +267,6 @@ final class HomeTopBarCards {
             XposedBridge.hookMethod(View.class.getDeclaredMethod("setPaddingRelative",
                     int.class, int.class, int.class, int.class), guard);
         } catch (Throwable ignored) { }
-        try {
-            Method internal = View.class.getDeclaredMethod("internalSetPadding",
-                    int.class, int.class, int.class, int.class);
-            internal.setAccessible(true);
-            XposedBridge.hookMethod(internal, guard);
-        } catch (Throwable ignored) { }
     }
 
     private static void installOverlayGuard() {
@@ -1436,6 +1430,9 @@ final class HomeTopBarCards {
         private final List<RectF> nextButtons = new ArrayList<>();
         private final List<View> rightActionViews = new ArrayList<>();
         private final List<View> nextActionViews = new ArrayList<>();
+        private final Set<View> activeShifts = new HashSet<>(), activeIcons = new HashSet<>(), livePress = new HashSet<>();
+        private final ArrayDeque<View> actionQueue = new ArrayDeque<>();
+        private final List<ActionSlot> actionSlots = new ArrayList<>();
         private final WeakHashMap<View, IconShift> shiftedIcons = new WeakHashMap<>();
         private final WeakHashMap<View, ViewShift> shiftedViews = new WeakHashMap<>();
         private final WeakHashMap<View, Boolean> knownActions = new WeakHashMap<>();
@@ -1557,7 +1554,7 @@ final class HomeTopBarCards {
                     // default and the left content, never taller than the bar.
                     if (content != null && !content.isEmpty())
                         cardHeight = Math.min(available, Math.max(cardHeight, content.height() + 8f * density));
-                    Set<View> activeShifts = new HashSet<>();
+                    activeShifts.clear();
                     View firstRightAction = actions(toolbar, profile, titleView, width, centerY, cardHeight,
                             targetLeft, targetRight, activeShifts);
                     if (content != null && !content.isEmpty()) {
@@ -1582,6 +1579,11 @@ final class HomeTopBarCards {
                         if (nextLeft.width() < nextLeft.height()) nextLeft.setEmpty();
                     }
                     restoreInactiveShifts(activeShifts);
+                    activeShifts.clear();
+                    activeIcons.clear();
+                    livePress.clear();
+                    actionSlots.clear();
+                    actionQueue.clear();
                 } else {
                     restoreShiftedIcons();
                     restoreShiftedViews();
@@ -1623,8 +1625,10 @@ final class HomeTopBarCards {
         /** Keep equal-sized circles aligned with {@code targetRight} and translate action owners & icons to match. */
         private View actions(View toolbar, View profile, View titleView, int width, float centerY, float cardHeight,
                              float targetLeft, float targetRight, Set<View> activeShifts) {
-            List<ActionSlot> slots = new ArrayList<>();
-            ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(toolbar);
+            List<ActionSlot> slots = actionSlots;
+            slots.clear();
+            ArrayDeque<View> queue = actionQueue;
+            queue.clear(); queue.add(toolbar);
             for (int visited = 0; !queue.isEmpty() && visited < 160; visited++) {
                 View view = queue.removeFirst();
                 if (view == profile || view == titleView || !view.isShown()
@@ -1639,7 +1643,7 @@ final class HomeTopBarCards {
                         RectF b = unshiftedBounds(toolbar, view);
                         if (b.centerX() > width * 0.55f) {
                             if (view.isClickable()) knownActions.put(view, Boolean.TRUE);
-                            slots.add(new ActionSlot(new RectF(b), view, icon));
+                            slots.add(new ActionSlot(b, view, icon));
                         }
                         continue; // an action's own children are part of it
                     }
@@ -1681,8 +1685,8 @@ final class HomeTopBarCards {
                 shiftView(shiftOwner(toolbar, slots.get(i).action, profile, titleView), groupDx, toolbar, activeShifts);
             }
 
-            Set<View> activeIcons = new HashSet<>();
-            Set<View> livePress = new HashSet<>();
+            activeIcons.clear();
+            livePress.clear();
             boolean dark = SettingsTheme.isDark(toolbar.getContext());
             for (int i = 0; i < slots.size(); i++) {
                 ActionSlot slot = slots.get(i);

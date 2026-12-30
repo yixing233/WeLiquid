@@ -59,7 +59,7 @@ public final class HomeWallpaperFeature {
                     Activity activity = (Activity) param.thisObject;
                     if (!isLauncher(activity)) return;
                     ACTIVITIES.put(activity, Boolean.TRUE);
-                    hookHostTransitions(activity);
+                    if (LAUNCHER.equals(activity.getClass().getName())) hookHostTransitions(activity);
                     apply(activity);
                 }
             });
@@ -135,7 +135,8 @@ public final class HomeWallpaperFeature {
         if (!(rawDecor instanceof ViewGroup)) return;
         ViewGroup decor = (ViewGroup) rawDecor;
         try {
-            boolean enabled = isEnabled();
+            boolean enabled = isEnabled() && (!isFolded(activity) || WexStore.INSTANCE.getBool("conversation_cards_enabled", false))
+                    && (!isDevices(activity) || WexStore.INSTANCE.getBool("device_card_enabled", false));
             String path = enabled ? GlobalWallpaper.homePath() : "";
             int alpha = enabled ? GlobalWallpaper.readAlpha() : 0;
             if (enabled && WexStore.INSTANCE.getBool("tab_bg_original", true)) alpha = 255;
@@ -194,8 +195,16 @@ public final class HomeWallpaperFeature {
         }
     }
 
+    static boolean isFolded(Activity activity) {
+        return activity != null && "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI".equals(activity.getClass().getName());
+    }
+
+    static boolean isDevices(Activity activity) {
+        return activity != null && "com.tencent.mm.plugin.webwx.ui.WebWXLogoutUI".equals(activity.getClass().getName());
+    }
+
     private static boolean isLauncher(Activity activity) {
-        return activity != null && LAUNCHER.equals(activity.getClass().getName());
+        return activity != null && (LAUNCHER.equals(activity.getClass().getName()) || isFolded(activity) || isDevices(activity));
     }
 
     private static boolean is(Class<?> type, String name) {

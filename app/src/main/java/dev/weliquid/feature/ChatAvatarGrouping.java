@@ -23,7 +23,6 @@ final class ChatAvatarGrouping {
     // WeChat 8.0.76 chat row: bk1 is the sender avatar, br1 is the time label.
     private static final int AVATAR = 0x7f090f40;
     private static final int TIME_LABEL = 0x7f091092;
-    private static final int MESSAGE_BODY = 0x7f090f58; // bkj, excludes the time label
     private static final int AVATAR_SLOT = 0x7f090f43; // bk4, includes avatar touch and overlay views
     private static final int[] BUBBLE_IDS = {0x7f090f5b, 0x7f090f51, 0x7f090f5c}; // bkl, bkg, bkm
     private static final WeakHashMap<View, Boolean> HIDDEN = new WeakHashMap<>();
@@ -34,6 +33,54 @@ final class ChatAvatarGrouping {
     private static long bindingRevision;
 
     private ChatAvatarGrouping() { }
+
+    // Only a registered, visible chat list can own a swipe. Overlapping lists during a
+    // conversation transition are ambiguous, so let the host handle that gesture.
+    static ViewGroup listAt(View root, int x, int y, android.graphics.Rect bounds) {
+        ViewGroup hit = null;
+        for (ViewGroup list : WATCHED.keySet()) {
+            if (list == null || !list.isShown() || list.getAlpha() == 0 || list.getRootView() != root
+                    || !list.getGlobalVisibleRect(bounds) || !bounds.contains(x, y)) continue;
+            if (hit != null) return null;
+            hit = list;
+        }
+        return hit;
+    }
+
+    /**
+     * The normal message holder uses bk1, while a few group/media holders in 8.0.76
+     * inflate the same avatar into a different generated id. Prefer the stable id and
+     * then resolve the avatar from its touch slot so those members are included too.
+     */
+    private static View findAvatar(View row) {
+        if (row == null) return null;
+        View fixed = row.findViewById(AVATAR);
+        if (fixed instanceof ImageView && (fixed.isShown() || HIDDEN.containsKey(fixed))) return fixed;
+        // Body thumbnails can match the avatar dimensions too.
+        return avatarIn(row.findViewById(AVATAR_SLOT), 0, row.getResources().getDisplayMetrics().density);
+    }
+
+    private static View avatarIn(View view, int depth, float density) {
+        if (view == null || depth > 5) return null;
+        // Grouping can collapse the slot to zero height after hiding its avatar.
+        if (view.getVisibility() == View.INVISIBLE && HIDDEN.containsKey(view)) return view;
+        if (view.getVisibility() != View.VISIBLE) return null;
+        if (view instanceof ImageView && view.getWidth() > 0 && view.getHeight() > 0) {
+            int min = Math.round(20f * density), max = Math.round(96f * density);
+            if (view.getWidth() >= min && view.getHeight() >= min
+                    && view.getWidth() <= max && view.getHeight() <= max
+                    && Math.abs(view.getWidth() - view.getHeight()) <= Math.round(12f * density)) {
+                return view;
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = avatarIn(group.getChildAt(i), depth + 1, density);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
 
     static void init(ClassLoader loader) throws ReflectiveOperationException {
         refresh();
@@ -57,6 +104,7 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
                 bindingRevision++;
                 restoreAvatar(row);
@@ -66,13 +114,13 @@ final class ChatAvatarGrouping {
                 if (param.hasThrowable() || !wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
                 int position = (Integer) param.args[1];
-                ChatMessageDirection.bind(row, access.outgoing(param.thisObject, position));
+                ChatMessageDirection.bind(row, access.outgoing(param.thisObject, position, row));
                 // The host must measure the final grouped geometry, including a new zero-size holder.
                 int size=(Integer)access.count.invoke(param.thisObject);
                 Message current=access.at(param.thisObject,position,size);
                 Message previous=access.at(param.thisObject,position-1,size);
                 Message next=access.at(param.thisObject,position+1,size);
-                View avatar=row.findViewById(AVATAR);
+                View avatar=findAvatar(row);
                 boolean hasAvatar=avatar instanceof ImageView&&avatar.getVisibility()==View.VISIBLE;
                 boolean joinsPrevious=hasAvatar&&previous!=null&&previous.continuesWith(current)&&!hasTimeLabel(row);
                 boolean joinsNext=hasAvatar&&current!=null&&current.continuesWith(next);
@@ -85,6 +133,7 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
                 bindingRevision++;
                 restoreAvatar(row);
@@ -153,10 +202,13 @@ final class ChatAvatarGrouping {
             return holder == null ? -1 : (Integer) position.invoke(holder);
         }
 
-        boolean outgoing(Object adapter, int index) throws ReflectiveOperationException {
+        boolean outgoing(Object adapter, int index, View row) throws ReflectiveOperationException {
             if (index < 0 || index >= (Integer) count.invoke(adapter)) return false;
             Object value = item.invoke(adapter, index);
-            return message.isInstance(value) && isSend.getInt(value) == 1;
+            if (!message.isInstance(value)) return false;
+            if (isSend.getInt(value) == 1) return true;
+            if (RecallBadge.enabled) RecallBadge.bind(row, (String) talker.get(value), msgId.getLong(value));
+            return false;
         }
 
         Message at(Object adapter, int index, int size) throws ReflectiveOperationException {
@@ -247,7 +299,7 @@ final class ChatAvatarGrouping {
     private static void restoreAvatar(View row) {
         ChatMessageGrouping.restore(row);
         ChatMessageCards.restore(row);
-        View avatar = row.findViewById(AVATAR);
+        View avatar = findAvatar(row);
         if (avatar instanceof ImageView) {
             setHidden(avatar, false);
             restoreAlignment(row);
@@ -402,6 +454,7 @@ final class ChatAvatarGrouping {
         }
 
         @Override public boolean onPreDraw() {
+            if (SwipeQuote.suppressMessageLayout()) return true;
             if (!layoutDirty && lastBindingRevision == bindingRevision && sameRows()) {
                 for (int i = 0; i < drawnRows.size(); i++) ChatMessageCards.updateBackdrop(drawnRows.get(i));
                 return true;
@@ -442,13 +495,19 @@ final class ChatAvatarGrouping {
                 if (position < 0 || position >= size) restoreAvatar(row);
                 else visibleRows.put(position, row);
             }
+            int lastPosition = -2;
+            boolean lastNext = false;
             for (int i = 0; i < visibleRows.size(); i++) {
                 int position = visibleRows.keyAt(i);
                 View row = visibleRows.valueAt(i);
-                View avatar = row.findViewById(AVATAR);
+                View avatar = findAvatar(row);
                 boolean hasAvatar=avatar instanceof ImageView && (avatar.getVisibility()==View.VISIBLE || HIDDEN.containsKey(avatar));
                 boolean next=hasAvatar && continuesWithNext(adapter,position,size);
-                boolean previous=hasAvatar && continuesWithNext(adapter,position-1,size);
+                // Adjacent visible rows share the same time-label and sender boundary.
+                boolean previous = hasAvatar && (position == lastPosition + 1
+                        ? lastNext : continuesWithNext(adapter, position - 1, size));
+                lastPosition = hasAvatar ? position : -2;
+                lastNext = next;
                 if(hasAvatar)setHidden(avatar,grouping && next);
                 boolean rowChanged=ChatMessageGrouping.apply(row,previous,next,hasAvatar && HIDDEN.containsKey(avatar));
                 layoutChanged|=rowChanged;
@@ -469,7 +528,7 @@ final class ChatAvatarGrouping {
             if (current == null) return false;
             View nextRow = visibleRows.get(position + 1);
             if (nextRow != null) {
-                View nextAvatar = nextRow.findViewById(AVATAR);
+                View nextAvatar = findAvatar(nextRow);
                 if (hasTimeLabel(nextRow)) return false;
                 if (!(nextAvatar instanceof ImageView)
                         || (nextAvatar.getVisibility() != View.VISIBLE && !HIDDEN.containsKey(nextAvatar))) return false;

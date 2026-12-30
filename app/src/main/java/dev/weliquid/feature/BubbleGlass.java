@@ -19,7 +19,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Choreographer;
+import android.view.animation.AnimationUtils;
 import android.widget.ImageView;
 
 import java.util.ArrayDeque;
@@ -51,10 +51,11 @@ final class BubbleGlass {
     }
 
     /** One wallpaper display list per window. No message View or CPU bitmap is captured. */
-    static final class LiveBackdrop implements Choreographer.FrameCallback {
+    static final class LiveBackdrop {
         final RenderNode node = new RenderNode("WeLiquid-bubble-wallpaper");
+        final LiquidGlassLayer.WallpaperBlur filtered = new LiquidGlassLayer.WallpaperBlur();
         private BubbleSourceStamp sourceStamp;
-        private boolean prepared, frameQueued;
+        private long preparedAt = Long.MIN_VALUE;
         private int failures;
         private long retryAt;
         private WeakReference<View> retryRoot;
@@ -69,40 +70,38 @@ final class BubbleGlass {
         boolean ready;
 
         void prepare(View bubble) {
-            if (prepared) return;
-            prepared = true;
-            if (!frameQueued) { frameQueued = true; Choreographer.getInstance().postFrameCallback(this); }
+            // Android locks the animation clock across a frame's pre-draw and draw.
+            // Sharing that timestamp avoids scheduling another vsync just to clear a flag.
+            long frame = AnimationUtils.currentAnimationTimeMillis();
+            if (preparedAt == frame) return;
+            preparedAt = frame;
             try {
                 Source source = findSource(bubble);
                 BubbleSourceStamp next = source == null ? null : stamp(source, source.view);
                 if (!BubbleSourceStamp.same(next, sourceStamp)) {
                     resetRetry();
                     sourceStamp = next;
-                } else if (source == null || (ready && node.hasDisplayList()) || SystemClock.uptimeMillis() < retryAt) {
+                } else if (source != null && ready && node.hasDisplayList()) {
+                    // Only promote a stable wallpaper, never a transient transition frame.
+                    if (filtered.needsTexture()) filtered.warm(canvas -> drawWallpaper(source, canvas));
+                    return;
+                } else if (source == null || SystemClock.uptimeMillis() < retryAt) {
                     return;
                 }
                 revision++;
                 ready = false;
+                filtered.reset();
                 if (source == null) {
                     node.discardDisplayList();
                     return;
                 }
                 int[] at = new int[2]; source.view.getLocationInWindow(at); x = at[0]; y = at[1];
                 int width = source.view.getWidth(), height = source.view.getHeight();
+                filtered.size(width, height);
                 node.setPosition(0, 0, width, height);
-                Rect original = new Rect(source.drawable.getBounds());
                 RecordingCanvas recording = node.beginRecording(width, height);
-                try {
-                    if (source.image) {
-                        ImageView image = (ImageView) source.view;
-                        recording.translate(image.getPaddingLeft(), image.getPaddingTop());
-                        recording.concat(image.getImageMatrix());
-                    } else source.drawable.setBounds(0, 0, width, height);
-                    source.drawable.draw(recording);
-                } finally {
-                    try { source.drawable.setBounds(original); }
-                    finally { node.endRecording(); }
-                }
+                try { drawWallpaper(source, recording); }
+                finally { node.endRecording(); }
                 ready = node.hasDisplayList();
             } catch (Throwable error) {
                 if (ready) revision++;
@@ -111,6 +110,18 @@ final class BubbleGlass {
             }
             if (ready) resetRetry();
             else scheduleRetry(bubble.getRootView());
+        }
+
+        private static void drawWallpaper(Source source, RecordingCanvas recording) {
+            Rect original = new Rect(source.drawable.getBounds());
+            try {
+                if (source.image) {
+                    ImageView image = (ImageView) source.view;
+                    recording.translate(image.getPaddingLeft(), image.getPaddingTop());
+                    recording.concat(image.getImageMatrix());
+                } else source.drawable.setBounds(0, 0, source.view.getWidth(), source.view.getHeight());
+                source.drawable.draw(recording);
+            } finally { source.drawable.setBounds(original); }
         }
 
         private void scheduleRetry(View root) {
@@ -135,14 +146,11 @@ final class BubbleGlass {
             retryAt = 0;
         }
 
-        @Override public void doFrame(long frameTimeNanos) { prepared = false; frameQueued = false; }
-
         void release() {
             if (--users <= 0) {
                 resetRetry();
-                node.discardDisplayList(); sourceStamp = null; ready = false; prepared = false;
-                if (frameQueued) Choreographer.getInstance().removeFrameCallback(this);
-                frameQueued = false;
+                node.discardDisplayList(); sourceStamp = null; ready = false; preparedAt = Long.MIN_VALUE;
+                filtered.reset();
             }
         }
     }
@@ -675,6 +683,9 @@ final class BubbleGlass {
         private final float stroke;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Path path = new Path();
+        private final Path outline = new Path();
+        private final RectF rect = new RectF(), target = new RectF(), bitmapBounds = new RectF();
+        private LinearGradient gradient;
         private int alpha = 255;
 
         GlassDrawable(Bitmap bitmap, Sample sample, float corner, float bottomCorner, int tint, boolean dark, float density) {
@@ -695,41 +706,49 @@ final class BubbleGlass {
         @Override
         public void draw(Canvas canvas) {
             Rect bounds = getBounds();
-            RectF rect = new RectF(bounds);
-            path.reset();
-            ChatMessageGrouping.radii(corners,corner,bottomCorner);
-            path.addRoundRect(rect,corners,Path.Direction.CW);
+            if (gradient == null || rect.left != bounds.left || rect.top != bounds.top
+                    || rect.right != bounds.right || rect.bottom != bounds.bottom) {
+                rect.set(bounds);
+                path.rewind();
+                ChatMessageGrouping.radii(corners, corner, bottomCorner);
+                path.addRoundRect(rect, corners, Path.Direction.CW);
+                target.set(rect);
+                target.inset(stroke / 2f, stroke / 2f);
+                outline.rewind();
+                ChatMessageGrouping.radii(corners, Math.max(0, corner-stroke/2f), Math.max(0, bottomCorner-stroke/2f));
+                outline.addRoundRect(target, corners, Path.Direction.CW);
+                if (bitmap != null && area != null) {
+                    target.set(bounds.left + bounds.width() * area.left, bounds.top + bounds.height() * area.top,
+                            bounds.left + bounds.width() * area.right, bounds.top + bounds.height() * area.bottom);
+                    bitmapBounds.set(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                }
+                int rgb = dark ? 0x00182022 : 0x00FFFFFF;
+                int top = bitmap == null ? Math.max(90, tint) : tint;
+                gradient = new LinearGradient(0, bounds.top, 0, bounds.bottom,
+                        new int[]{(top << 24) | rgb, ((top * 2 / 3) << 24) | rgb}, null, Shader.TileMode.CLAMP);
+            }
             int saved = canvas.save();
             canvas.clipPath(path);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
             paint.setAlpha(alpha);
             if (bitmap != null && crop != null && area != null) {
-                RectF target = new RectF(bounds.left + bounds.width() * area.left,
-                        bounds.top + bounds.height() * area.top, bounds.left + bounds.width() * area.right,
-                        bounds.top + bounds.height() * area.bottom);
                 int imageSave = canvas.save();
                 canvas.clipRect(target);
                 canvas.translate(target.left, target.top);
                 canvas.scale(target.width() / crop.width(), target.height() / crop.height());
                 canvas.translate(-crop.left, -crop.top);
-                canvas.drawBitmap(bitmap, null, new RectF(0, 0, bitmap.getWidth(), bitmap.getHeight()), paint);
+                canvas.drawBitmap(bitmap, null, bitmapBounds, paint);
                 canvas.restoreToCount(imageSave);
             }
-            int rgb = dark ? 0x00182022 : 0x00FFFFFF;
-            int top = bitmap == null ? Math.max(90, tint) : tint;
-            paint.setShader(new LinearGradient(0, bounds.top, 0, bounds.bottom,
-                    new int[]{(top << 24) | rgb, ((top * 2 / 3) << 24) | rgb},
-                    null, Shader.TileMode.CLAMP));
+            paint.setShader(gradient);
             canvas.drawRect(rect, paint);
             paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(stroke);
             paint.setColor(dark ? 0x55FFFFFF : 0x70FFFFFF);
             paint.setAlpha(Math.round(alpha * (dark ? 0x55 : 0x70) / 255f));
-            rect.inset(stroke / 2f, stroke / 2f);
-            path.reset();ChatMessageGrouping.radii(corners,Math.max(0,corner-stroke/2f),Math.max(0,bottomCorner-stroke/2f));
-            path.addRoundRect(rect,corners,Path.Direction.CW);canvas.drawPath(path,paint);
+            canvas.drawPath(outline, paint);
             canvas.restoreToCount(saved);
         }
 

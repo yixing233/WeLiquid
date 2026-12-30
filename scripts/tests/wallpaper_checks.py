@@ -17,7 +17,8 @@ public class ListView extends AbsListView {
     public int getFirstVisiblePosition() { return 0; }
 }""",
     "android/widget/AbsListView.java": "package android.widget; public class AbsListView extends android.view.ViewGroup { public AbsListView(android.content.Context c) { super(c); } }",
-    "android/graphics/drawable/ColorDrawable.java": "package android.graphics.drawable; public class ColorDrawable extends Drawable { final int color; public ColorDrawable(int c) {color=c;} public int getColor(){return color;} }",
+    "android/graphics/drawable/ColorDrawable.java": "package android.graphics.drawable; public class ColorDrawable extends Drawable { int color; public ColorDrawable(int c) {color=c;} public int getColor(){return color;} public void setColor(int c){color=c;} }",
+    "android/widget/TextView.java": "package android.widget; public class TextView extends android.view.View { public TextView(android.content.Context c) { super(c); } }",
     "android/R.java": """package android;
 public final class R {
     public static final class id { public static final int content = 16908290; }
@@ -174,7 +175,14 @@ import java.util.*;
 public class View implements ViewParent {
     private android.graphics.drawable.Drawable background;
     public android.graphics.drawable.Drawable getBackground() { return background; }
-    public void setBackground(android.graphics.drawable.Drawable value) { background=value; }
+    public int backgroundWrites;
+    private int left, top, right, bottom;
+    public int getPaddingLeft() { return left; }
+    public int getPaddingTop() { return top; }
+    public int getPaddingRight() { return right; }
+    public int getPaddingBottom() { return bottom; }
+    public void setPadding(int l,int t,int r,int b) { left=l; top=t; right=r; bottom=b; }
+    public void setBackground(android.graphics.drawable.Drawable value) { background=value; backgroundWrites++; }
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
     public static final int IMPORTANT_FOR_ACCESSIBILITY_NO = 2;
     public final Context context;
@@ -466,6 +474,7 @@ def main():
         files += [
             ROOT / "app/src/main/java/dev/weliquid/feature/GlobalWallpaper.java",
             ROOT / "app/src/main/java/dev/weliquid/feature/WallpaperUnderlay.java",
+            ROOT / "app/src/main/java/dev/weliquid/feature/DeviceLoginBanner.java",
             ROOT / "app/src/main/java/dev/weliquid/feature/HomeWallpaperFeature.java",
             ROOT / "app/src/main/java/dev/weliquid/feature/GlobalBackgroundFeature.java",
             ROOT / "scripts/tests/wallpaper/dev/weliquid/feature/WallpaperChecks.java",

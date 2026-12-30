@@ -4,10 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 
 import java.io.File;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -20,8 +17,6 @@ import dev.weliquid.WexStore;
 final class SettingsPanelModel {
 
     private static final String LOG_PATH = "/sdcard/Android/media/com.tencent.mm/Mdl/log.txt";
-    /** 24 小时内有过日志写入视为已激活（与旧 AboutCard 的判定一致）。 */
-    private static final long ACTIVE_WINDOW_MS = 24L * 60 * 60 * 1000;
     /** 首页四页共用壁纸不透明度。 */
     private static final String TAB_ALPHA_PREFIX = "tab_bg_alpha_";
     private static final String TAB_ALPHA_KEY = TAB_ALPHA_PREFIX + "0";
@@ -59,6 +54,14 @@ final class SettingsPanelModel {
         flag("sheet_glass_enabled", false, InteractionGlass::refresh);
         flag("sheet_motion_enabled", false, InteractionGlass::refresh);
         flag("delete_card_enabled", false, InteractionGlass::refresh);
+        flag("message_keep_recalled", false, MessageRecall::refresh);
+        flag(ChatJumpToBottom.KEY, false, ChatJumpToBottom::refresh);
+        flag("chat_swipe_quote", false, SwipeQuote::refresh);
+        flag("notification_quick_reply", false, NotificationReply::refresh);
+        flag("notification_pull", false, NotificationReply::refresh);
+        flag("notification_hold", false, NotificationReply::refresh);
+        flag("notification_blur", false, NotificationReply::refresh);
+        flag("notification_bubbles", false, NotificationReply::refresh);
         number("conversation_cards_corner_dp", 16, 0, 40, FeedCards::refresh);
         flag("moments_cards_enabled", true, FeedCards::refresh);
         number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);
@@ -90,6 +93,7 @@ final class SettingsPanelModel {
         // top_nickname / top_status / top_dot_color 已无功能读取，面板不再提供；已保存的值保持原样。
         image("top_avatar_path");
         flag("mark_all_read_enabled", false);
+        actions.put("sampleMessage", () -> SampleMessage.schedule(activity));
         actions.put("markAllRead", () -> MarkAllReadFeature.markAllRead(activity));
 
         // ---------- 首页底栏 ----------
@@ -250,8 +254,8 @@ final class SettingsPanelModel {
         readers.put("tools", ignored -> String.join(",", ChatToolbarFeature.toolNames()));
         readers.put("pending", ignored -> String.valueOf(SettingsChanges.hasPending()));
         readers.put("version", ignored -> version());
-        readers.put("activation", ignored -> active()
-                ? "已激活 · " + lastLogTime() : "未激活 · 请在 LSPosed 中启用并重启微信");
+        readers.put("activation", ignored -> FeatureBootstrap.isInitialized()
+                ? "已激活 · 当前微信进程已加载" : "未激活 · 请在 LSPosed 中启用并重启微信");
         readers.put("logText", ignored -> {
             try {
                 return LogPreview.read(new File(LOG_PATH));
@@ -412,30 +416,6 @@ final class SettingsPanelModel {
     private static int tabAlphaPercent() {
         int alpha = BubbleSettings.readInt(TAB_ALPHA_KEY, TAB_ALPHA_DEFAULT, 0, 255);
         return Math.round(alpha * 100f / 255f);
-    }
-
-    /** 24 小时内写过日志即视为模块已生效（hook 已注册）。 */
-    private static boolean active() {
-        try {
-            File file = new File(LOG_PATH);
-            return file.exists() && System.currentTimeMillis() - file.lastModified() < ACTIVE_WINDOW_MS;
-        } catch (Throwable error) {
-            return false;
-        }
-    }
-
-    /** 最近一次日志写入时间，无日志返回 null。 */
-    private static String lastLogTime() {
-        try {
-            File file = new File(LOG_PATH);
-            if (!file.exists()) {
-                return null;
-            }
-            return new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-                    .format(new Date(file.lastModified()));
-        } catch (Throwable error) {
-            return null;
-        }
     }
 
     private String version() {

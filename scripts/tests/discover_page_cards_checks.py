@@ -343,6 +343,10 @@ public class View {
     public int getMinimumHeight() { return minHeight; }
     public void setVisibility(int v) { visibility = v; }
     public int getVisibility() { return visibility; }
+    public boolean getGlobalVisibleRect(android.graphics.Rect rect) {
+        rect.left=l; rect.top=t; rect.right=r; rect.bottom=b;
+        return visibility==VISIBLE && !rect.isEmpty();
+    }
     public void setTag(Object t) { tag = t; }
     public Object getTag() { return tag; }
     public View findViewWithTag(Object queryTag) { return java.util.Objects.equals(tag, queryTag) ? this : null; }

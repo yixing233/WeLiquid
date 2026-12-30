@@ -110,7 +110,7 @@ public final class FloatingChatFooterFeature {
         }, int.class, int.class);
         hookPanelContentTransitions(footer);
         hookActivity(Activity.class);
-        for (String name : new String[]{LAUNCHER_ACTIVITY, CHAT_ACTIVITY}) {
+        for (String name : new String[]{LAUNCHER_ACTIVITY, CHAT_ACTIVITY, "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI"}) {
             try { hookActivity(XposedHelpers.findClass(name, loader)); }
             catch (Throwable error) { unavailable("activity-class", error); }
         }
@@ -267,7 +267,8 @@ public final class FloatingChatFooterFeature {
 
     private static boolean chatActivity(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
-        if (LAUNCHER_ACTIVITY.equals(activity.getClass().getName())) return true;
+        if (LAUNCHER_ACTIVITY.equals(activity.getClass().getName())
+                || "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI".equals(activity.getClass().getName())) return true;
         for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
             String name = type.getName();
             if (CHAT_ACTIVITY.equals(name) || name.endsWith(".ChattingMainUI")) return true;
@@ -395,6 +396,23 @@ public final class FloatingChatFooterFeature {
         @Override public void onViewDetachedFromWindow(View view) { cancel(); }
     }
 
+    static void beforeQuote(View root) {
+        View footer = visibleFooter(root);
+        State state = footer == null ? null : existing(footer);
+        if (state != null && state.overlay != null) state.overlay.beforeContentResize();
+    }
+
+    static View visibleFooter(View root) {
+        View found = null;
+        for (View footer : STATES.keySet()) {
+            if (footer == null || footer.getRootView() != root || !footer.isShown() || footer.getAlpha() == 0f) continue;
+            if (found != null) return null;
+            found = footer;
+        }
+        if (found != null) return found;
+        return findActiveFooter(root, null);
+    }
+
     private static View findActiveFooter(View root, Activity activity) {
         View found = null;
         ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(root);
@@ -403,7 +421,7 @@ public final class FloatingChatFooterFeature {
             View view = queue.removeFirst();
             if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) continue;
             if (FOOTER.equals(view.getClass().getName())) {
-                if (view.isAttachedToWindow() && view.isShown() && ChatToolbarLifecycle.findActivity(view.getContext()) == activity) {
+                if (view.isAttachedToWindow() && view.isShown() && (activity == null || ChatToolbarLifecycle.findActivity(view.getContext()) == activity)) {
                     if (found != null) return null;
                     found = view;
                 }
@@ -787,8 +805,8 @@ public final class FloatingChatFooterFeature {
                     restoreRecycler();clearKeyboardLift();
                     bottomInputApplied = Integer.MIN_VALUE; bottomInputLast = Integer.MIN_VALUE;
                     scroll = nextScroll;
+                    if (scroll != null) SCROLL_STATES.put(scroll, new WeakReference<>(this));
                 }
-                if (scroll != null) SCROLL_STATES.put(scroll, new WeakReference<>(this));
                 if (keyboardLift >= 0) {
                     View host = footer.getParent() instanceof View ? (View) footer.getParent() : footer;
                     int ime = imeHeight(footer);
@@ -799,7 +817,10 @@ public final class FloatingChatFooterFeature {
                 boolean supported = scroll == footer.getParent()
                         && scroll instanceof android.widget.LinearLayout
                         && footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams;
-                View input = ChatFooterOverlay.input(footer);
+                View editor = ChatFooterOverlay.input(footer);
+                // voiceInput.apply already searched the footer, including the usually absent voice panel.
+                ChatFooterOverlay.Input input = editor == null ? null : new ChatFooterOverlay.Input(
+                        panel, editor, voiceInput.active() ? ChatVoiceInputPanel.find(footer) : null);
                 fitState = fitState(footer, input);
                 boolean useOverlay = supported && panelHooksReady() && !panelFailed
                         && fitState != FitState.TOO_SMALL && input != null;
@@ -819,7 +840,10 @@ public final class FloatingChatFooterFeature {
                         && fitState != FitState.TOO_SMALL;
                 boolean canMove = !inAttach && !attachingHook && overlay == null && config.panelAbove && panelHooksReady() && !panelFailed
                         && supported && (retained || canAdopt);
-                if (!canMove && panelState != null) { panelState.restore(panel); panelState = null; }
+                if (!canMove && panelState != null) {
+                    panelState.restore(panel); panelState = null;
+                    input = null; // The overlay must measure the restored hierarchy.
+                }
                 panelReady = false;
                 if (canMove && panel != null) {
                     try {
@@ -838,7 +862,7 @@ public final class FloatingChatFooterFeature {
                 // independently valid round card / side margins.
                 if (panelReady && panel.getVisibility() == View.VISIBLE) resizePanel(footer, panel);
                 bindBottomEdge(footer);
-                margins(footer, fitState);
+                margins(footer, fitState, input);
                 style(footer);
                 diagnose((footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams ? "styled+margins" : "styled/no-margin-params")
                         + (panelReady ? "/panel-above" : "/native-panel"), footer);
@@ -884,7 +908,7 @@ public final class FloatingChatFooterFeature {
         /** A short freeform/split window cannot host the whole floating card; signed
          *  margins would push most of it outside the window and leave a clipped block.
          *  Keep the native tree whenever the floating card cannot fit the host. */
-        private FitState fitState(View footer, View input) {
+        private FitState fitState(View footer, ChatFooterOverlay.Input input) {
             View host = footer.getParent() instanceof View ? (View) footer.getParent() : null;
             // A host that has never been laid out has no geometry evidence at all;
             // its default bounds are not a short window. Only a real layout may
@@ -904,7 +928,7 @@ public final class FloatingChatFooterFeature {
             // Ignore the panel: it is compressed independently. Never use footer height
             // here because it can still include the panel that is about to collapse.
             boolean hasInput = input != null;
-            int card = hasInput ? ChatFooterOverlay.inputHeight(footer, panel, input)
+            int card = hasInput ? input.height(footer)
                     : FloatingFooterLayout.measuredSiblingsHeight(panel);
             if (hasInput ? card <= 0 : card < 0) return FitState.NOT_READY;
             int remaining = Math.max(0, FloatingFooterLayout.remainingBottom(host));
@@ -1234,7 +1258,7 @@ public final class FloatingChatFooterFeature {
             return FloatingFooterLayout.visibleFooterBounds(footer);
         }
 
-        private void margins(View footer, FitState fitState) {
+        private void margins(View footer, FitState fitState, ChatFooterOverlay.Input input) {
             if (!(footer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) footer.getLayoutParams();
             if (marginsApplied) {
@@ -1245,7 +1269,7 @@ public final class FloatingChatFooterFeature {
             }
             if (overlay != null) {
                 overlay.apply(panelMode, panelSwitchDepth, naturalPanelHeight,
-                        config.gap, config.side, preDrawPass);
+                        config.gap, config.side, preDrawPass, input);
                 if (overlay.applied != null) {
                     appliedLeft = params.leftMargin; appliedRight = params.rightMargin;
                     appliedTop = params.topMargin; appliedBottom = params.bottomMargin;
@@ -1782,7 +1806,10 @@ public final class FloatingChatFooterFeature {
         int admitted = 1;
         while (!queue.isEmpty()) {
             View view = queue.removeFirst();
-            if (name.equals(view.getClass().getName())) { if (found != null && found != view) return null; found = view; }
+            String type = view.getClass().getName();
+            if (name.equals(type)) { if (found != null && found != view) return null; found = view; }
+            // Message rows cannot contain the chat's own list host.
+            if (LIST_A.equals(type) || LIST_B.equals(type)) continue;
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
                 if (group.getChildCount() > limit - admitted) return null;

@@ -1,6 +1,7 @@
 package dev.weliquid.compose
 
 import android.os.Bundle
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -31,6 +32,9 @@ internal class SettingsState(
 
     val currentPage: String? get() = stack.lastOrNull()
 
+    // Share one catalog between the header, animated pages and their links.
+    val groups by derivedStateOf { settingsGroups(this) }
+
     fun value(key: String): String = data[key].orEmpty()
 
     fun flag(key: String): Boolean = value(key) == "true"
@@ -53,8 +57,9 @@ internal class SettingsState(
     /** Opens a detail page. Re-opening the page already on top is ignored (double taps). */
     fun open(id: String) {
         if (disposed || currentPage == id || pageOf(id) == null) return
-        forward = true
-        stack = stack + id
+        val previous = stack.indexOf(id)
+        forward = previous < 0
+        stack = if (forward) stack + id else stack.take(previous + 1)
     }
 
     /** Pops one detail page. Returns false at the overview so the host can close the panel. */
@@ -159,42 +164,61 @@ private val glassModes = listOf("0" to "普通表面", "1" to "毛玻璃", "2" t
 private fun componentMaterialLink(component: String, title: String = "玻璃材质参数") =
     Setting.Link("glass_component_$component", title)
 
-private val glassComponents = listOf(
-    "navigation" to "首页底栏与指示器",
-    "home_top" to "首页顶栏",
-    "moments_top" to "朋友圈顶栏",
-    "native_top" to "通用页面顶栏",
-    "conversation_tabs" to "会话分组",
-    "conversation_cards" to "独立会话卡片",
-    "moments_cards" to "朋友圈动态卡片",
-    "page_cards" to "通讯录、发现与我的卡片",
-    "plus_menu" to "首页加号菜单",
-    "chat_header" to "聊天顶栏",
-    "chat_footer" to "聊天输入栏",
-    "chat_panels" to "表情与更多面板",
-    "chat_voice" to "语音输入面板",
-    "chat_multiselect" to "消息多选操作栏",
-    "chat_toolbar" to "输入区快捷工具",
-    "message_menu" to "消息长按菜单",
-    "message_delete" to "消息删除确认框",
-    "conversation_menu" to "会话长按菜单",
-    "message_cards" to "链接与文件卡片",
-    "message_voice" to "语音消息",
+private val materialGroups = linkedMapOf(
+    "首页与会话" to listOf(
+        componentMaterialLink("home_top", "首页顶栏"),
+        componentMaterialLink("navigation", "首页底栏与指示器"),
+        componentMaterialLink("conversation_tabs", "会话分组"),
+        componentMaterialLink("conversation_cards", "独立会话卡片"),
+    ),
+    "聊天与输入" to listOf(
+        componentMaterialLink("chat_header", "聊天顶栏"),
+        componentMaterialLink("chat_footer", "聊天输入栏"),
+        componentMaterialLink("chat_toolbar", "输入区快捷工具"),
+        componentMaterialLink("chat_panels", "表情与更多面板"),
+        componentMaterialLink("chat_voice", "语音输入面板"),
+        componentMaterialLink("chat_multiselect", "消息多选操作栏"),
+    ),
+    "消息内容" to listOf(
+        Setting.Link("bubble", "消息气泡"),
+        componentMaterialLink("message_cards", "链接与文件卡片"),
+        componentMaterialLink("message_voice", "语音消息"),
+    ),
+    "菜单与弹窗" to listOf(
+        componentMaterialLink("plus_menu", "首页加号菜单"),
+        componentMaterialLink("conversation_menu", "会话长按菜单"),
+        componentMaterialLink("message_menu", "消息长按菜单"),
+        componentMaterialLink("message_delete", "消息删除确认框"),
+    ),
+    "朋友圈与其他页面" to listOf(
+        componentMaterialLink("moments_top", "朋友圈顶栏"),
+        componentMaterialLink("moments_cards", "朋友圈动态卡片"),
+        componentMaterialLink("native_top", "通用页面顶栏"),
+        componentMaterialLink("page_cards", "通讯录、发现与我的卡片"),
+    ),
 )
+private val materialTitles = materialGroups.values.flatten().associate { it.target to it.title }
 
 internal const val MATERIAL_PAGE = "material"
 
-internal fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
-    PageGroup("首页", listOf(topBarPage(), bottomBarPage(), discoverCardsPage(), groupingPage(), conversationMenuPage(), sidePanelPage(), markReadPage())),
-    PageGroup("聊天", listOf(chatHeaderPage(state), chatToolbarPage(), chatFooterPage(state), bubblePage(state), messageAppearancePage())),
-    PageGroup("外观", listOf(materialPage(state), componentMaterialsPage(), backgroundPage(state), avatarCornerPage())),
+private fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
+    PageGroup("消息与通知", listOf(messageActionsPage(), notificationRepliesPage())),
+    PageGroup("聊天界面", listOf(
+        chatHeaderPage(state), chatFooterPage(state), chatToolbarPage(), bubblePage(state), messageAppearancePage(),
+    )),
+    PageGroup("首页与导航", listOf(topBarPage(), bottomBarPage(), sidePanelPage())),
+    PageGroup("会话列表", listOf(groupingPage(), conversationCardsPage(), conversationMenuPage(), markReadPage())),
+    PageGroup("页面与外观", listOf(momentsPage(), discoverCardsPage(), backgroundPage(state), avatarCornerPage())),
+    PageGroup("材质与弹窗", listOf(materialPage(state), componentMaterialsPage(), menuPage())),
     PageGroup("隐私与诊断", listOf(networkPage(), diagnosticsPage())),
 )
 
-internal fun SettingsState.pageOf(id: String): SettingsPage? =
-    settingsGroups(this).firstNotNullOfOrNull { group -> group.pages.firstOrNull { it.id == id } }
-        ?: glassComponents.firstOrNull { "glass_component_${it.first}" == id }
-            ?.let { componentMaterialPage(this, it.first, it.second) }
+internal fun SettingsState.pageOf(id: String): SettingsPage? {
+    if (id.startsWith("glass_component_")) {
+        return materialTitles[id]?.let { componentMaterialPage(this, id.removePrefix("glass_component_"), it) }
+    }
+    return groups.firstNotNullOfOrNull { group -> group.pages.firstOrNull { it.id == id } }
+}
 
 // ---------------------------------------------------------------- 首页
 
@@ -211,8 +235,8 @@ private fun conversationMenuPage() = SettingsPage(
 
 private fun topBarPage() = SettingsPage(
     id = "top_bar",
-    title = "首页与朋友圈顶栏",
-    summary = "悬浮卡片、顶部渐变模糊、资料卡与快捷入口",
+    title = "首页顶栏",
+    summary = "悬浮卡片、资料卡、搜索与快捷入口",
     status = {
         "卡片 ${onOff(it, "top_floating_cards")} · 资料卡 ${onOff(it, "top_profile_enabled")} · 快捷入口 ${onOff(it, "top_scan_enabled")}"
     },
@@ -240,18 +264,6 @@ private fun topBarPage() = SettingsPage(
             master = Setting.Flag("top_floating_cards", "启用悬浮卡片"),
         ),
         Section(
-            "朋友圈顶栏",
-            "返回和相机按钮使用悬浮卡片，适配封面展开与列表滚动后的顶栏",
-            listOf(
-                Setting.Flag(
-                    "top_moments_progressive_blur", "顶部渐进模糊",
-                    "状态栏与按钮后方渐变模糊，向下逐渐清晰；保留相机点击和长按操作",
-                ),
-                componentMaterialLink("moments_top"),
-            ),
-            master = Setting.Flag("top_moments_cards", "启用朋友圈悬浮按钮"),
-        ),
-        Section(
             "资料卡",
             "在顶栏显示微信本人的头像与昵称",
             listOf(
@@ -274,6 +286,9 @@ private fun topBarPage() = SettingsPage(
             ),
             master = Setting.Flag("top_scan_enabled", "启用快捷入口"),
         ),
+        Section("下拉小程序", rows = listOf(
+            Setting.Flag("mini_search_enabled", "小程序搜索框液态玻璃"),
+        )),
     ),
 )
 
@@ -315,23 +330,43 @@ private fun groupingPage() = SettingsPage(
     sections = listOf(Section(null, rows = listOf(componentMaterialLink("conversation_tabs")))),
 )
 
-private fun discoverCardsPage() = SettingsPage(
-    id = "discover_cards",
-    title = "页面分组卡片",
-    summary = "会话列表、朋友圈、通讯录、发现与设置页面的卡片样式",
+private fun conversationCardsPage() = SettingsPage(
+    id = "conversation_cards",
+    title = "会话卡片",
+    summary = "独立卡片、已登录设备与折叠置顶聊天",
     sections = listOf(
-        Section("会话列表提示", rows = listOf(
-            Setting.Flag("device_card_enabled", "已登录设备卡片"),
-            Setting.Flag("fold_card_enabled", "折叠置顶聊天玻璃"),
-        )),
         Section("会话列表", rows = listOf(
             Setting.Range("conversation_cards_corner_dp", "会话卡片圆角", 0, 40, dp()),
             componentMaterialLink("conversation_cards", "会话卡片材质"),
         ), master = Setting.Flag("conversation_cards_enabled", "独立会话卡片")),
-        Section("朋友圈", rows = listOf(
+        Section("列表顶部", rows = listOf(
+            Setting.Flag("device_card_enabled", "已登录设备卡片"),
+            Setting.Flag("fold_card_enabled", "折叠置顶聊天玻璃"),
+        )),
+    ),
+)
+
+private fun momentsPage() = SettingsPage(
+    id = "moments",
+    title = "朋友圈",
+    summary = "悬浮按钮、顶部渐进模糊与动态卡片",
+    sections = listOf(
+        Section("顶栏", rows = listOf(
+            Setting.Flag("top_moments_progressive_blur", "顶部渐进模糊", "从状态栏到按钮下方逐渐变清晰"),
+            componentMaterialLink("moments_top", "朋友圈顶栏材质"),
+        ), master = Setting.Flag("top_moments_cards", "悬浮返回与相机按钮")),
+        Section("动态列表", rows = listOf(
             Setting.Range("moments_cards_corner_dp", "动态卡片圆角", 0, 40, dp()),
             componentMaterialLink("moments_cards", "动态卡片材质"),
         ), master = Setting.Flag("moments_cards_enabled", "朋友圈动态卡片")),
+    ),
+)
+
+private fun discoverCardsPage() = SettingsPage(
+    id = "discover_cards",
+    title = "页面卡片",
+    summary = "通讯录、发现、我与设置页的列表样式",
+    sections = listOf(
         Section(
             "页面范围",
             "适配设置子页、用户资料、聊天信息及常用功能列表。",
@@ -339,8 +374,8 @@ private fun discoverCardsPage() = SettingsPage(
                 Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
                 Setting.Flag("discover_cards_enabled", "发现页卡片"),
                 Setting.Flag("me_cards_enabled", "「我」页卡片"),
-                componentMaterialLink("page_cards", "通讯录、发现与我的卡片材质"),
                 Setting.Flag("settings_cards_enabled", "设置与功能列表卡片"),
+                componentMaterialLink("page_cards", "通讯录、发现与我的卡片材质"),
             ),
         ),
     ),
@@ -365,10 +400,45 @@ private fun markReadPage() = SettingsPage(
 
 // ---------------------------------------------------------------- 聊天
 
+private fun messageActionsPage() = SettingsPage(
+    id = "message_actions",
+    title = "消息操作",
+    summary = "左滑引用、回到最新消息与防撤回",
+    sections = listOf(
+        Section("聊天手势与快捷按钮", rows = listOf(
+            Setting.Flag("chat_swipe_quote", "左滑引用消息", "向左滑动聊天气泡，松手后引用这条消息。"),
+            Setting.Flag("chat_jump_to_bottom", "回到最新消息", "上翻聊天记录后，向下浏览时在右下角显示快捷按钮。"),
+        )),
+        Section("消息保留", rows = listOf(
+            Setting.Flag("message_keep_recalled", "消息防撤回", "在本机保留对方撤回的已接收消息，不影响自己撤回。无法恢复开启前已撤回的消息。"),
+        )),
+    ),
+)
+
+private fun notificationRepliesPage() = SettingsPage(
+    id = "notification_replies",
+    title = "通知快捷回复",
+    summary = "通知横幅、桌面聊天气泡与模拟消息",
+    sections = listOf(
+        Section("通知横幅", rows = listOf(
+            Setting.Flag("notification_pull", "下拉回复", "下拉展开回复，上滑收起，再上滑关闭横幅。"),
+            Setting.Flag("notification_hold", "长按回复", "长按横幅或通知中心的微信卡片展开回复。"),
+            Setting.Flag("notification_blur", "回复模糊过渡", "回复框展开时从模糊过渡到清晰。"),
+        ), master = Setting.Flag("notification_quick_reply", "悬浮通知快捷回复",
+            "直接回复新消息。使用下拉或长按手势，需在 LSPosed 勾选系统界面，更新模块后重启手机。")),
+        Section("桌面气泡", rows = emptyList(),
+            master = Setting.Flag("notification_bubbles", "原生聊天气泡快捷回复",
+                "点击悬浮头像打开聊天小窗。请先在系统通知设置中允许微信气泡。")),
+        Section("本机测试", rows = listOf(
+            Setting.Button("sampleMessage", "模拟消息", "3 秒后显示通知，可切到桌面测试。模拟回复不会发给联系人。"),
+        )),
+    ),
+)
+
 private fun messageAppearancePage() = SettingsPage(
     id = "chat_message_appearance",
     title = "消息样式",
-    summary = "连续消息、头像、图片与消息卡片",
+    summary = "连续消息、头像、图片、语音与文件卡片",
     sections = listOf(
         Section("连续消息", null, listOf(
             Setting.Flag("chat_message_grouping_enabled", "连续消息分组样式", "首尾包裹，组内圆角与间距收紧"),
@@ -378,13 +448,7 @@ private fun messageAppearancePage() = SettingsPage(
             Setting.Flag("chat_avatar_grouping_enabled", "连续消息合并头像", "同一发送者仅最后一条显示头像"),
             Setting.Flag("chat_avatar_bottom_align_enabled", "头像与气泡底边对齐"),
         )),
-        Section("长按菜单与删除", null, listOf(
-            Setting.Flag("delete_card_enabled", "单条消息删除确认卡片"),
-            componentMaterialLink("message_delete", "删除确认框材质"),
-            Setting.Flag("chat_message_menu_glass_enabled", "消息菜单玻璃卡片"),
-            componentMaterialLink("message_menu", "长按菜单材质"),
-        )),
-        Section("图片与分享卡片", null, listOf(
+        Section("图片与文件", null, listOf(
             Setting.Flag("chat_message_images_rounded", "图片消息圆角", "统一图片边缘，保留原图清晰度"),
             Setting.Flag("chat_message_cards_enabled", "链接与文件卡片", "统一圆角、背景和按下反馈"),
             Setting.Range("chat_message_cards_corner_dp", "消息卡片圆角", 0, 40, dp()),
@@ -406,8 +470,8 @@ private fun chatHeaderPage(state: SettingsState): SettingsPage {
     val separated = state.value("floating_chat_header_layout_style") == "SEPARATED"
     return SettingsPage(
         id = "chat_header",
-        title = "悬浮聊天顶栏",
-        summary = "只作用于聊天页标题卡；消息列表与状态栏会同步避让",
+        title = "聊天顶栏",
+        summary = "悬浮标题、分体布局、圆角与间距",
         master = Setting.Flag("floating_chat_header_enabled", "启用悬浮顶栏"),
         sections = listOf(
             Section(
@@ -459,8 +523,8 @@ private fun chatFooterPage(state: SettingsState): SettingsPage {
     val separated = state.value("floating_chat_footer_layout_style") == "SEPARATED"
     return SettingsPage(
         id = "chat_footer",
-        title = "悬浮聊天输入栏",
-        summary = "底部间距在导航栏或键盘安全区域之上计算",
+        title = "输入栏与面板",
+        summary = "悬浮输入栏、表情、语音与更多面板",
         master = Setting.Flag("floating_chat_footer_enabled", "启用悬浮输入栏"),
         sections = listOf(
             Section(
@@ -511,8 +575,8 @@ private fun bubblePage(state: SettingsState): SettingsPage {
     val mode = state.number("bubble_mode", 0)
     return SettingsPage(
         id = "bubble",
-        title = "自定义气泡",
-        summary = "液态玻璃 / 毛玻璃 / 自定义图片 / 透明",
+        title = "消息气泡",
+        summary = "液态玻璃、毛玻璃、自定义图片与透明气泡",
         master = Setting.Flag("bubble_enabled", "启用自定义气泡"),
         sections = buildList {
             add(Section("材质", null, listOf(Setting.Pick("bubble_mode", "气泡材质", listOf("3" to "液态玻璃", "0" to "毛玻璃", "1" to "自定义图片", "2" to "透明气泡")))))
@@ -555,22 +619,29 @@ private fun bubblePage(state: SettingsState): SettingsPage {
 
 // ---------------------------------------------------------------- 外观
 
-private fun componentMaterialsPage() = SettingsPage(
-    id = "component_materials",
-    title = "组件玻璃材质",
-    summary = "搜索框、菜单与转发面板开关，以及各组件的材质参数",
+private fun menuPage() = SettingsPage(
+    id = "menus",
+    title = "菜单与弹窗",
+    summary = "消息长按、删除确认、转发面板与菜单动画",
     sections = listOf(
-        Section("搜索与弹窗", rows = listOf(
-            Setting.Flag("mini_search_enabled", "小程序搜索框液态玻璃"),
-            Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "服务管理、朋友圈详情等菜单"),
-            Setting.Flag("sheet_motion_enabled", "菜单从入口展开和收回", "需开启独立菜单玻璃"),
+        Section("聊天消息", rows = listOf(
+            Setting.Flag("chat_message_menu_glass_enabled", "消息长按菜单玻璃"),
+            componentMaterialLink("message_menu", "长按菜单材质"),
+            Setting.Flag("delete_card_enabled", "单条消息删除确认卡片"),
+            componentMaterialLink("message_delete", "删除确认框材质"),
             Setting.Flag("forward_sheet_enabled", "转发面板玻璃"),
         )),
-        Section("组件材质参数", rows = buildList {
-            glassComponents.forEach { (id, title) -> add(componentMaterialLink(id, title)) }
-            add(Setting.Link("bubble", "消息气泡"))
-        }),
+        Section("其他菜单", rows = listOf(
+            Setting.Flag("sheet_motion_enabled", "从入口展开和收回"),
+        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "适用于服务管理、朋友圈详情等菜单")),
     ),
+)
+
+private fun componentMaterialsPage() = SettingsPage(
+    id = "component_materials",
+    title = "组件材质",
+    summary = "按页面选择组件，单独调整材质或跟随全局设置",
+    sections = materialGroups.map { (title, links) -> Section(title, rows = links) },
 )
 
 private fun componentMaterialPage(state: SettingsState, component: String, title: String): SettingsPage {
@@ -623,7 +694,7 @@ private fun materialPage(state: SettingsState): SettingsPage {
     val glass = state.value("nav_bar_glass_mode") != "0"
     return SettingsPage(
         id = MATERIAL_PAGE,
-        title = "卡片材质",
+        title = "全局材质",
         summary = "跟随全局的组件共用此处参数",
         status = { s ->
             val mode = glassModes.firstOrNull { it.first == s.value("nav_bar_glass_mode") }?.second ?: "普通表面"
@@ -631,7 +702,6 @@ private fun materialPage(state: SettingsState): SettingsPage {
             else "$mode · 模糊 ${s.number("nav_bar_blur_radius", 0)} dp · 不透明度 ${surfaceOpacity(s)}%"
         },
         sections = buildList {
-            add(Section(null, rows = listOf(Setting.Link("component_materials", "组件玻璃材质"))))
             add(Section(null, null, listOf(Setting.Pick("nav_bar_glass_mode", "表面效果", glassModes))))
             if (glass) {
                 add(
@@ -666,7 +736,7 @@ private fun materialPage(state: SettingsState): SettingsPage {
                 add(
                     Section(
                         "光泽与色彩",
-                        "高光控制玻璃边缘的亮度；饱和度 100% 为原色，低于 100% 更素净，高于 100% 更鲜艳。松开滑块后立即应用到共用材质的卡片。",
+                        "高光控制玻璃边缘的亮度。饱和度 100% 为原色，低于 100% 更素净，高于 100% 更鲜艳。",
                         listOf(
                             Setting.Range("nav_bar_glass_highlight", "边缘高光", 0, 200, percent(), fallback = { 100 }),
                             Setting.Range("nav_bar_glass_saturation", "背景饱和度", 0, 200, percent(), fallback = { 150 }),
@@ -674,6 +744,7 @@ private fun materialPage(state: SettingsState): SettingsPage {
                     ),
                 )
             }
+            add(Section("单独调整", rows = listOf(Setting.Link("component_materials", "组件材质"))))
         },
     )
 }

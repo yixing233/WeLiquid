@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.h3;
 public final class ChatFooterOverlayChecks {
     private static int assertions;
     public static void main(String[] args) throws Throwable {
+        jumpToLatest();
         geometryAndRestoration();
         decorationLifecycle();
         listReplacementReleasesSpace();
@@ -27,6 +28,7 @@ public final class ChatFooterOverlayChecks {
         sourceEntry();
         nativePanelOrderStillOverlays();
         messagesFollowVisibleArea();
+        animatedTailKeepsAnchor();
         resizedImeDoesNotReserveTwice();
         linearPanelExpansion();
         panelShrinkKeepsBottomAnchored();
@@ -303,6 +305,33 @@ public final class ChatFooterOverlayChecks {
         overlay.restore();
     }
 
+    private static void animatedTailKeepsAnchor() {
+        Tree tree = new Tree(); RecyclerView list = messageList(tree);
+        ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
+        settleMessages(tree, list, overlay, 0, 874, 356);
+        ChatTailSpacer spacer = ChatTailSpacer.obtain(list);
+        overlay.beforeContentResize();
+        // Replay native quote layout: a short viewport, restoration, then an IME lift.
+        list.layout(0, 0, 400, 870);
+        spacer.update(126, true); list.layoutItems(); spacer.update(126, true);
+        list.layout(0, 0, 400, 1000);
+        spacer.update(254, true); list.layoutItems(); spacer.update(254, true);
+        // Native layout repositions the last row after our previous end adjustment.
+        list.scrollOffset -= 40;
+        spacer.update(260, true); list.layoutItems(); spacer.update(260, true);
+        check(!list.canScrollVertically(1),
+                "quote/IME animation retains its end anchor across a native row rebase");
+        spacer.update(260, false);
+        list.scrollBy(0, -400); spacer.update(260, false);
+        int history = list.scrollOffset;
+        spacer.transition();
+        spacer.update(400, true); list.layoutItems(); spacer.update(400, true);
+        spacer.update(400, false);
+        check(list.scrollOffset == history,
+                "the same animated tail never pulls history readers to the end");
+        overlay.restore();
+    }
+
     private static void resizedImeDoesNotReserveTwice() {
         Tree tree = new Tree(); RecyclerView list = messageList(tree);
         ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
@@ -450,10 +479,16 @@ public final class ChatFooterOverlayChecks {
 
     private static void geometryAndRestoration() {
         Tree tree = new Tree();
+        View sendButton = new View(tree.row.getContext());
+        android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable();
+        sendButton.setBackground(ripple);
+        tree.row.addView(sendButton, new ViewGroup.LayoutParams(60, 60));
+        sendButton.layout(340, 40, 400, 100);
         ChatFooterOverlay overlay = new ChatFooterOverlay(tree.footer);
         check(!overlay.apply(0, 0, 356, 10, 12, true), "first geometry is only a candidate");
         check(!overlay.apply(0, 0, 356, 10, 12, true), "second matching pass is still settling");
         check(overlay.apply(0, 0, 356, 10, 12, true), "third pass commits geometry");
+        check(sendButton.getBackground() == ripple, "send button keeps its native press ripple");
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tree.footer.getLayoutParams();
         check(lp.topMargin == -126 && lp.bottomMargin == -346, "closed margins use the input band");
         check(472 + lp.topMargin + lp.bottomMargin == 0, "closed footer occupies no list layout slot");
@@ -2004,6 +2039,77 @@ public final class ChatFooterOverlayChecks {
             row.setBackground(original); panel.setVisibility(View.GONE);
             root.attach();
         }
+    }
+
+    private static class JumpList extends View {
+        final JumpLayout layout = new JumpLayout();
+        int count = 50000, state = 2, stops, instant, animated, snapped = -1;
+        JumpList() {
+            super(new android.app.Activity());
+            getResources().getDisplayMetrics().density = 1;
+            layout(0,0,400,800);
+            setPadding(0,100,0,20);
+            attach();
+        }
+        public Object getLayoutManager() { return layout; }
+        public int getCount() { return count; }
+        public int getScrollState() { return state; }
+        public void f1() { state = 0; stops++; }
+        public void a1(int index) { snapped = index; }
+        @Override public void scrollBy(int x, int y) { instant += y; }
+        public void smoothScrollBy(int x, int y) { animated += y; }
+    }
+
+    private static final class JumpLayout {
+        boolean h;
+        int index = -1, offset, decoratedBottom;
+        View tail;
+        public void P(int position, int distance) { index = position; offset = distance; }
+        public View findViewByPosition(int position) { return tail; }
+        public void getDecoratedBoundsWithMargins(View view, Rect bounds) { bounds.bottom = decoratedBottom; }
+    }
+
+    private static void jumpToLatest() throws Exception {
+        JumpList far = new JumpList();
+        ChatBottomScroll jump = new ChatBottomScroll(far);
+        check(jump.start() && far.stops == 1 && far.layout.index == 49999 && far.layout.offset == 608,
+                "stop a fling and skip straight to the final row in a long history");
+        check(far.animated == 0 && far.instant == 0, "wait for actual decorated height");
+        far.layout.tail = far;
+        far.layout.decoratedBottom = 3780;
+        far.getViewTreeObserver().draw();
+        far.getViewTreeObserver().draw();
+        check(far.instant == 2928 && far.animated == 72 && far.getViewTreeObserver().listeners.isEmpty(),
+                "very tall tail including footer inset animates only the final 72dp once");
+        JumpList near = new JumpList();
+        near.layout.tail = near;
+        near.layout.decoratedBottom = 807;
+        check(new ChatBottomScroll(near).start() && near.instant == 0 && near.animated == 27
+                        && near.layout.index == -1, "nearby tail keeps the short native motion");
+        JumpList reverse = new JumpList();
+        reverse.layout.h = true;
+        new ChatBottomScroll(reverse).start();
+        check(reverse.layout.index == 0 && reverse.layout.offset == -72, "reverse list anchors from the bottom");
+        reverse.layout.tail = reverse;
+        reverse.layout.decoratedBottom = 852;
+        reverse.getViewTreeObserver().draw();
+        check(reverse.animated == 72 && reverse.instant == 0, "reverse list scrolls toward newer messages");
+        JumpList changed = new JumpList();
+        new ChatBottomScroll(changed).start();
+        changed.count++;
+        changed.getViewTreeObserver().draw();
+        check(changed.snapped == 50000, "new arrival during jump uses the latest adapter position");
+        JumpList interrupted = new JumpList();
+        ChatBottomScroll control = new ChatBottomScroll(interrupted);
+        control.start();
+        interrupted.state = 1;
+        interrupted.getViewTreeObserver().draw();
+        check(interrupted.snapped == -1 && interrupted.animated == 0, "a native drag takes priority");
+        control.start();
+        control.cancel();
+        check(interrupted.getViewTreeObserver().listeners.isEmpty(), "release removes the pending alignment");
+        interrupted.count = 0;
+        check(!control.start(), "empty history ignores the jump");
     }
 
     private static void check(boolean value, String message) {

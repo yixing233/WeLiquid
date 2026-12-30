@@ -76,6 +76,20 @@ public final class SystemBarsChecks {
             SystemBarsCoordinator.restore(window);
             eq(0xFF000000, wrapper.color, "restore original detail wrapper");
         }
+        Activity works = new com.tencent.mm.plugin.brandservice.ui.flutter.BizMyWorksFlutterViewActivity();
+        Window worksWindow = works.getWindow();
+        EdgeToEdgeWrapperLayout worksWrapper = new EdgeToEdgeWrapperLayout(works);
+        worksWrapper.id = android.R.id.content;
+        worksWrapper.background = new ColorDrawable(0xFF000000);
+        worksWindow.decor.addView(worksWrapper);
+        XposedBridge.call("onResume", works);
+        worksWindow.decor.observer.draw();
+        worksWindow.decor.drain();
+        eq(0xFFF7F7F7, worksWindow.getNavigationBarColor(), "Works gesture inset hides black backing");
+        worksWrapper.color = 0xFF000000;
+        worksWindow.decor.observer.draw();
+        eq(0xFFF7F7F7, worksWrapper.color, "Works Flutter repaint stays matched");
+        SystemBarsCoordinator.restore(worksWindow);
         int checks=0;
         Fixture f=new Fixture();ChatWindowInsetsCoordinator.acquire(f.activity,2);f.resume();
         eq(0,f.window.getNavigationBarColor(),"gesture Window transparent");checks++;

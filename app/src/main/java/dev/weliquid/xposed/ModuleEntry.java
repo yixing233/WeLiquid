@@ -24,6 +24,7 @@ public final class ModuleEntry extends XposedModule {
     @Override
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
         XposedBridge.attach(this);
+        if ("com.android.systemui".equals(Application.getProcessName())) return;
         try {
             Object hookEntry = Class.forName(HOOK_ENTRY, true, ModuleEntry.class.getClassLoader())
                     .getDeclaredConstructor().newInstance();
@@ -41,9 +42,14 @@ public final class ModuleEntry extends XposedModule {
 
     @Override
     public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
-        if (!(entry instanceof IXposedHookLoadPackage)) return;
         try {
             String packageName = (String) read(param, "getPackageName");
+            if ("com.android.systemui".equals(packageName) && packageName.equals(Application.getProcessName())
+                    && Boolean.TRUE.equals(read(param, "isFirstPackage"))) {
+                ShadeGestures.install((ClassLoader) read(param, "getClassLoader"));
+                return;
+            }
+            if (!(entry instanceof IXposedHookLoadPackage)) return;
             if (!HOST_PACKAGE.equals(packageName) || !Boolean.TRUE.equals(read(param, "isFirstPackage"))) return;
             XC_LoadPackage.LoadPackageParam load = new XC_LoadPackage.LoadPackageParam();
             load.packageName = packageName;

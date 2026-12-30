@@ -3,6 +3,8 @@ package dev.weliquid.feature;
 import android.app.Activity;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,6 +36,74 @@ public final class WallpaperChecks {
 
     static final class ConversationListView extends android.widget.ListView {
         ConversationListView(android.content.Context context) { super(context); }
+    }
+
+    private static ViewGroup loginBody(Activity owner) {
+        ViewGroup body = new ViewGroup(owner);
+        body.setId(0x7f0907e3);
+        View label = new android.widget.TextView(owner);
+        label.setId(0x7f0907ee);
+        View icon = new ImageView(owner);
+        icon.setId(0x7f0907e7);
+        body.addView(label);
+        body.addView(icon);
+        return body;
+    }
+
+    private static void loginBanner(Activity owner, ViewGroup list, ViewGroup header, WallpaperUnderlay wallpaper) {
+        ViewGroup other = new ViewGroup(owner);
+        other.setId(0x7f0907eb);
+        header.addView(other);
+        ViewGroup panel = new ViewGroup(owner);
+        panel.setId(other.getId());
+        ViewGroup body = loginBody(owner);
+        panel.addView(body);
+        header.addView(panel);
+        panel.height = body.height = 140;
+        header.height = 460;
+        check(DeviceLoginBanner.findContent(list, 1) == body, "tall combined header skips the unrelated tip with the same ID");
+        check(DeviceLoginBanner.findContent(list, 0) == null, "scrolled-out headers do not scan conversation rows");
+        panel.setVisibility(View.GONE);
+        check(DeviceLoginBanner.findContent(list, 1) == null, "hidden device panel releases the card");
+        panel.setVisibility(View.VISIBLE);
+
+        Drawable outer = new ColorDrawable(0xffededed), inner = new ColorDrawable(0xffffffff);
+        panel.setBackground(outer);
+        body.setBackground(inner);
+        wallpaper.onPreDraw();
+        check(panel.getBackground() != outer && body.getBackground() != inner, "wallpaper can claim both fills first");
+        Drawable surface = new Drawable();
+        DeviceLoginBanner card = new DeviceLoginBanner(panel, surface);
+        card.sync(body);
+        wallpaper.onPreDraw();
+        int writes = panel.backgroundWrites + body.backgroundWrites;
+        for (int i = 0; i < 120; i++) card.sync(body);
+        check(panel.getBackground() == surface && ((ColorDrawable) body.getBackground()).getColor() == 0
+                && writes == panel.backgroundWrites + body.backgroundWrites, "stable card needs no background writes");
+        card.restore();
+        check(panel.getBackground() == outer && body.getBackground() == inner, "restore original host fills after wallpaper handoff");
+
+        card.sync(body);
+        Drawable rebound = new Drawable();
+        panel.setBackground(rebound);
+        ColorDrawable recolored = (ColorDrawable) body.getBackground();
+        recolored.setColor(0xff334455);
+        card.sync(body);
+        check(panel.getBackground() == surface && ((ColorDrawable) body.getBackground()).getColor() == 0,
+                "reuse the same card after simultaneous outer replacement and inner recoloring");
+        body.setVisibility(View.GONE);
+        ViewGroup replacement = loginBody(owner);
+        panel.addView(replacement);
+        check(DeviceLoginBanner.findContent(list, 1) == replacement, "hidden old content does not mask a rebound device");
+        card.sync(replacement);
+        check(body.getBackground() == recolored && replacement.getBackground() != null, "restore old body and style the new one");
+        Drawable newest = new Drawable();
+        replacement.setBackground(newest);
+        card.restore();
+        check(panel.getBackground() == rebound && replacement.getBackground() == newest, "teardown preserves later native changes");
+        header.removeView(panel);
+        header.removeView(other);
+        check(DeviceLoginBanner.findContent(list, 1) == null, "logout removes the target");
     }
 
     public static void main(String[] args) throws Throwable {
@@ -102,6 +172,7 @@ public final class WallpaperChecks {
                 "wallpaper clears the list surface and preserves icons");
         check(header.getBackground() == pageFill && panel.getBackground() != pageFill,
                 "keep pull header opaque while clearing nested conversation panels");
+        loginBanner(launcher, homePager, header, (WallpaperUnderlay) homeOverlay);
         panel.setBackground(pageFill);
         ((WallpaperUnderlay) homeOverlay).onPreDraw();
         check(panel.getBackground() != pageFill && icon.getBackground() == pageFill,

@@ -68,7 +68,7 @@ public class WindowInsets {public int nav,ime,tap; public android.graphics.Inset
 "android/view/View.java": r'''package android.view;
 import android.content.Context; import android.graphics.*; import android.graphics.drawable.Drawable; import java.util.*;
 public class View implements ViewParent {
- public static final int VISIBLE=0,INVISIBLE=4,GONE=8,NO_ID=-1; private static int nextId=100;
+ public static final int VISIBLE=0,INVISIBLE=4,GONE=8,NO_ID=-1,LAYOUT_DIRECTION_RTL=1; public int getLayoutDirection(){return 0;} private static int nextId=100;
  private final Context context; ViewParent parent; ViewGroup.LayoutParams params; private boolean attached;
  public final List<OnAttachStateChangeListener> attachListeners=new ArrayList<>(); private final ViewTreeObserver observer=new ViewTreeObserver();
   private Drawable background; private ViewOutlineProvider outline; private boolean clip; private float elevation,translationX,translationY,alpha=1;
@@ -206,6 +206,10 @@ public class ChatGlassSurface extends android.graphics.drawable.Drawable {
  public static int blurRadiusDp(int value){return 8;}
  public static final java.util.List<Integer> drawnRegions=new java.util.ArrayList<>();
  public void drawRegion(android.graphics.Canvas canvas,int regionId){drawnRegions.add(regionId);draw(canvas);}
+ public boolean drawRow(android.graphics.Canvas canvas,Object... args){return false;}
+ public boolean drawToolbar(android.graphics.Canvas canvas,android.graphics.RectF[] chips,int count){return false;}
+ public void pinnedStack(float minBlur,Runnable redraw){}
+ public void pinnedSource(ChatGlassSurface owner){}
  public void configure(int color,float radius,float density,boolean dark,int mode,int blur){this.color=color;this.radius=radius;this.density=density;this.dark=dark;this.mode=mode;glassBlur=blur;}
  public void stop(){stops++;}
 }
@@ -438,6 +442,11 @@ public class TextView extends android.view.View {
 SOURCES["android/widget/LinearLayout.java"] = r'''package android.widget;
 public class LinearLayout extends android.view.ViewGroup {
  public static final int HORIZONTAL=0,VERTICAL=1;
+ public static class LayoutParams extends android.view.ViewGroup.MarginLayoutParams {
+  public LayoutParams(int w,int h){super(w,h);}
+  public LayoutParams(LayoutParams p){this(p.width,p.height);leftMargin=p.leftMargin;rightMargin=p.rightMargin;topMargin=p.topMargin;bottomMargin=p.bottomMargin;}
+  public void setMarginStart(int value){leftMargin=value;}public void setMarginEnd(int value){rightMargin=value;}
+ }
  private int orientation=VERTICAL;
  public LinearLayout(android.content.Context c){super(c);}
  public void setOrientation(int value){orientation=value;}
@@ -575,6 +584,9 @@ def main():
             classes = temp / variant / "classes"
             classes.mkdir(parents=True)
             variant_sources = dict(SOURCES)
+            variant_sources["dev/weliquid/feature/QuoteFooterMotion.java"] = (
+                "package dev.weliquid.feature; final class QuoteFooterMotion {"
+                "static float growth(android.view.View footer){return 1f;}static void position(android.view.View footer){}}")
             variant_sources["android/view/View.java"] = variant_sources["android/view/View.java"].replace(
                 "public boolean isClickable(){return clickable;}",
                 "public boolean isClickable(){return clickable;}public void invalidate(){outlines++;}"
@@ -604,7 +616,8 @@ def main():
                           FEATURE / "FloatingButtonPress.java",
                           FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
-                          FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java"]
+                          FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java",
+                          FEATURE / "ChatBottomScroll.java"]
             if variant == "pre-fix-observe":
                 current = real.read_text(encoding="utf-8")
                 start = current.index("    private static void observe(View footer) {")

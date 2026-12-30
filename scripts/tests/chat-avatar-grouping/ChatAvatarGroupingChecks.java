@@ -72,6 +72,7 @@ public final class ChatAvatarGroupingChecks {
         nativeStickerGeometry();
         groupShapesAndSpacing();
         paddedAvatarAlignment();
+        fallbackAvatarVisibility();
         Context context = new Context();
         ChattingRecyclerView list = new ChattingRecyclerView(context);
         r0 adapter = new r0();
@@ -162,6 +163,51 @@ public final class ChatAvatarGroupingChecks {
 
     private static e9 group(int type, long time, String from, String text) {
         return new e9(ROOM, 0, type, time, from, text);
+    }
+
+    private static void fallbackAvatarVisibility() throws Throwable {
+        Context context = new Context();
+        ChattingRecyclerView list = new ChattingRecyclerView(context);
+        r0 adapter = new r0();
+        adapter.items.addAll(List.of(group(3, 100, "a", ""), group(1, 200, "a", "")));
+        Row first = new Row(context, 0), second = new Row(context, 1);
+        first.avatar.setId(0x7f090faa);
+        first.size(100, 120, 0x7f090f51);
+        second.size(40, 52, 0x7f090f5b);
+        list.layout(0, 60, 360, 600);
+        list.addView(first);
+        list.addView(second);
+        list.setAdapter(adapter);
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        check(ChatAvatarGrouping.listAt(list, 30, 100, bounds) == list
+                        && ChatAvatarGrouping.listAt(list, 30, 20, bounds) == null
+                        && ChatAvatarGrouping.listAt(new View(context), 30, 100, bounds) == null,
+                "swipe hit testing only visits the visible list in the current window");
+        draw(list);
+        check(first.hidden(), "a generated avatar ID in the touch slot still groups");
+        second.time.setText("12:00");
+        second.time.setVisibility(View.VISIBLE);
+        draw(list);
+        check(first.avatar.getVisibility() == View.VISIBLE && first.aligned(),
+                "a time separator restores and aligns the fallback avatar");
+
+        second.time.setVisibility(View.GONE);
+        draw(list);
+        check(first.hidden(), "removing the separator groups the fallback avatar again");
+        first.avatar.layout(0, 0, 0, 0);
+        adapter.onViewRecycled(first.holder);
+        check(first.avatar.getVisibility() == View.VISIBLE, "recycling restores even a collapsed fallback avatar");
+
+        ImageView thumbnail = new ImageView(context);
+        thumbnail.layout(0, 0, 48, 48);
+        first.content.addView(thumbnail);
+        first.avatar.layout(0, 0, 48, 48);
+        first.avatar.setVisibility(View.INVISIBLE);
+        draw(list);
+        check(thumbnail.getVisibility() == View.VISIBLE && ChatMessageGrouping.position(first.bubble) == 0,
+                "a square body thumbnail cannot replace a host-hidden avatar");
+        list.dispatchDetach();
+        check(first.avatar.getVisibility() == View.INVISIBLE, "detach preserves host-hidden fallback avatars");
     }
 
     private static void mediaPlaceholderAlignment() throws Throwable {

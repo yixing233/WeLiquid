@@ -494,6 +494,11 @@ final class SystemBarsCoordinator {
         if (owned.isAttachedToWindow()) { owned.requestApplyInsets(); apply.run(); }
     }
 
+    static void refreshFoldedBottom(Window window, Activity activity) {
+        if (WexStore.INSTANCE.getBool(KEY_ENABLED, true)) matchNavigationBar(window, activity);
+        else restore(window);
+    }
+
     static void refreshBottom(Window window, Activity activity) {
         if (window != null && activity != null) matchNavigationBar(window, activity);
     }
@@ -508,13 +513,15 @@ final class SystemBarsCoordinator {
         }
         state.surface = pageColor(activity);
         state.momentsDetail = "com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI".equals(activity.getClass().getName());
-        if (ChatWindowInsetsCoordinator.isBottomOwned(window) && state.observer == null) {
+        state.works = "com.tencent.mm.plugin.brandservice.ui.flutter.BizMyWorksFlutterViewActivity".equals(activity.getClass().getName());
+        if (state.works) state.surface = SettingsTheme.isDark(activity) ? 0xFF191919 : 0xFFF7F7F7;
+        if ((state.works || ChatWindowInsetsCoordinator.isBottomOwned(window)) && state.observer == null) {
             final WeakReference<Window> owner = new WeakReference<>(window);
             state.observer = () -> {
                 Window current = owner.get();
-                if (current != null && ChatWindowInsetsCoordinator.isBottomOwned(current)) {
+                if (current != null) {
                     WindowState value = WINDOWS.get(current);
-                    if (value != null) applyNavigationBar(current, value);
+                    if (value != null && (value.works || ChatWindowInsetsCoordinator.isBottomOwned(current))) applyNavigationBar(current, value);
                 }
                 return true;
             };
@@ -532,7 +539,9 @@ final class SystemBarsCoordinator {
         // A transparent Window colour alone is not enough: gesture navigation has no tappable
         // buttons, and the EdgeToEdge wrapper draws its own strip from this same colour.
         // The Moments detail list ends above the navigation inset, exposing the black window backing.
-        boolean fillStrip = state.momentsDetail || (buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window));
+        // Works is Flutter: its surface ends at the safe area. Continue the page
+        // surface under the system handle instead of exposing the black backing.
+        boolean fillStrip = state.works || state.momentsDetail || (buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window));
         int color = fillStrip ? state.surface : Color.TRANSPARENT;
         if (state.applied) {
             if (window.getNavigationBarColor() != state.lastNavigation) state.navigation = window.getNavigationBarColor();
@@ -550,29 +559,53 @@ final class SystemBarsCoordinator {
             if (state.applied && current != state.lastAppearance) state.appearance = current;
             if (current != light) controller.setSystemBarsAppearance(light, mask);
         }
-        ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(decor);
-        for (int visited = 0; !queue.isEmpty() && visited < 192; visited++) {
-            View view = queue.removeFirst();
-            if (WRAPPER.equals(view.getClass().getName())) {
-                try {
-                    Object value = view.getClass().getMethod("getNavigationBarBackgroundColor").invoke(view);
-                    if (value instanceof Integer) {
-                        int current = (Integer) value;
-                        WrapperState wrapper = state.wrapperColors.get(view);
-                        if (wrapper == null) { wrapper = new WrapperState(current); state.wrapperColors.put(view, wrapper); }
-                        if (wrapper.applied && current != wrapper.last) wrapper.original = current;
-                        if (current != color) view.getClass().getMethod("setNavigationBarBackgroundColor", int.class).invoke(view, color);
-                        wrapper.last = color; wrapper.applied = true;
-                    }
-                } catch (ReflectiveOperationException ignored) { }
-            }
-            if (view instanceof ViewGroup) {
-                ViewGroup group = (ViewGroup) view;
-                for (int i = 0; i < group.getChildCount() && queue.size() < 192; i++) queue.addLast(group.getChildAt(i));
-            }
-        }
+        syncWrappers(decor, state, color);
         state.lastNavigation = color; state.lastContrast = buttons; state.lastAppearance = light;
         state.applied = true;
+    }
+
+    private static void syncWrappers(View decor, WindowState state, int color) {
+        // The normal WeChat window wraps all content just below DecorView. Recheck
+        // direct children for replacements, without traversing the entire chat.
+        boolean found = false;
+        if (decor instanceof ViewGroup root) {
+            for (int i = 0; i < root.getChildCount(); i++) {
+                View child = root.getChildAt(i);
+                if (WRAPPER.equals(child.getClass().getName())) {
+                    syncWrapper(child, state, color);
+                    found = true;
+                }
+            }
+        }
+        if (found) return;
+        ArrayDeque<View> queue = state.wrapperQueue;
+        queue.add(decor);
+        try {
+            for (int visited = 0; !queue.isEmpty() && visited < 192; visited++) {
+                View view = queue.removeFirst();
+                if (WRAPPER.equals(view.getClass().getName())) syncWrapper(view, state, color);
+                else if (view instanceof ViewGroup group) {
+                    for (int i = 0; i < group.getChildCount() && queue.size() < 192; i++) queue.addLast(group.getChildAt(i));
+                }
+            }
+        } finally { queue.clear(); }
+    }
+
+    private static void syncWrapper(View view, WindowState state, int color) {
+        try {
+            WrapperState wrapper = state.wrapperColors.get(view);
+            java.lang.reflect.Method getter = wrapper == null
+                    ? view.getClass().getMethod("getNavigationBarBackgroundColor") : wrapper.getter;
+            if (!(getter.invoke(view) instanceof Integer current)) return;
+            if (wrapper == null) {
+                wrapper = new WrapperState(current);
+                wrapper.getter = getter;
+                state.wrapperColors.put(view, wrapper);
+            }
+            if (wrapper.applied && current != wrapper.last) wrapper.original = current;
+            if (current != color) view.getClass().getMethod("setNavigationBarBackgroundColor", int.class).invoke(view, color);
+            wrapper.last = color; wrapper.applied = true;
+        } catch (ReflectiveOperationException ignored) { }
     }
 
     private static int pageColor(Activity activity) {
@@ -628,15 +661,17 @@ final class SystemBarsCoordinator {
     }
 
     private static final class WrapperState {
+        java.lang.reflect.Method getter;
         int original, last;
         boolean applied;
         WrapperState(int color) { original = color; }
     }
 
     private static final class WindowState {
+        final ArrayDeque<View> wrapperQueue = new ArrayDeque<>();
         final WeakHashMap<View, WrapperState> wrapperColors = new WeakHashMap<>();
         int navigation, divider, appearance, surface;
-        boolean contrast, applied, momentsDetail;
+        boolean contrast, applied, momentsDetail, works;
         int lastNavigation, lastAppearance;
         boolean lastContrast;
         android.view.ViewTreeObserver tree;

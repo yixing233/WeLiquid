@@ -13,6 +13,7 @@ import dev.weliquid.WexStore;
 
 /** 聊天气泡自定义背景/毛玻璃渲染 Hook 入口。 */
 public final class BubbleFeature {
+    private static final int MESSAGE_SHELL = 0x7f090f51;
     public static final BubbleFeature INSTANCE = new BubbleFeature();
 
     private static final String KEY_BUBBLE = "bubble_blur_radius";
@@ -49,7 +50,7 @@ public final class BubbleFeature {
             // XML sets the call background before its status label has been inflated.
             XposedBridge.hookMethod(XposedHelpers.findMethodExact(viewClass, "onFinishInflate"), new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.thisObject instanceof View view && view.getId() == 0x7f090f51)
+                    if (param.thisObject instanceof View view && view.getId() == MESSAGE_SHELL)
                         BubbleApply.onBackground(view);
                 }
             });

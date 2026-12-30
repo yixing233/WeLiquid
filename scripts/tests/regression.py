@@ -15,10 +15,36 @@ def read(relative):
     return (ROOT / relative).read_text(encoding="utf-8-sig")
 
 
+def settings_catalog_checks(spec):
+    def page(name):
+        return spec.split(f"private fun {name}Page(", 1)[1].split("\nprivate fun ", 1)[0]
+
+    overview = spec.split("private fun settingsGroups(", 1)[1].split("internal fun SettingsState.pageOf", 1)[0]
+    for name, keys in {
+        "messageActions": ("chat_swipe_quote", "chat_jump_to_bottom", "message_keep_recalled"),
+        "notificationReplies": ("notification_quick_reply", "notification_bubbles", "sampleMessage"),
+        "messageAppearance": ("chat_message_grouping_enabled", "chat_avatar_grouping_enabled", "chat_message_voice_enabled"),
+        "moments": ("top_moments_cards", "moments_cards_enabled"),
+        "conversationCards": ("conversation_cards_enabled", "device_card_enabled", "fold_card_enabled"),
+        "menu": ("delete_card_enabled", "chat_message_menu_glass_enabled", "forward_sheet_enabled", "sheet_glass_enabled"),
+    }.items():
+        assert overview.count(name + "Page(") == 1, name
+        for key in keys:
+            assert f'"{key}"' in page(name) and spec.count(f'"{key}"') == 1, key
+
+    catalog = spec.split("private val materialGroups =", 1)[1].split("private val materialTitles", 1)[0]
+    listed = re.findall(r'componentMaterialLink\("(\w+)"', catalog)
+    host = read("app/src/main/java/dev/weliquid/feature/GlassMaterialSettings.java")
+    components = re.findall(r'"(\w+)"', host.split("COMPONENTS = {", 1)[1].split("}", 1)[0])
+    assert sorted(listed) == sorted(components), "Missing or duplicate component material"
+    print(f"PASS: settings categories, unique controls and {len(listed)} component links")
+
+
 def static_checks():
     shell = read("app/src/main/java/dev/weliquid/feature/SettingsShell.java")
     model = read("app/src/main/java/dev/weliquid/feature/SettingsPanelModel.java")
     spec = read("app/src/main/java/dev/weliquid/compose/SettingsSpec.kt")
+    settings_catalog_checks(spec)
     # 首页新分组：用户分组/悬浮底栏/侧滑面板 开关接线
     for key in ["conversation_filter_enabled", "bottom_bar_enabled", "home_side_panel_enabled"]:
         assert 'flag("%s"' % key in model, key
@@ -75,7 +101,11 @@ def static_checks():
     # 关于页（日志/激活状态）已并入 M3 面板：默认开启、只读日志、不发起外链。
     assert 'flag("log_enabled", true)' in model
     assert "Uri.fromFile" not in model and "startActivity" not in model
-    assert "LogPreview.read" in model and "LOG_PATH" in model and "active()" in model
+    assert "LogPreview.read" in model and "LOG_PATH" in model
+    assert 'readers.put("activation", ignored -> FeatureBootstrap.isInitialized()' in model
+    notification = read("app/src/main/java/dev/weliquid/feature/NotificationReply.java")
+    assert "cancelAsUser" not in notification and "SelfProfile.wxid()" not in notification
+    assert "PendingIntent.FLAG_ONE_SHOT" in notification and "ReplyRoute.verify(intent)" in notification
     build = read("scripts/build.ps1")
     for token in [":app:verifyVendoredSources", ":app:assembleRelease", "verify_pure_apk.py",
                   "$env:ANDROID_HOME = $SDK", "$env:ANDROID_SDK_ROOT = $SDK", "-PmdlKeystore=",
@@ -116,7 +146,7 @@ def static_checks():
         assert legacy not in manifest, "standard 入口不再声明 legacy 元数据: " + legacy
     assert not (ROOT / "app/src/main/assets/xposed_init").exists(), "legacy assets/xposed_init 应已删除"
     assert read("app/src/main/resources/META-INF/xposed/java_init.list").split() == ["dev.weliquid.xposed.ModuleEntry"]
-    assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm"]
+    assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm", "com.android.systemui"]
     assert "staticScope=true" in read("app/src/main/resources/META-INF/xposed/module.prop").split()
     hook_entry = read("app/src/main/java/dev/weliquid/xposed/HookEntry.java")
     assert "de.robv.android.xposed" not in hook_entry
@@ -365,6 +395,12 @@ def runtime_checks(jdk):
              ROOT / "app/src/main/java/dev/weliquid/feature/LogPreview.java",
              ROOT / "scripts/tests/RegressionChecks.java"])
         run([jdk / "bin/java.exe", "-cp", out, "RegressionChecks", tmp])
+        routes = tmp / "reply-route"
+        routes.mkdir()
+        run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", routes,
+             ROOT / "app/src/main/java/dev/weliquid/feature/ReplyRoute.java",
+             *sorted((ROOT / "scripts/tests/reply-route").rglob("*.java"))])
+        run([jdk / "bin/java.exe", "-cp", routes, "dev.weliquid.feature.ReplyRouteChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
              ROOT / "scripts/tests/android/content/Context.java",
              ROOT / "scripts/tests/android/content/ContextWrapper.java",

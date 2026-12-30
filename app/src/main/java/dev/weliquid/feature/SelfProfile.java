@@ -87,7 +87,18 @@ public final class SelfProfile {
                 && account.equals(confirmedAccount) && HostDatabaseBridge.isReady();
     }
 
-    private static String accountFromPreferences(){Context context=application;if(context==null)context=ConversationStorageBridge.currentApplication();if(context==null)return "";application=context.getApplicationContext();try{return context.getSharedPreferences("com.tencent.mm_preferences",Context.MODE_PRIVATE).getString("login_weixin_username","");}catch(Throwable error){return "";}}
+    // Notification delivery must observe sign-out and account switches even when both profile UIs are off.
+    static String accountFromPreferences() {
+        Context context = application;
+        if (context == null) context = ConversationStorageBridge.currentApplication();
+        if (context == null) return "";
+        application = context.getApplicationContext();
+        try {
+            String login = context.getSharedPreferences("com.tencent.mm_preferences", Context.MODE_PRIVATE)
+                    .getString("login_weixin_username", "");
+            return login == null ? "" : login.trim();
+        } catch (RuntimeException unavailable) { return ""; }
+    }
 
     public static String wxid() { return wxid; }
     public static String nickname() { return nickname; }

@@ -35,6 +35,7 @@ public final class ChatHeaderToolbarChecks {
 
     public static void main(String[] args) throws Throwable {
         String variant = args[0];
+        if ("present".equals(variant)) loadingIndicators();
         if ("separated-geometry".equals(variant)) {
             check(FloatingChatHeaderFeature.enabled() && FloatingChatHeaderFeature.separatedStyle(),
                     "chat uses the split header when no preference is saved");
@@ -105,6 +106,27 @@ public final class ChatHeaderToolbarChecks {
                 return;
             }
         }
+
+        LauncherUI callActivity = new LauncherUI();
+        ViewGroup callFooter = root(callActivity);
+        callFooter.attach();
+        var calls = new java.util.HashMap<String, Runnable>();
+        int[] launches = {0};
+        calls.put("视频通话", () -> launches[0]++);
+        for (String kind : new String[]{"语音通话", "视频通话"}) {
+            ChatToolbarFeature.resolveTool(calls, kind, callFooter).run();
+            check(ChatToolbarFeature.claimCall(new LauncherUI()) == null, "ignore unrelated window");
+            var choice = ChatToolbarFeature.claimCall(callActivity);
+            check(choice != null && kind.equals(choice.label()), "shared panel retains call type");
+            check(ChatToolbarFeature.claimCall(callActivity) == null, "call selection consumed once");
+        }
+        check(launches[0] == 2, "one launch per tap");
+        calls.put("语音通话", () -> launches[0] += 10);
+        ChatToolbarFeature.resolveTool(calls, "语音通话", callFooter).run();
+        check(launches[0] == 12 && ChatToolbarFeature.claimCall(callActivity) == null, "dedicated voice action");
+        calls.remove("视频通话");
+        check(ChatToolbarFeature.resolveTool(calls, "视频通话", callFooter) == null, "never substitute voice for video");
+        Handler.drain();
 
         // Trees already attached before feature init: neither constructor nor attach
         // callback observed them. Embedded Launcher has a separate home actionbar.
@@ -253,7 +275,7 @@ public final class ChatHeaderToolbarChecks {
             // SeparatedState fields are package-private in the real style and absent in
             // the compiled double; resolve the decorator reflectively in both builds.
             View decoration = decorationOf(state);
-            check(decoration.getLayerType() == View.LAYER_TYPE_HARDWARE, "decoration uses the hardware glass layer mode " + mode);
+            check(decoration.getLayerType() == View.LAYER_TYPE_NONE, "no extra offscreen layer around filtered pills in mode " + mode);
             // Draw once: shadow pass then fill pass record the round-rect pills.
             ViewGroup layer = (ViewGroup) decoration.getParent();
             ViewGroup.MarginLayoutParams layerParams = (ViewGroup.MarginLayoutParams) layer.getLayoutParams();
@@ -935,7 +957,7 @@ public final class ChatHeaderToolbarChecks {
             check(ProgressiveTopBlur.lastWidth == hostW,
                     "full-width band: width spans full host width got " + ProgressiveTopBlur.lastWidth + " expected " + hostW);
             check(ProgressiveTopBlur.lastLeft >= 0 && ProgressiveTopBlur.lastLeft + ProgressiveTopBlur.lastWidth <= decoration.getWidth(),
-                    "full-width band: band fits cleanly inside decoration hardware layer got "
+                    "full-width band: band fits cleanly inside decoration bounds got "
                             + ProgressiveTopBlur.lastLeft + ".." + (ProgressiveTopBlur.lastLeft + ProgressiveTopBlur.lastWidth)
                             + " layerW=" + decoration.getWidth());
             restore.invoke(null, state);
@@ -1019,6 +1041,21 @@ public final class ChatHeaderToolbarChecks {
                             + (ProgressiveTopBlur.lastBottom - ProgressiveTopBlur.lastTop));
             check(sheet.getClipToOutline() && sheet.getClipChildren(),
                     "half-screen sheet: preserves sheet rounded clipToOutline and clipChildren");
+            apply.invoke(null, header, state, corner, gap, elevation, chatLayout);
+            int idle = decoration.invalidations;
+            for (int i = 0; i < 10; i++) apply.invoke(null, header, state, corner, gap, elevation, chatLayout);
+            check(decoration.invalidations == idle, "stable header geometry does not schedule another draw");
+            ViewGroup rows = new RelativeLayout(activity);
+            View row = new View(activity);
+            rows.addView(row, new ViewGroup.LayoutParams(100, 60));
+            FloatingHeaderStyle.SeparatedState split = (FloatingHeaderStyle.SeparatedState) state;
+            split.trackScroll(rows);
+            int refreshes = ChatGlassSurface.refreshes;
+            split.trackScroll(rows);
+            row.setTranslationY(-5f);
+            split.trackScroll(rows);
+            split.trackScroll(rows);
+            check(ChatGlassSurface.refreshes == refreshes + 1, "one refresh for one list movement");
             android.graphics.Path clip = ProgressiveTopBlur.lastClip;
             check(clip != null && canvas.activeClip == null && clip.bounds.top + decAt[1] == 600
                             && clip.bounds.left + decAt[0] == 0 && clip.bounds.width() == 1200,
@@ -1104,6 +1141,16 @@ public final class ChatHeaderToolbarChecks {
                 "applyTopEdgeToEdge zeroes intermediate ancestor paddingTop");
         check(chatMargin.topMargin == 0, "applyTopEdgeToEdge zeroes ChattingUILayout topMargin");
         check(content.getPaddingTop() == 10, "applyTopEdgeToEdge stops before #content");
+        android.view.Window window = mainUi.getWindow();
+        int statusWrites = window.statusWrites, appearanceWrites = window.insetsController.writes;
+        for (int i = 0; i < 120; i++) topState = applyTopEdge.invoke(null, chatLayout, mainUi, topState);
+        check(window.statusWrites == statusWrites && window.insetsController.writes == appearanceWrites,
+                "stationary frames never rewrite the status bar");
+        window.statusBarColor = 0xff123456;
+        window.insetsController.appearance ^= 16;
+        topState = applyTopEdge.invoke(null, chatLayout, mainUi, topState);
+        check(window.statusWrites == statusWrites + 1 && window.insetsController.writes == appearanceWrites + 1,
+                "reassert both settings once if the host overwrites them");
 
         // Host rewrites paddingTop & topMargin on next layout pass -> re-zeroed on re-apply.
         host.setPadding(0, 144, 0, 0);
@@ -1327,6 +1374,44 @@ public final class ChatHeaderToolbarChecks {
         stop(activity);
     }
 
+    private static void loadingIndicators() {
+        LauncherUI activity = new LauncherUI();
+        com.tencent.mm.ui.chatting.view.MMChattingListView host =
+                new com.tencent.mm.ui.chatting.view.MMChattingListView(activity);
+        android.widget.LinearLayout before = new android.widget.LinearLayout(activity);
+        android.widget.LinearLayout after = new android.widget.LinearLayout(activity);
+        ViewGroup list = new ViewGroup(activity);
+        android.widget.ProgressBar top = new android.widget.ProgressBar(activity);
+        android.widget.ProgressBar bottom = new android.widget.ProgressBar(activity);
+        android.widget.ProgressBar transfer = new android.widget.ProgressBar(activity);
+        android.widget.ProgressBar determinate = new android.widget.ProgressBar(activity);
+        determinate.spinning = false;
+        host.addView(before); host.addView(list); host.addView(after);
+        before.addView(top); before.addView(determinate); after.addView(bottom); list.addView(transfer);
+        host.attach(); host.layout(0,0,400,800);
+        before.layout(0,0,400,60); after.layout(0,860,400,920);
+        top.layout(0,0,60,60); bottom.layout(0,0,60,60);
+        transfer.layout(0,-60,60,0); determinate.layout(0,0,60,60);
+        host.scrollY = 60;
+        FloatingChatHeaderFeature.LoadingIndicators indicators = new FloatingChatHeaderFeature.LoadingIndicators();
+        for (int i=0;i<120;i++) indicators.sync(list);
+        check(!top.indicator.visible && !bottom.indicator.visible && top.changes==1 && bottom.changes==1,
+                "parked loaders stop once without a frame loop");
+        check(top.getVisibility()==View.VISIBLE && top.getHeight()==60 && transfer.changes==0 && determinate.changes==0,
+                "native layout, transfer progress and determinate indicators are untouched");
+        host.scrollY = 59; indicators.sync(list);
+        check(top.indicator.visible && !bottom.indicator.visible, "one pixel of pull reveals and resumes top spinner");
+        host.scrollY = 61; indicators.sync(list);
+        check(!top.indicator.visible && bottom.indicator.visible, "bottom spinner resumes on pull up");
+        top.indicator.visible=true; indicators.sync(list);
+        check(!top.indicator.visible, "window resume cannot leave a parked spinner ticking");
+        before.setTranslationY(2); indicators.sync(list);
+        check(top.indicator.visible, "native pull translation is included");
+        before.setTranslationY(0); indicators.sync(list);
+        indicators.restore();
+        check(top.indicator.visible && bottom.indicator.visible, "feature release restores animation ownership");
+    }
+
     private static void pinnedCardGeometry() throws Throwable {
         flags(true, false);
         LauncherUI activity = new LauncherUI(); root(activity).attach();
@@ -1413,7 +1498,23 @@ public final class ChatHeaderToolbarChecks {
         check(panel.getVisibility() == View.VISIBLE && item.getVisibility() == View.VISIBLE,
                 "only the structural scrim is hidden, never the card body or its rows");
         check(list.getPaddingTop() == 92, "pinned card adds header64 and gap8 to native list padding20");
+        View firstExtra = new View(activity), secondExtra = new View(activity);
+        chat.layout.addView(firstExtra, margin(1,2,3,4));
+        chat.layout.addView(secondExtra, margin(5,6,7,8));
+        chat.layout.getViewTreeObserver().draw();
+        int firstWrites = firstExtra.layouts, secondWrites = secondExtra.layouts;
+        ViewGroup.MarginLayoutParams firstParams = (ViewGroup.MarginLayoutParams) firstExtra.getLayoutParams();
+        ViewGroup.MarginLayoutParams secondParams = (ViewGroup.MarginLayoutParams) secondExtra.getLayoutParams();
+        int stableTop = firstParams.topMargin;
         for(int i=0;i<4;i++) chat.layout.getViewTreeObserver().draw();
+        check(firstWrites == firstExtra.layouts && secondWrites == secondExtra.layouts,
+                "stable extra cards never schedule another layout");
+        check(stableTop > secondParams.topMargin && secondParams.topMargin == 8,
+                "stable first card still consumes header inset");
+        firstParams.topMargin++;
+        chat.layout.getViewTreeObserver().draw();
+        check(firstExtra.layouts == firstWrites + 1 && firstParams.topMargin == stableTop
+                        && secondExtra.layouts == secondWrites, "only rewritten extra margin is repaired");
         check(list.getPaddingTop() == 92, "stable frames do not accumulate our list inset");
         wrapper.layout(0,0,376,64); panel.layout(0,6,376,46);
         chat.layout.getViewTreeObserver().draw();
@@ -2031,7 +2132,7 @@ public final class ChatHeaderToolbarChecks {
     }
     private static LinearLayout input(Context activity) {LinearLayout host=new LinearLayout(activity);host.setOrientation(LinearLayout.VERTICAL);EditText editable=new EditText(activity);editable.setText("secret-chat-body");host.addView(editable);return host;}
     private static View findHeader(View layout,Activity activity)throws Exception {Method m=FloatingChatHeaderFeature.class.getDeclaredMethod("findHeader",View.class,Activity.class);m.setAccessible(true);return (View)m.invoke(null,layout,activity);}
-    /** The separated decorator is the software-layer child of SeparatedState.layer. */
+    /** The separated decorator is the only child of SeparatedState.layer. */
     private static View decorationOf(Object state) throws Exception {
         java.lang.reflect.Field layerField = state.getClass().getDeclaredField("layer");
         layerField.setAccessible(true);
@@ -2041,8 +2142,8 @@ public final class ChatHeaderToolbarChecks {
         if (layer.getChildCount() != 1)
             throw new AssertionError("separated layer child count=" + layer.getChildCount());
         View decoration = layer.getChildAt(0);
-        if (decoration.getLayerType() != View.LAYER_TYPE_HARDWARE)
-            throw new AssertionError("separated decoration is not a hardware glass layer");
+        if (decoration.getLayerType() != View.LAYER_TYPE_NONE)
+            throw new AssertionError("separated decoration must draw directly into the window canvas");
         return decoration;
     }
     private static int countToolbar(View root){int count=TOOLBAR.equals(root.getTag())?1:0;if(root instanceof ViewGroup)for(View v:((ViewGroup)root).children)count+=countToolbar(v);return count;}

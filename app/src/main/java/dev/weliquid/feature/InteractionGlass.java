@@ -23,6 +23,7 @@ import dev.weliquid.xposed.XposedBridge;
 
 /** Decoration only. WeChat owns all button listeners, text editing and panel transitions. */
 final class InteractionGlass {
+    private static final int TIMELINE_LIST = 0x7f09389d;
     private static final String SNS = "com.tencent.mm.plugin.sns.ui.";
     private static final String DETAIL = SNS + "SnsCommentDetailUI";
     // WeChat 8.0.76 uses the same menu ID in timeline rows and standalone popups.
@@ -31,6 +32,43 @@ final class InteractionGlass {
     private static final WeakHashMap<View, Boolean> watched = new WeakHashMap<>();
 
     private InteractionGlass() { }
+
+    private static void selectCall(View root, Activity activity, ChatToolbarFeature.CallChoice call) {
+        root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (!root.isAttachedToWindow() || !call.valid(activity)) return true;
+                View[] options = new View[2];
+                if (!collectCalls(root, options) || options[0] == null || options[1] == null) return true;
+                View target = options["视频通话".equals(call.label()) ? 0 : 1];
+                for (View v = target; v != null && v != root && v.isEnabled();
+                        v = v.getParent() instanceof View parent ? parent : null) {
+                    if (v.hasOnClickListeners()) return !v.performClick();
+                    if (v.getParent() instanceof android.widget.AdapterView<?> list) {
+                        int pos = list.getPositionForView(v);
+                        if (pos < 0 || pos >= list.getCount()) break;
+                        return !list.performItemClick(v, pos, list.getItemIdAtPosition(pos));
+                    }
+                }
+                return true;
+            }
+        });
+    }
+
+    private static boolean collectCalls(View view, View[] options) {
+        if (view.getVisibility() != View.VISIBLE) return true;
+        if (view instanceof android.widget.TextView text) {
+            String label = text.getText().toString().trim();
+            if (label.isEmpty() || "取消".equals(label)) return true;
+            int index = "视频通话".equals(label) ? 0 : "语音通话".equals(label) ? 1 : -1;
+            if (index < 0 || options[index] != null) return false;
+            options[index] = view;
+        } else if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++)
+                if (!collectCalls(group.getChildAt(i), options)) return false;
+        }
+        return true;
+    }
 
     static boolean menus, motion, deletion, forwarding;
     static void refresh() {
@@ -80,6 +118,8 @@ final class InteractionGlass {
                 if (activity == null || activity.getWindow() == null) return;
                 android.view.Window host = activity.getWindow();
                 View source = host.getDecorView();
+                var call = ChatToolbarFeature.claimCall(activity);
+                if (call != null) selectCall(content, activity, call);
                 boolean sns = moments(activity);
                 Dialog dialog = param.thisObject instanceof Dialog owner ? owner : null;
                 if (dialog != null) {
@@ -237,7 +277,6 @@ final class InteractionGlass {
         final View decor;
         final boolean detail;
         final ColorDrawable gap = new ColorDrawable();
-        final int[] position = new int[2];
         View bar;
         boolean filling;
 
@@ -272,7 +311,7 @@ final class InteractionGlass {
 
         private void findMenus(View view) {
             if (!(view instanceof ViewGroup group) || view.getVisibility() != View.VISIBLE) return;
-            if (!detail && (view.getId() == 0x7f09389d || view instanceof android.widget.ListView
+            if (!detail && (view.getId() == TIMELINE_LIST || view instanceof android.widget.ListView
                     && view.getWidth() >= decor.getWidth() * .9f && view.getHeight() >= decor.getHeight() * .5f))
                 FeedCards.watch(group, true);
             if (view.getId() == MENU) {
@@ -282,6 +321,27 @@ final class InteractionGlass {
             for (int i = 0; i < group.getChildCount(); i++) findMenus(group.getChildAt(i));
         }
 
+        // The detail scroller moves the composer, but its clipped viewport and the
+        // reserve below it stay put. Walk layout coordinates, ignoring scrollY and
+        // transient translations. A full-page clipping parent can end before BAR.
+        private int detailBottom(int bottom, int limit) {
+            int edge = bar.getHeight();
+            int viewport = Integer.MAX_VALUE;
+            for (View v = bar; v != decor; ) {
+                if (!(v.getParent() instanceof ViewGroup parent)) return bottom;
+                edge += v.getTop();
+                if (viewport != Integer.MAX_VALUE) viewport += v.getTop();
+                if (parent != decor && parent.getClipChildren()
+                        && parent.getHeight() > decor.getHeight() / 2
+                        && parent.getWidth() >= decor.getWidth() * .9f) {
+                    viewport = Math.min(viewport, parent.getHeight());
+                }
+                v = parent;
+            }
+            if (viewport < bottom && viewport >= bottom - limit) return viewport;
+            return edge;
+        }
+
         @Override public boolean onPreDraw() {
             WindowInsets insets = decor.getRootWindowInsets();
             if (bar == null || !bar.isShown() || !bar.isAttachedToWindow() || insets == null
@@ -289,12 +349,12 @@ final class InteractionGlass {
                 clearGap();
                 return true;
             }
-            bar.getLocationInWindow(position);
-            int top = position[1] + bar.getHeight();
             int bottom = decor.getHeight() - insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+            int limit = Math.round(80f * decor.getResources().getDisplayMetrics().density);
+            int top = detailBottom(bottom, limit);
             // Only fill the short, empty keyboard reserve between the composer and system strip.
             // A raised emoji/photo panel owns its own space.
-            if (top <= 0 || bottom <= top || bottom - top > 80f * decor.getResources().getDisplayMetrics().density) {
+            if (top <= 0 || bottom <= top || bottom - top > limit) {
                 clearGap();
                 return true;
             }
@@ -303,7 +363,9 @@ final class InteractionGlass {
                 decor.getOverlay().add(gap);
                 filling = true;
             }
-            gap.setBounds(0, top, decor.getWidth(), bottom);
+            android.graphics.Rect bounds = gap.getBounds();
+            if (bounds.top != top || bounds.bottom != bottom || bounds.right != decor.getWidth())
+                gap.setBounds(0, top, decor.getWidth(), bottom);
             return true;
         }
 

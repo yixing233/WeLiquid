@@ -124,8 +124,8 @@ public final class SettingsShell {
             toast(activity, "请先同意并开启联网天气与定位");
             return;
         }
-        if (activity.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") != 0
-                && activity.checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") != 0) {
+        if (activity.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && activity.checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             toast(activity, "请先在系统设置中授予微信定位权限，再更新定位");
             return;
         }

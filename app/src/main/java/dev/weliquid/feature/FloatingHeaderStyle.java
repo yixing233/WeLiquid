@@ -94,8 +94,11 @@ final class FloatingHeaderStyle {
             GradientDrawable surface = new GradientDrawable(); surface.setColor(color);
             surface.setCornerRadius(radius); view.setBackground(surface);
         }
-        view.setOutlineProvider(state.owned); view.setClipToOutline(true);
-        view.setStateListAnimator(null); view.setElevation(elevationDp * view.getResources().getDisplayMetrics().density);
+        if (view.getOutlineProvider() != state.owned) view.setOutlineProvider(state.owned);
+        if (!view.getClipToOutline()) view.setClipToOutline(true);
+        if (view.getStateListAnimator() != null) view.setStateListAnimator(null);
+        float elevation = elevationDp * density;
+        if (view.getElevation() != elevation) view.setElevation(elevation);
         return state;
     }
 
@@ -144,7 +147,23 @@ final class FloatingHeaderStyle {
         final java.util.Map<ViewGroup, ClipState> menuClips = new java.util.IdentityHashMap<>();
         final int[] iconRootOrigin = new int[2], iconAt = new int[2];
         final android.graphics.RectF badgeIconRect = new android.graphics.RectF();
-        int geometryLogs; String geometrySignature;
+        int geometryLogs;
+        final android.graphics.RectF layerBounds = new android.graphics.RectF();
+        private WeakReference<View> firstRow = new WeakReference<>(null);
+        private int rowCount;
+        private float firstY;
+
+        // RecyclerView offsets its children without changing the chat layout's scrollY.
+        void trackScroll(View list) {
+            int count = list instanceof ViewGroup ? ((ViewGroup) list).getChildCount() : 0;
+            View first = count == 0 ? null : ((ViewGroup) list).getChildAt(0);
+            float y = first == null ? 0 : first.getTop() + first.getTranslationY();
+            if (firstRow.get() == first && rowCount == count && firstY == y) return;
+            if (firstRow.get() != first) firstRow = new WeakReference<>(first);
+            rowCount = count;
+            firstY = y;
+            (decoration.bandBackdrop == null ? decoration.glass : decoration.bandBackdrop).refresh();
+        }
         SeparatedState(View h, RelativeLayout r, FrameLayout l, SeparatedDecoration d, List<Visual> v){
             header=h;root=r;layer=l;decoration=d;visuals=v;
             DECORATIONS.put(r, new WeakReference<>(d));
@@ -1099,7 +1118,12 @@ final class FloatingHeaderStyle {
                 && state.decoration.titleHost.getParent() == state.root
                 && state.decoration.menuHost.getParent() == state.root) {
             removeShadowLayers(headerParent, header, state.layer);
-            if (backdrop != null) state.decoration.backdropRef = new WeakReference<>(backdrop);
+            if (backdrop != null && state.decoration.backdropRef.get() != backdrop) {
+                state.decoration.backdropRef = new WeakReference<>(backdrop);
+                state.decoration.glass.backdrop(backdrop, backdrop);
+                if (state.decoration.bandBackdrop != null) state.decoration.bandBackdrop.backdrop(backdrop, backdrop);
+                state.decoration.invalidate();
+            }
             // WeKit re-neutralizes the host card visuals every frame (applyCard may have
             // re-fit a full-width white card onto the header between frames); without this
             // the stale card paints behind the three pills as a white bar.
@@ -1140,7 +1164,6 @@ final class FloatingHeaderStyle {
         decoration.backdropRef = new WeakReference<>(backdrop);
         if (backdrop != null) {
             decoration.glass.backdrop(backdrop, backdrop);
-            decoration.bandBackdrop.backdrop(backdrop, backdrop);
         }
         layer.addView(decoration, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         SeparatedState next = new SeparatedState(header, root, layer, decoration, visuals);
@@ -1250,9 +1273,10 @@ final class FloatingHeaderStyle {
         int left=(int)Math.floor(painted.left)-shadowPadding, top=(int)Math.floor(painted.top)-shadowPadding;
         int right=(int)Math.ceil(painted.right)+shadowPadding, bottom=(int)Math.ceil(painted.bottom)+shadowPadding;
         state.decoration.offsetX=-left;state.decoration.offsetY=-top;
-        String signature = left+"x"+top+"x"+right+"x"+bottom;
-        if (!signature.equals(state.geometrySignature) && state.geometryLogs++ < 6) {
-            state.geometrySignature = signature;
+        if (state.geometryLogs < 6 && (state.layerBounds.left != left || state.layerBounds.top != top
+                || state.layerBounds.right != right || state.layerBounds.bottom != bottom)) {
+            state.geometryLogs++;
+            state.layerBounds.set(left, top, right, bottom);
             dev.weliquid.xposed.XposedBridge.log("WEX: 悬浮顶栏: stage=split-geometry"
                     + " root=" + state.root.getWidth() + "x" + state.root.getHeight()
                     + " canvas=" + left + "," + top + "," + right + "," + bottom
@@ -1285,15 +1309,20 @@ final class FloatingHeaderStyle {
         // ActionBarOverlayLayout measures only its native content and action bar. A
         // sibling decoration otherwise stays 0x0 on notification entry even with valid
         // LayoutParams. Size our own layer before drawing, using the live title origin.
-        state.layer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         int x = layerLeft + parent.getPaddingLeft(), y = layerTop + parent.getPaddingTop();
-        state.layer.layout(x, y, x + width, y + height);
+        if (state.layer.isLayoutRequested() || state.layer.getMeasuredWidth() != width
+                || state.layer.getMeasuredHeight() != height || state.layer.getWidth() != width
+                || state.layer.getHeight() != height || state.layer.getLeft() != x || state.layer.getTop() != y) {
+            state.layer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            state.layer.layout(x, y, x + width, y + height);
+        }
         android.graphics.RectF shadow=new android.graphics.RectF(rootOrigin[0]+left,rootOrigin[1]+top,rootOrigin[0]+right,rootOrigin[1]+bottom);
         View clipStop = insetSheet && parent != null && parent.getHeight() > Math.max(1, state.header.getHeight()) * 2 ? parent : null;
         state.syncClips(clipStop);
         for(ClipState clip:state.clips)clip.apply(shadow);
         state.decoration.geometry();
+        state.decoration.checkGeometry(rootOrigin, bandLeft, bandRight, bandTop, bandBottom, insetSheet);
         state.alignMenuIcons();
         android.graphics.RectF pill = state.decoration.title;
         float shift = pill.isEmpty() ? 0f : pill.centerX() - state.root.getWidth() / 2f;
@@ -1310,7 +1339,7 @@ final class FloatingHeaderStyle {
         DECORATIONS.remove(state.root);
         try {
             state.decoration.glass.stop();
-            state.decoration.bandBackdrop.stop();
+            if (state.decoration.bandBackdrop != null) state.decoration.bandBackdrop.stop();
             state.decoration.band.release();
             state.decoration.leftShadow.release();
             state.decoration.titleShadow.release();
@@ -1378,7 +1407,7 @@ final class FloatingHeaderStyle {
     private static final class SeparatedDecoration extends View {
         final RelativeLayout root; final android.graphics.Paint stroke=new android.graphics.Paint(1);
         final ChatGlassSurface glass=new ChatGlassSurface(this).material("chat_header");
-        final ChatGlassSurface bandBackdrop=new ChatGlassSurface(this);
+        ChatGlassSurface bandBackdrop;
         final ProgressiveTopBlur band=new ProgressiveTopBlur();
         final LiquidGlassDecoration leftShadow=new LiquidGlassDecoration(), titleShadow=new LiquidGlassDecoration();
         final List<LiquidGlassDecoration> rightShadows = new ArrayList<>();
@@ -1403,8 +1432,60 @@ final class FloatingHeaderStyle {
         final Outline sheetOutline = new Outline();
         final int[] rootAt = new int[2], selfAt = new int[2], hostAt = new int[2];
         boolean insetSheet;
-        SeparatedDecoration(android.content.Context context,RelativeLayout root,View[] parts){super(context);this.root=root;setLayerType(LAYER_TYPE_HARDWARE,null);setClickable(false);backHost=parts[0];titleHost=parts[1];menuHost=parts[2];stroke.setStyle(android.graphics.Paint.Style.STROKE);}
-        void update(int c,int g,int e,int padding){corner=c;gap=g;elevation=e;shadowPadding=padding;invalidate();}
+        SeparatedDecoration(android.content.Context context, RelativeLayout root, View[] parts) {
+            super(context);
+            // The gradient and lenses already own filtered RenderNodes. Let HWUI
+            // composite them directly instead of flattening the full header again.
+            this.root = root;
+            setClickable(false);
+            backHost = parts[0]; titleHost = parts[1]; menuHost = parts[2];
+            stroke.setStyle(android.graphics.Paint.Style.STROKE);
+        }
+        private long materialRevision = -1;
+        private final android.graphics.RectF lastLeft = new android.graphics.RectF(), lastTitle = new android.graphics.RectF();
+        private final List<android.graphics.RectF> lastButtons = new ArrayList<>();
+        private final android.graphics.RectF lastBand = new android.graphics.RectF();
+        private int lastX, lastY, lastOffsetX, lastOffsetY;
+        private boolean lastSheet;
+        void update(int c,int g,int e,int padding){
+            long revision = GlassMaterialSettings.revision();
+            if (corner == c && gap == g && elevation == e && shadowPadding == padding && materialRevision == revision) return;
+            corner=c;gap=g;elevation=e;shadowPadding=padding;materialRevision=revision;invalidate();
+        }
+        private static boolean changed(android.graphics.RectF old, android.graphics.RectF next) {
+            if (old.left == next.left && old.top == next.top && old.right == next.right && old.bottom == next.bottom) return false;
+            old.set(next);
+            return true;
+        }
+        void checkGeometry(int[] origin, int l, int r, int t, int b, boolean sheet) {
+            // Store root-relative bounds. onDraw offsets the live rects into layer coordinates.
+            boolean dirty = lastX != origin[0] || lastY != origin[1] || lastOffsetX != offsetX || lastOffsetY != offsetY
+                    || lastBand.left != l || lastBand.right != r || lastBand.top != t || lastBand.bottom != b
+                    || lastSheet != sheet || lastButtons.size() != rightButtons.size();
+            lastX = origin[0]; lastY = origin[1]; lastOffsetX = offsetX; lastOffsetY = offsetY;
+            lastBand.set(l, t, r, b); lastSheet = sheet;
+            dirty |= changed(lastLeft, left);
+            dirty |= changed(lastTitle, title);
+            while (lastButtons.size() > rightButtons.size()) lastButtons.remove(lastButtons.size() - 1);
+            for (int i = 0; i < rightButtons.size(); i++) {
+                if (i == lastButtons.size()) lastButtons.add(new android.graphics.RectF());
+                dirty |= changed(lastButtons.get(i), rightButtons.get(i));
+            }
+            if (dirty) invalidate();
+        }
+        private ChatGlassSurface bandSource(int material) {
+            if (material != ChatGlassSurface.PLAIN) {
+                if (bandBackdrop != null) { bandBackdrop.stop(); bandBackdrop = null; }
+                return glass;
+            }
+            // Plain pills stop their sampler, but the gradient still needs a live backdrop.
+            if (bandBackdrop == null) {
+                bandBackdrop = new ChatGlassSurface(this);
+                View backdrop = backdropRef.get();
+                if (backdrop != null) bandBackdrop.backdrop(backdrop, backdrop);
+            }
+            return bandBackdrop;
+        }
         /** WeKit strokes pills 1dp 0x24FFFFFF in dark mode only; light mode keeps shadow-only definition. */
         void stroke(float density,boolean dark){float width=dark?Math.max(1f,density):0f;int color=0x24FFFFFF;if(strokeWidth!=width||strokeColor!=color){strokeWidth=width;strokeColor=color;invalidate();}}
         /** Live window-space offsets; a sibling layer awaiting layout must not draw a stale frame. */
@@ -1477,18 +1558,34 @@ final class FloatingHeaderStyle {
                 for (android.graphics.RectF button : rightButtons) button.offset(offsetX,offsetY);
                 int color=sampleColor(root);boolean dark=SettingsTheme.isDark(root.getContext());
                 int material = ChatGlassSurface.mode("chat_header"), blur = ChatGlassSurface.blurRadiusDp("chat_header", material);
+                // Select the capture resolution before the band and pills share the first frame.
+                glass.configure(color, left.height() / 2f, d, dark, material, blur);
                 int top = -Math.max(0, Math.min(bandTopReach, Math.round(128f * d)));
                 int bottom = top + Math.round((root.getHeight() - top) * ProgressiveTopBlur.HEIGHT_FACTOR);
                 int bandSave = insetSheet ? canvas.save() : -1;
                 try {
                     if (insetSheet) canvas.clipPath(sheetClip);
-                    band.draw(canvas, bandBackdrop.sharedSampler(), bandLeft, bandWidth,
+                    band.draw(canvas, bandSource(material).sharedSampler(), bandLeft, bandWidth,
                             offsetY + top, offsetY + bottom, d, dark, 1f);
                 } finally {
                     if (bandSave >= 0) canvas.restoreToCount(bandSave);
                 }
                 if (strokeWidth > 0f) { stroke.setStrokeWidth(strokeWidth); stroke.setColor(strokeColor); }
                 float leftScale = FloatingButtonPress.scaleOf(backHost);
+                if (leftScale == 1f && rightButtons.size() == 1
+                        && FloatingButtonPress.scaleOf(rightActions.isEmpty() ? null : rightActions.get(0)) == 1f) {
+                    android.graphics.RectF button = rightButtons.get(0);
+                    float lr = left.height() / 2f, rr = button.height() / 2f;
+                    if (glass.drawRow(canvas, left, lr, leftShadow, title, corner * d, titleShadow,
+                            button, rr, rightShadows.get(0))) {
+                        if (strokeWidth > 0f) {
+                            canvas.drawRoundRect(left, lr, lr, stroke);
+                            canvas.drawRoundRect(title, corner * d, corner * d, stroke);
+                            canvas.drawRoundRect(button, rr, rr, stroke);
+                        }
+                        return;
+                    }
+                }
                 int leftSave = leftScale != 1f && !left.isEmpty() ? canvas.save() : Integer.MIN_VALUE;
                 if (leftSave != Integer.MIN_VALUE) canvas.scale(leftScale, leftScale, left.centerX(), left.centerY());
                 pill(canvas, leftShadow, left, left.height() / 2f, d, dark, color, material, blur);
@@ -1503,7 +1600,6 @@ final class FloatingHeaderStyle {
                 }
 
                 for (int i = 0; i < rightButtons.size(); i++) {
-                    if (rightShadows.size() == i) rightShadows.add(new LiquidGlassDecoration());
                     android.graphics.RectF button = rightButtons.get(i);
                     View action = i < rightActions.size() ? rightActions.get(i) : null;
                     float s = FloatingButtonPress.scaleOf(action);
@@ -1591,6 +1687,7 @@ final class FloatingHeaderStyle {
                 android.graphics.RectF card = new android.graphics.RectF(center - size / 2f, (diameter - size) / 2f,
                         center + size / 2f, (diameter + size) / 2f);
                 rightButtons.add(card);
+                if (rightShadows.size() == i) rightShadows.add(new LiquidGlassDecoration());
                 rightActions.add(slot.action);
                 if(right.isEmpty())right.set(card);else right.union(card);
             }
@@ -1672,7 +1769,7 @@ final class FloatingHeaderStyle {
         View overlay=findAncestor(header,"androidx.appcompat.widget.ActionBarOverlayLayout");
         View body=activity.findViewById(android.R.id.content);
         if(state==null||state.overlay.get()!=overlay||state.body.get()!=body){restoreWindowHeader(state);Boolean mode=readOverlayMode(overlay);state=new WindowHeaderState(activity,overlay,mode,body);}
-        if(overlay!=null)invokeOverlayMode(overlay,true);
+        if (overlay != null && !Boolean.TRUE.equals(readOverlayMode(overlay))) invokeOverlayMode(overlay, true);
         View headerParent = header.getParent() instanceof View ? (View) header.getParent() : null;
         if(!isInsetSheet(headerParent, layout, header) && body!=null && body.getPaddingTop()!=0) {
             body.setPadding(body.getPaddingLeft(),0,body.getPaddingRight(),body.getPaddingBottom());
@@ -1704,11 +1801,21 @@ final class FloatingHeaderStyle {
             ChatWindowInsetsCoordinator.acquire(activity,ChatWindowInsetsCoordinator.TOP);
             state=new TopEdgeState(activity,layout,wrapper,window);
         }
-        window.setStatusBarColor(Color.TRANSPARENT);
+        if (window.getStatusBarColor() != Color.TRANSPARENT) window.setStatusBarColor(Color.TRANSPARENT);
         WindowInsetsController controller=window.getInsetsController();
-        if(controller!=null){int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;int value=SettingsTheme.isDark(activity)?0:mask;controller.setSystemBarsAppearance(value,mask);}
+        if (controller != null) {
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            int value = SettingsTheme.isDark(activity) ? 0 : mask;
+            if ((controller.getSystemBarsAppearance() & mask) != value) controller.setSystemBarsAppearance(value, mask);
+        }
         if(layout.getPaddingTop()!=0)layout.setPadding(layout.getPaddingLeft(),0,layout.getPaddingRight(),layout.getPaddingBottom());
-        if(wrapper!=null){setStatusStrategy(wrapper,"ALWAYS_HIDE");if(wrapper.getPaddingTop()!=0)wrapper.setPadding(wrapper.getPaddingLeft(),0,wrapper.getPaddingRight(),wrapper.getPaddingBottom());}
+        if (wrapper != null) {
+            Object strategy = statusStrategy(wrapper);
+            if (!(strategy instanceof Enum<?>) || !"ALWAYS_HIDE".equals(((Enum<?>)strategy).name()))
+                setStatusStrategy(wrapper, "ALWAYS_HIDE");
+            if (wrapper.getPaddingTop() != 0)
+                wrapper.setPadding(wrapper.getPaddingLeft(), 0, wrapper.getPaddingRight(), wrapper.getPaddingBottom());
+        }
         View decor = window.getDecorView();
         View current = layout.getParent() instanceof View ? (View) layout.getParent() : null;
         for (int level = 0; current != null && level < 6; level++, current = current.getParent() instanceof View ? (View) current.getParent() : null) {

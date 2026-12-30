@@ -52,6 +52,9 @@ import dev.weliquid.WexStore;
  * lists into inset grouped rounded cards adapting to Light/Dark mode and home wallpaper.
  */
 public final class DiscoverPageCards {
+    private static final int ENTERPRISE_TITLE_ID = 0x7f0908ed;
+    private static final int ENTERPRISE_ENTRIES_ID = 0x7f0915da;
+    private static final int ENTERPRISE_ITEM_ID = 0x7f091d6d;
     static final String KEY_CONTACTS_ENABLED = "contacts_cards_enabled";
     static final String KEY_ENABLED = "discover_cards_enabled";
     static final String KEY_ME_ENABLED = "me_cards_enabled";
@@ -818,7 +821,7 @@ public final class DiscoverPageCards {
             meta.reset(adapterCount);
         }
 
-        int[] visibleKinds = new int[childCount];
+        int[] visibleKinds = meta.visibleKinds(childCount);
         for (int i = 0; i < childCount; i++) {
             View child = lv.getChildAt(i);
             int pos = firstPos + i;
@@ -878,7 +881,7 @@ public final class DiscoverPageCards {
             meta.reset(adapterCount);
         }
 
-        int[] visibleKinds = new int[childCount];
+        int[] visibleKinds = meta.visibleKinds(childCount);
         for (int i = 0; i < childCount; i++) {
             View child = lv.getChildAt(i);
             int pos = firstPos + i;
@@ -2042,11 +2045,11 @@ public final class DiscoverPageCards {
     // Its title and entries share a wrapper, with one native selector per entry.
     private static boolean styleEnterpriseSection(View section, float density, boolean dark,
                                                   boolean wallpaper, int inset) {
-        View title = section.findViewById(0x7f0908ed);
+        View title = section.findViewById(ENTERPRISE_TITLE_ID);
         if (title == null || !(title.getParent() instanceof ViewGroup wrapper)) return false;
-        View entries = wrapper.findViewById(0x7f0915da);
+        View entries = wrapper.findViewById(ENTERPRISE_ENTRIES_ID);
         if (!(entries instanceof ViewGroup rows) || rows.getParent() != wrapper
-                || rows.findViewById(0x7f091d6d) == null) return false;
+                || rows.findViewById(ENTERPRISE_ITEM_ID) == null) return false;
         if (wrapper != section) {
             ensureSavedContainer(section).addSubView(wrapper);
             clearBackgroundToTransparent(section);
@@ -2083,7 +2086,7 @@ public final class DiscoverPageCards {
             boolean isItem = settingsMode
                     ? ((flags[0] || hasInteractiveControl(sub)) && sub instanceof ViewGroup)
                     : (sub instanceof ViewGroup && ((flags[0] && flags[1])
-                            || (container.getId() == 0x7f0915da && sub.findViewById(0x7f091d6d) != null)));
+                            || (container.getId() == ENTERPRISE_ENTRIES_ID && sub.findViewById(ENTERPRISE_ITEM_ID) != null)));
             if ((h <= 0 || h >= minRowH) && isItem) {
                 itemChildren.add(sub);
             } else if (!settingsMode && flags[0] && !flags[1]) {
@@ -3016,6 +3019,13 @@ public final class DiscoverPageCards {
 
     private static final class ListMeta {
         byte[] kind;
+        private int[] visible;
+
+        int[] visibleKinds(int count) {
+            // Neighbour lookups use the array length. Refill every entry on each pass.
+            if (visible == null || visible.length != count) visible = new int[count];
+            return visible;
+        }
 
         ListMeta(int count) {
             this.kind = new byte[count];
@@ -3028,6 +3038,7 @@ public final class DiscoverPageCards {
 
     private static final class SavedListState implements View.OnAttachStateChangeListener,
             ViewTreeObserver.OnPreDrawListener, View.OnLayoutChangeListener {
+        final Rect viewport = new Rect();
         final WeakReference<ViewGroup> listRef;
         WeakReference<ViewTreeObserver> tree;
         final boolean isListView;
@@ -3088,7 +3099,8 @@ public final class DiscoverPageCards {
 
         @Override public boolean onPreDraw() {
             ViewGroup list = listRef.get();
-            if (list != null && tree != null && SAVED_LISTS.get(list) == this) {
+            if (list != null && tree != null && SAVED_LISTS.get(list) == this
+                    && list.getVisibility() == View.VISIBLE && list.getGlobalVisibleRect(viewport)) {
                 styleVisibleRows(list);
                 Integer slot = LIST_SLOTS.get(list);
                 if (Integer.valueOf(ME_SLOT).equals(slot) || Integer.valueOf(DISCOVER_SLOT).equals(slot)) {

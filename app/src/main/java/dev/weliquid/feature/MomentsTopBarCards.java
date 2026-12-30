@@ -338,8 +338,10 @@ final class MomentsTopBarCards {
             status(dark);
         }
 
+        private final ArrayDeque<View> tintQueue = new ArrayDeque<>();
         private void tint(View root, int ink, boolean camera) {
-            ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(root);
+            ArrayDeque<View> queue = tintQueue;
+            queue.clear(); queue.add(root);
             for (int visited = 0; !queue.isEmpty() && visited < 24; visited++) {
                 View view = queue.removeFirst();
                 if (view instanceof ImageView) {
@@ -560,6 +562,7 @@ final class MomentsTopBarCards {
             dirty.set(0, bandTop, toolbar.getWidth(), Math.max(toolbar.getHeight(), bandBottom));
         }
 
+        private final Set<View> live = new HashSet<>();
         void bindPress(FloatingButtonPress.Group group, View leftView, View rightView, boolean dark) {
             press = group;
             leftTarget = leftView;
@@ -569,12 +572,13 @@ final class MomentsTopBarCards {
                 group.clear();
                 return;
             }
-            Set<View> live = new HashSet<>();
+            live.clear();
             View boundLeft = group.bind(toolbar, leftView, left, left.height() / 2f, dark, this::invalidateSelf);
             View boundRight = group.bind(toolbar, rightView, right, right.height() / 2f, dark, this::invalidateSelf);
             if (boundLeft != null) live.add(boundLeft);
             if (boundRight != null) live.add(boundRight);
             group.prune(live);
+            live.clear();
         }
 
         @Override public void draw(Canvas canvas) {

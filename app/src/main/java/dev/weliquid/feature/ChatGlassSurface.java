@@ -10,7 +10,6 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
-import android.os.SystemClock;
 import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -35,6 +34,8 @@ final class ChatGlassSurface extends Drawable {
     private final View consumer;
     private final View backdropAnchor;
     private final LiquidGlassLayer glass = new LiquidGlassLayer();
+    private LiquidGlassLayer rowLayer;
+    private LiquidGlassLayer toolbarLayer;
     private final Map<Object, LiquidGlassLayer> regions = new LinkedHashMap<>();
     private final LiquidGlassDecoration decoration = new LiquidGlassDecoration();
     private final RectF rect = new RectF();
@@ -49,7 +50,8 @@ final class ChatGlassSurface extends Drawable {
     private float radius, blur, density = 1f;
     private boolean dark, running;
     private int visibleHeight = -1;
-    private long freshAt, scrollSignature;
+    private ChatGlassSurface pinnedSource;
+    private Runnable invalidateCards;
     private String materialComponent;
     private long materialRevision = -1;
 
@@ -62,6 +64,13 @@ final class ChatGlassSurface extends Drawable {
     }
 
     ChatGlassSurface material(String component) { materialComponent = component; return this; }
+
+    void pinnedStack(float minBlur, Runnable invalidate) {
+        blur = minBlur;
+        invalidateCards = invalidate;
+    }
+
+    void pinnedSource(ChatGlassSurface owner) { pinnedSource = owner; }
 
     /** The same switch and blur radius the home bar reads: one material setting for both. */
     static int mode() { return BubbleSettings.readInt(NavigationBarFeature.KEY_EFFECT, LIQUID, PLAIN, LIQUID); }
@@ -148,6 +157,49 @@ final class ChatGlassSurface extends Drawable {
         draw(canvas, Integer.valueOf(regionId));
     }
 
+    boolean drawToolbar(Canvas canvas, RectF[] chips, int count) {
+        if (!"chat_toolbar".equals(materialComponent) || mode == PLAIN || !canvas.isHardwareAccelerated()
+                || blur < 16f || count < 2 || count > LiquidGlassLayer.PillRow.MAX_CHIPS) return false;
+        for (int i = 0; i < count; i++) {
+            if (chips[i].width() <= 0 || chips[i].height() <= 0
+                    || (i > 0 && chips[i].left - chips[i - 1].right < 3)) return false;
+        }
+        if (!bind()) return false;
+        if (toolbarLayer == null) toolbarLayer = new LiquidGlassLayer();
+        LiquidGlassLayer.PillRow row = toolbarLayer.toolbar(chips, count, radius);
+        LiquidGlassSettings optics = GlassMaterialSettings.optics(materialComponent);
+        if (!toolbarLayer.prepareBase(canvas, sampler, row.bounds, 0f, blur, mode == LIQUID, dark, density,
+                true, opacity, optics, true)) return false;
+        toolbarLayer.drawSnapshot(canvas);
+        if (mode == LIQUID) row.highlight(canvas, decoration, density, optics);
+        return true;
+    }
+
+    /** Only batch disjoint, untransformed pills. A failed capture leaves the canvas
+     * untouched so the normal per-card path can still handle partial coverage. */
+    boolean drawRow(Canvas canvas, RectF left, float lr, LiquidGlassDecoration ls,
+                    RectF middle, float mr, LiquidGlassDecoration ms,
+                    RectF right, float rr, LiquidGlassDecoration rs) {
+        if (mode == PLAIN || !canvas.isHardwareAccelerated() || blur < 16f
+                || left.width() <= 0 || middle.width() <= 0 || right.width() <= 0
+                || left.height() <= 0 || middle.height() <= 0 || right.height() <= 0
+                || middle.left - left.right < 3 || right.left - middle.right < 3) return false;
+        if (!bind()) return false;
+        if (rowLayer == null) rowLayer = new LiquidGlassLayer();
+        LiquidGlassLayer.PillRow row = rowLayer.row(left, lr, middle, mr, right, rr);
+        bounds.set((int) row.bounds.left, (int) row.bounds.top, (int) row.bounds.right, (int) row.bounds.bottom);
+        if (!directBackdropCoversCard()) return false;
+        LiquidGlassSettings optics = GlassMaterialSettings.optics(materialComponent);
+        if (!rowLayer.prepareBase(canvas, sampler, row.bounds, 0f, blur, mode == LIQUID, dark, density,
+                true, opacity, optics, true)) return false;
+        if (ls != null) ls.dropShadow(canvas, left, lr, density, dark);
+        if (ms != null) ms.dropShadow(canvas, middle, mr, density, dark);
+        if (rs != null) rs.dropShadow(canvas, right, rr, density, dark);
+        rowLayer.drawSnapshot(canvas);
+        if (mode == LIQUID) row.highlight(canvas, decoration, density, optics);
+        return true;
+    }
+
     private void draw(Canvas canvas, Integer regionId) {
         if (visibleHeight > 0 && getBounds().bottom != visibleHeight)
             setBounds(0, 0, consumer.getWidth(), visibleHeight);
@@ -156,15 +208,54 @@ final class ChatGlassSurface extends Drawable {
         if (bounds.width() <= 0 || bounds.height() <= 0) return;
         rect.set(bounds.left, bounds.top, bounds.right, bounds.bottom);
         if (mode == PLAIN || !canvas.isHardwareAccelerated()) { stopSampling(); plain(canvas); return; }
-        if (!directBackdropCoversCard()) { stopSampling(); plain(canvas); return; }
+        if (pinnedSource != null) {
+            drawPinned(canvas);
+            return;
+        }
+        if (!directBackdropCoversCard()) {
+            // A partial notification backdrop can still feed the header gradient.
+            // Discarding its node here also invalidates the band queued earlier in this draw.
+            if (!"chat_header".equals(materialComponent)) stopSampling();
+            plain(canvas);
+            return;
+        }
         if (!bind()) { plain(canvas); return; }
-        keepFresh();
-        LiquidGlassLayer layer = layer(regionId);
-        LiquidGlassSettings optics = GlassMaterialSettings.optics(materialComponent);
-        boolean sampled = layer.drawBase(canvas, sampler, rect, radius, blur, mode == LIQUID, dark, density, true, opacityFloor > 0 ? Math.max(opacity, opacityFloor) : opacity, optics);
+        drawLayer(canvas, layer(regionId), sampler, GlassMaterialSettings.optics(materialComponent));
+    }
+
+    private void drawLayer(Canvas canvas, LiquidGlassLayer layer, ViewBackdropSampler input, LiquidGlassSettings optics) {
+        boolean sampled = layer.drawBase(canvas, input, rect, radius, blur, mode == LIQUID, dark, density, true,
+                opacityFloor > 0 ? Math.max(opacity, opacityFloor) : opacity, optics,
+                materialComponent != null && materialComponent.startsWith("chat_"));
         if (mode == LIQUID && sampled) {
             decoration.highlight(canvas, rect, radius, density, 0.75f, 0f, -1f, -45f, optics);
         }
+    }
+
+    private void drawPinned(Canvas canvas) {
+        View anchor = pinnedSource.consumer;
+        if (!contains(anchor, consumer) || consumer.getWindowToken() != anchor.getWindowToken()) {
+            plain(canvas);
+            return;
+        }
+        ViewBackdropSampler shared = pinnedSource.sharedSampler();
+        if (shared == null) { plain(canvas); return; }
+        // Each sheet owns its lens, tint and opacity. Its sample uses stack
+        // coordinates even during a fold animation or a height change.
+        anchor.getLocationInWindow(backdropAt);
+        consumer.getLocationInWindow(consumerAt);
+        int dx = consumerAt[0] - backdropAt[0], dy = consumerAt[1] - backdropAt[1];
+        rect.set(bounds.left + dx, bounds.top + dy, bounds.right + dx, bounds.bottom + dy);
+        int save = canvas.save();
+        try {
+            canvas.translate(-dx, -dy);
+            running = true;
+            LiquidGlassSettings optics = GlassMaterialSettings.optics(materialComponent);
+            // Include the strongest lens on either sheet, even when the frosted rear draws first.
+            shared.cardPadding((int) Math.ceil(density * (12f + Math.max(36f,
+                    24f * optics.refraction * (1f + optics.dispersion)))));
+            drawLayer(canvas, glass, shared, optics);
+        } finally { canvas.restoreToCount(save); }
     }
 
     private boolean directBackdropCoversCard() {
@@ -194,7 +285,7 @@ final class ChatGlassSurface extends Drawable {
                 source = fixedSource; content = fixedContent;
                 sampler.source(fixedSource, fixedContent);
             }
-            sampler.start();
+            startSampler();
             running = true;
             return true;
         }
@@ -217,9 +308,20 @@ final class ChatGlassSurface extends Drawable {
             // only, otherwise the whole host (this card included) is captured and re-enters.
             sampler.source(host, backer);
         }
-        sampler.start();
+        startSampler();
         running = true;
         return true;
+    }
+
+    private void startSampler() {
+        sampler.cards(invalidateCards);
+        // A panel may share this consumer but have its own blur setting.
+        if (!"chat_panels".equals(materialComponent)) {
+            boolean header = "chat_header".equals(materialComponent);
+            sampler.chatStrip(blur >= 16f && (header
+                    || "chat_footer".equals(materialComponent) || "chat_toolbar".equals(materialComponent)), header);
+        }
+        sampler.start();
     }
 
     private static boolean contains(View root, View view) {
@@ -245,29 +347,6 @@ final class ChatGlassSurface extends Drawable {
         return value;
     }
 
-    private void keepFresh() {
-        if (consumer == null || !consumer.getClass().getName().contains("tipsbar")) return;
-        long now = SystemClock.uptimeMillis();
-        long signature = scrollSignature(content, 0);
-        if (signature != scrollSignature || now - freshAt >= 120L) {
-            scrollSignature = signature; freshAt = now;
-            sampler.sourceContentChanged();
-        }
-    }
-
-    private static long scrollSignature(View view, int depth) {
-        if (view == null || depth > 5 || !view.isShown()) return 0L;
-        long value = view.getScrollX() * 31L + view.getScrollY();
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            int count = Math.min(group.getChildCount(), 32);
-            value = value * 31 + count;
-            for (int i = 0; i < count; i++)
-                value = value * 31 + group.getChildAt(i).getTop()
-                        + scrollSignature(group.getChildAt(i), depth + 1);
-        }
-        return value;
-    }
     private static View backer(View host, View consumer) {
         if (!(host instanceof ViewGroup)) return null;
         ViewGroup group = (ViewGroup) host;
@@ -303,6 +382,8 @@ final class ChatGlassSurface extends Drawable {
     }
 
     private void stopSampling() {
+        if (rowLayer != null) { rowLayer.release(); rowLayer = null; }
+        if (toolbarLayer != null) { toolbarLayer.release(); toolbarLayer = null; }
         if (sampler != null) { sampler.stop(); sampler = null; }
         if (running) { glass.release(); decoration.release(); running = false; }
         source = null; content = null; excluded = null;

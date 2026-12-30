@@ -28,8 +28,6 @@ def main():
     replace("android/view/View.java", "public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}", "public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}public float transitionAlpha=1f;public float getTransitionAlpha(){return transitionAlpha;}public void setTransitionAlpha(float v){transitionAlpha=v;}")
     replace("android/view/View.java", "float x=l+translationX,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x+=v.l+v.translationX;y+=v.t+v.translationY;}", "float x=l+translationX,y=t+translationY;for(View v=parent instanceof View?(View)parent:null;v!=null;v=v.parent instanceof View?(View)v.parent:null){x=x*v.scaleX+v.l+v.translationX-v.getScrollX();y=y*v.scaleY+v.t+v.translationY;}")
     replace("android/app/Activity.java", "protected void onResume()", "public String getPackageName(){return \"com.tencent.mm\";}protected void onPostResume(){}protected void onStop(){}protected void onResume()")
-    replace("android/view/Window.java", "public int statusBarColor;", "public int statusBarColor;public int getStatusBarColor(){return statusBarColor;}")
-    replace("android/view/WindowInsetsController.java", "public int appearance,appearanceMask;", "public int appearance,appearanceMask;public int getSystemBarsAppearance(){return appearance;}")
     replace("android/widget/ImageView.java", "private android.graphics.drawable.Drawable drawable;", "private android.graphics.ColorFilter filter;public android.graphics.ColorFilter getColorFilter(){return filter;}public void setColorFilter(android.graphics.ColorFilter f){filter=f;}private android.graphics.drawable.Drawable drawable;")
     replace("android/widget/TextView.java", "public void setTextColor(int color){textColor=color;}", "private android.content.res.ColorStateList colors=android.content.res.ColorStateList.valueOf(0);public android.content.res.ColorStateList getTextColors(){return colors;}public void setTextColor(int c){setTextColor(android.content.res.ColorStateList.valueOf(c));}public void setTextColor(android.content.res.ColorStateList c){colors=c;}public android.text.Layout getLayout(){return null;}public int getTotalPaddingLeft(){return getPaddingLeft();}public int getScrollX(){return 0;}")
     replace("android/graphics/Rect.java", "public void set(Rect other)", "public void set(int l,int t,int r,int b){left=l;top=t;right=r;bottom=b;}public void set(Rect other)")
@@ -48,7 +46,7 @@ def main():
     replace("android/graphics/drawable/Drawable.java", "public void setBounds(int l,int t,int r,int b){bounds=new android.graphics.Rect();bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;}", "public void setBounds(int l,int t,int r,int b){bounds=new android.graphics.Rect();bounds.left=l;bounds.top=t;bounds.right=r;bounds.bottom=b;onBoundsChange(bounds);}")
     replace("dev/weliquid/xposed/XposedHelpers.java", "public class XposedHelpers {", "public class XposedHelpers {public static Object callMethod(Object target,String name,Object... args){try{Class<?>[] types=new Class<?>[args.length];for(int i=0;i<args.length;i++)types[i]=args[i] instanceof Boolean?boolean.class:args[i] instanceof Integer?int.class:args[i].getClass();return XposedBridge.invoke(target,name,types,args);}catch(Throwable e){throw new RuntimeException(e);}}")
     replace("dev/weliquid/feature/HostTargetResolver.java", "public static int calls;", "public static ClassLoader hostClassLoader(){return HostTargetResolver.class.getClassLoader();}public static int calls;")
-    replace("dev/weliquid/feature/ChatGlassSurface.java", "public int color,mode,glassBlur;", "public boolean running;public android.view.View source;public void refresh(){}public int color,mode,glassBlur;")
+    replace("dev/weliquid/feature/ChatGlassSurface.java", "public int color,mode,glassBlur;", "public boolean running;public android.view.View source;public int color,mode,glassBlur;")
     replace("dev/weliquid/feature/ChatGlassSurface.java", "public ViewBackdropSampler sharedSampler(){return new ViewBackdropSampler();}", "public ViewBackdropSampler sharedSampler(){running=true;return new ViewBackdropSampler();}")
     replace("dev/weliquid/feature/ChatGlassSurface.java", "public void stop(){stops++;}public void backdrop(android.view.View source,android.view.View content){}", "public void stop(){stops++;running=false;source=null;}public void backdrop(android.view.View source,android.view.View content){this.source=source;}")
     replace("dev/weliquid/feature/ChatWindowInsetsCoordinator.java", "public static boolean isBottomOwned(android.view.Window w){return owned;}", "public static boolean topOwned;public static boolean isTopOwned(android.view.Window w){return topOwned;}public static boolean isBottomOwned(android.view.Window w){return owned;}")
@@ -195,6 +193,12 @@ public class ImproveSnsTimelineUI extends android.app.Activity {
 }
 """,
     })
+    sources["dev/weliquid/feature/HomeWallpaperFeature.java"] = """package dev.weliquid.feature;
+final class HomeWallpaperFeature {
+    static boolean isFolded(android.app.Activity activity) {
+        return activity.getClass().getName().equals("com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI");
+    }
+}"""
     sources["dev/weliquid/feature/FeedCards.java"] = """package dev.weliquid.feature;
 final class FeedCards {
     static android.view.View wallpaper(android.view.View host) { return null; }

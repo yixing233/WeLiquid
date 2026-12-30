@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
@@ -876,12 +877,14 @@ public final class ChatToolbarFeature {
         private final boolean dark;
         final HorizontalScrollView scroll;
         final LinearLayout row;
+        private final RectF[] visibleChips = new RectF[8];
 
         ToolbarShell(ViewGroup footer, float density, boolean dark) {
             super(footer.getContext());
             this.density = density;
             this.dark = dark;
             glass = new ChatGlassSurface(this, footer).material("chat_toolbar");
+            for (int i = 0; i < visibleChips.length; i++) visibleChips[i] = new RectF();
             scroll = new HorizontalScrollView(getContext()) {
                 @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
                     super.onScrollChanged(x, y, oldX, oldY);
@@ -921,6 +924,19 @@ public final class ChatToolbarFeature {
                     dark, mode, ChatGlassSurface.blurRadiusDp("chat_toolbar", mode));
             int save = canvas.save();
             canvas.clipRect(viewportLeft, viewportTop, viewportRight, viewportBottom);
+            int count = 0;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View chip = row.getChildAt(i);
+                if (chip.getVisibility() != View.VISIBLE || chip.getAlpha() <= 0f
+                        || x + chip.getLeft() >= viewportRight || x + chip.getRight() <= viewportLeft
+                        || y + chip.getTop() >= viewportBottom || y + chip.getBottom() <= viewportTop) continue;
+                if (chip.getAlpha() < 1f || count == visibleChips.length) { count = 0; break; }
+                visibleChips[count++].set(x + chip.getLeft(), y + chip.getTop(), x + chip.getRight(), y + chip.getBottom());
+            }
+            if (count >= 2 && glass.drawToolbar(canvas, visibleChips, count)) {
+                canvas.restoreToCount(save);
+                return;
+            }
             for (int i = 0; i < row.getChildCount(); i++) {
                 View chip = row.getChildAt(i);
                 int left = x + chip.getLeft(), right = x + chip.getRight();
@@ -1842,15 +1858,50 @@ public final class ChatToolbarFeature {
 
     // ------------------------------------------------------------ 点击
 
+    private static final String VIDEO = "视频通话", VOICE = "语音通话";
+    record CallChoice(View footer, String label, long until) {
+        boolean valid(Activity activity) {
+            return System.nanoTime() < until && footer.isAttachedToWindow()
+                    && ChatToolbarLifecycle.findActivity(footer.getContext()) == activity;
+        }
+    }
+    private static CallChoice pendingCall;
+
+    static CallChoice claimCall(Activity activity) {
+        CallChoice call = pendingCall;
+        if (call == null || !call.valid(activity)) return null;
+        pendingCall = null;
+        return call;
+    }
+
+    static Runnable resolveTool(Map<String, Runnable> clicks, String name, View footer) {
+        Runnable direct = clicks.get(name);
+        if (!VIDEO.equals(name) && !VOICE.equals(name)) return direct;
+        Runnable video = clicks.get(VIDEO);
+        if (video == null || clicks.containsKey(VOICE)) return direct;
+        // The single video entry opens WeChat's two-option call sheet.
+        return () -> {
+            CallChoice call = new CallChoice(footer, name, System.nanoTime() + 900_000_000L);
+            pendingCall = call;
+            footer.postDelayed(() -> { if (pendingCall == call) pendingCall = null; }, 900);
+            try { video.run(); }
+            catch (RuntimeException | Error error) {
+                if (pendingCall == call) pendingCall = null;
+                throw error;
+            }
+        };
+    }
+
     private static void dispatch(String name, View footer) {
         try {
             if (!isEnabled() || !footer.isAttachedToWindow()) {
                 return;
             }
+            pendingCall = null;
             ViewGroup panel = findAppPanel(footer);
             PanelActions actions = panel == null ? null : panelActions(panel, false);
             Runnable action = actions == null ? null
-                    : ("系统拍摄".equals(name) ? actions.systemCamera : actions.clicks.get(name));
+                    : ("系统拍摄".equals(name) ? actions.systemCamera : resolveTool(actions.clicks, name, footer));
             if (action != null) {
                 action.run();
                 return;
@@ -1870,7 +1921,7 @@ public final class ChatToolbarFeature {
                             : panelActions(currentPanel, false);
                     Runnable retry = current == null ? null
                             : ("系统拍摄".equals(tool)
-                            ? current.systemCamera : current.clicks.get(tool));
+                            ? current.systemCamera : resolveTool(current.clicks, tool, f));
                     if (retry != null) {
                         retry.run();
                     } else {

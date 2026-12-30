@@ -1,6 +1,8 @@
 package dev.weliquid.feature;
 import android.graphics.*;
+import android.graphics.drawable.Drawable;
 import android.view.View;
+import android.widget.ImageView;
 import dev.weliquid.WexStore;
 
 public final class BubbleLiveGlassChecks {
@@ -16,6 +18,8 @@ public final class BubbleLiveGlassChecks {
         groupedCorners();
         scrollingClip();
         narrowCorners();
+        reducedBackdrop();
+        sharedWallpaper();
         BubbleSettings.values.clear();LiquidGlassSettings.refresh();
         View bubble=new View();bubble.x=120;bubble.y=400;bubble.width=360;bubble.height=160;
         BubbleLiveGlass glass=new BubbleLiveGlass(bubble,true,24f,8f,70,false,1f,false);
@@ -54,7 +58,37 @@ public final class BubbleLiveGlassChecks {
         senderTint(bubble);
         separateMaterial(bubble);
         componentCardMaterial(bubble);
+        paymentPacket();
         System.out.println("GREEN live bubble glass: "+checks+" assertions (GPU command checks)");
+    }
+
+    private static void paymentPacket() {
+        BubbleApply.PaymentCover cover = new BubbleApply.PaymentCover();
+        ImageView icon = new ImageView();
+        icon.id = 0x7f0905a9;
+        cover.add(icon);
+        Drawable artwork = new Drawable();
+        artwork.content = "packet-artwork";
+        icon.setImageDrawable(artwork);
+        BubbleLiveGlass glass = new BubbleLiveGlass(cover, true, 24, 8, 70, false, 1, false);
+        cover.background = glass;
+        glass.update();
+        Drawable packet = icon.getDrawable();
+        check(packet != artwork && artwork.getCallback() == packet, "packet retains artwork callbacks after replacement");
+        Canvas frame = new Canvas();
+        packet.draw(frame);
+        check(frame.renderedNodes.size() == 1 && frame.renderedNodes.get(0).content().contains("content:" + artwork.content),
+                "payment packet records the original artwork");
+        RenderNode material = frame.renderedNodes.get(0);
+        int records = material.beginCalls;
+        packet.draw(new Canvas());
+        check(material.beginCalls == records, "unchanged artwork reuses the packet recording");
+        artwork.invalidateSelf();
+        packet.draw(new Canvas());
+        check(material.beginCalls == records + 1, "artwork invalidation refreshes the packet recording");
+        glass.dispose();
+        check(icon.getDrawable() == artwork && artwork.getCallback() == icon, "dispose restores the original artwork and callback");
+        check(!material.hasDisplayList() && BubbleGlass.released(), "dispose releases packet and cover resources");
     }
 
     private static void recordingRecovery() {
@@ -67,7 +101,7 @@ public final class BubbleLiveGlassChecks {
             if (failure == 1) node.emptyEnds++;
             if (failure == 2) node.failEnds++;
             if (failure == 3) BubbleGlass.wallpaper.drawable.failDraws++;
-            backdrop.doFrame(0);
+            android.view.animation.AnimationUtils.nextFrame();
             backdrop.prepare(bubble);
             check(!backdrop.ready && !node.hasDisplayList(), "failed capture discards partial content");
             int calls = node.beginCalls;
@@ -75,10 +109,10 @@ public final class BubbleLiveGlassChecks {
             check(node.beginCalls == calls, "all bubbles share the failed frame");
             android.os.SystemClock.advance(100);
             bubble.dispatchDueCallbacks();
-            backdrop.doFrame(0);
+            android.view.animation.AnimationUtils.nextFrame();
             backdrop.prepare(bubble);
             check(backdrop.ready && node.beginCalls == calls + 1, "same wallpaper recovers after failure " + failure);
-            backdrop.doFrame(0);
+            android.view.animation.AnimationUtils.nextFrame();
             backdrop.prepare(bubble);
             check(node.beginCalls == calls + 1, "successful recording is cached");
         }
@@ -87,36 +121,36 @@ public final class BubbleLiveGlassChecks {
         node.discardDisplayList();
         node.failBegins = 3;
         for (long delay : new long[]{80L, 240L}) {
-            backdrop.doFrame(0);
+            android.view.animation.AnimationUtils.nextFrame();
             backdrop.prepare(bubble);
             check(!backdrop.ready && bubble.pendingCallbacks() == 1, "one wake-up per failed recording");
             android.os.SystemClock.advance(delay - 1);
-            backdrop.doFrame(0);
+            android.view.animation.AnimationUtils.nextFrame();
             backdrop.prepare(bubble);
             check(node.beginCalls == ++attempts, "no recording during backoff");
             android.os.SystemClock.advance(1);
             bubble.dispatchDueCallbacks();
             check(bubble.invalidations == ++invalidations, "wake a stationary window to retry");
         }
-        backdrop.doFrame(0);
+        android.view.animation.AnimationUtils.nextFrame();
         backdrop.prepare(bubble);
         check(!backdrop.ready && bubble.pendingCallbacks() == 0, "persistent failure stops scheduling frames");
         android.os.SystemClock.advance(1000);
-        backdrop.doFrame(0);
+        android.view.animation.AnimationUtils.nextFrame();
         backdrop.prepare(bubble);
         check(backdrop.ready, "a later natural frame can recover even after scheduled retries stop");
         node.discardDisplayList();
         node.emptyEnds++;
-        backdrop.doFrame(0);
+        android.view.animation.AnimationUtils.nextFrame();
         backdrop.prepare(bubble);
         check(bubble.pendingCallbacks() == 1, "empty recording requests recovery");
         BubbleGlass.wallpaper = new BubbleGlass.Source();
-        backdrop.doFrame(0);
+        android.view.animation.AnimationUtils.nextFrame();
         backdrop.prepare(bubble);
         check(backdrop.ready && bubble.pendingCallbacks() == 0, "changed source bypasses backoff and cancels retry");
         node.discardDisplayList();
         node.failBegins++;
-        backdrop.doFrame(0);
+        android.view.animation.AnimationUtils.nextFrame();
         backdrop.prepare(bubble);
         backdrop.release();
         check(bubble.pendingCallbacks() == 0, "last bubble cancels pending wake-up");
@@ -139,6 +173,11 @@ public final class BubbleLiveGlassChecks {
             if (frame == 0) installs = background.successfulEffectSets;
         }
         check(background.successfulEffectSets == installs, "scrolling bottom clip reuses the lens and blur chain");
+        Canvas other = new Canvas();
+        layer.drawRecordedBackground(other, wallpaper, 1, 0, 48, bounds, visible,
+                24, 24, true, 0xffffff, 1, 70, LiquidGlassSettings.current());
+        check(!other.renderedNodes.get(0).content().contains("scale:0.5,0.5"),
+                "non-chat wallpaper and popup layers retain native resolution");
         layer.release();
     }
 
@@ -164,6 +203,104 @@ public final class BubbleLiveGlassChecks {
             check(records==layer.beginCalls,"unchanged group corners reuse existing recording");
         }
         glass.dispose();ChatMessageGrouping.value=0;
+    }
+
+    private static void sharedWallpaper() {
+        View first = new View(), second = new View();
+        first.width = second.width = 280;
+        first.height = second.height = 90;
+        first.y = 240; second.y = 400;
+        BubbleLiveGlass a = new BubbleLiveGlass(first, true, 32, 24, 70, false, 3, false);
+        BubbleLiveGlass b = new BubbleLiveGlass(second, true, 32, 24, 70, false, 3, true);
+        a.setBounds(0, 0, 280, 90);
+        b.setBounds(0, 0, 280, 90);
+        int initial = RenderEffect.blurCreations;
+        int lookups = BubbleGlass.lookups;
+        Canvas frame = new Canvas(); a.draw(frame); b.draw(frame);
+        check(BubbleGlass.lookups == lookups + 1, "two rows share one source lookup per animation tick");
+        RenderNode shared = RenderNode.instances.stream().filter(n -> n.name.equals("WeLiquid-filtered-wallpaper"))
+                .reduce((x, y) -> y).orElseThrow();
+        check(RenderEffect.blurCreations == initial + 1 && shared.beginCalls == 1
+                && shared.right == 600 && shared.bottom == 1335, "one window blur serves both rows");
+        for (RenderNode layer : frame.renderedNodes) {
+            check(layer.content().toString().contains("node:" + shared.id + ":")
+                    && !Float.isNaN(uniform(layer.renderEffect, "refractionAmount")),
+                    "each row keeps its own lens over the shared filtered wallpaper");
+        }
+        for (int i = 0; i < 40; i++) {
+            first.y++; second.y++;
+            android.view.animation.AnimationUtils.nextFrame();
+            a.draw(new Canvas()); b.draw(new Canvas());
+        }
+        check(BubbleGlass.lookups == lookups + 41, "each of forty new ticks checks the source once");
+        check(shared.beginCalls == 1 && RenderEffect.blurCreations == initial + 1,
+                "scrolling reuses the same wallpaper node and filter");
+        BubbleWallpaperTexture pending = BubbleWallpaperTexture.pending;
+        pending.result = new Shader();
+        int records = frame.renderedNodes.get(0).beginCalls;
+        for (int i = 0; i < 40; i++) {
+            first.y += 3;
+            android.view.animation.AnimationUtils.nextFrame();
+            Canvas direct = new Canvas(); a.draw(direct);
+            RuntimeShader lens = (RuntimeShader) direct.shaders.get(0);
+            check(direct.renderedNodes.isEmpty() && lens.input == pending.result
+                    && lens.uniforms.get("offset")[1] == -first.y && lens.uniforms.get("size")[0] == 280f
+                    && lens.uniforms.get("cornerRadii")[0] == 32f
+                    && direct.rectColors.contains(70 << 24 | 0xffffff),
+                    "direct wallpaper shader follows the row and preserves native lens and tint");
+        }
+        check(frame.renderedNodes.get(0).beginCalls == records, "no per-bubble lens node recordings after promotion");
+        first.y = 2660;
+        Canvas edge = new Canvas(); a.draw(edge);
+        check(!edge.renderedNodes.isEmpty(), "partial wallpaper uses the bounded fallback instead of clamping");
+        first.y = 320;
+        BubbleLiveGlass card = new BubbleLiveGlass(first, true, 32, 30, 70, false, 3, false);
+        card.setBounds(0, 0, 280, 90);
+        card.draw(new Canvas());
+        check(shared.beginCalls == 1 && RenderEffect.blurCreations == initial + 2,
+                "a different radius uses a local filter without replacing the active wallpaper");
+        card.dispose();
+        BubbleGlass.wallpaper = new BubbleGlass.Source();
+        pending.result = new Shader();
+        android.view.animation.AnimationUtils.nextFrame();
+        RenderEffect.failBlurCreations = 1;
+        Canvas fallback = new Canvas(); a.draw(fallback);
+        check(!shared.hasDisplayList() && !fallback.renderedNodes.isEmpty()
+                && fallback.renderedNodes.get(0).content().toString().contains("wallpaper-only"),
+                "wallpaper replacement discards old blur and failed shared effect uses local filter");
+        a.dispose(); b.dispose();
+    }
+
+    private static void reducedBackdrop() {
+        View view = new View(); view.width = 189; view.height = 123;
+        BubbleLiveGlass glass = new BubbleLiveGlass(view, true, 36, 24, 70, false, 3, false);
+        glass.setBounds(0, 0, 189, 123);
+        final int[] invalidations = {0};
+        glass.setCallback(new Drawable.Callback() {
+            public void invalidateDrawable(Drawable d) { invalidations[0]++; }
+            public void scheduleDrawable(Drawable d, Runnable r, long time) {}
+            public void unscheduleDrawable(Drawable d, Runnable r) {}
+        });
+        Canvas frame = new Canvas(); glass.draw(frame);
+        RenderNode layer = frame.renderedNodes.get(0);
+        check(layer.content().contains("scale:0.5,0.5")
+                && layer.right - layer.left == (190 - 2 * layer.left) / 2
+                && layer.bottom - layer.top == (124 - 2 * layer.top) / 2,
+                "blur input halves both dimensions including padding, rounding odd sizes up");
+        check(uniform(layer.renderEffect, "size") == 94.5f && uniform(layer.renderEffect, "cornerRadii") == 18f
+                && uniform(layer.renderEffect, "offset") == layer.left / 2f
+                && uniform(layer.renderEffect, "refractionHeight") == 18f,
+                "lens and offsets stay in sample coordinates");
+        check(frame.operations.contains("scale:2.0,2.0@" + (float) layer.left + "," + (float) layer.top)
+                && invalidations[0] == 0, "draw expands at crop origin without scheduling another frame");
+        BubbleGlass.current.ready = false; glass.update();
+        int before = invalidations[0];
+        view.y += 48; glass.update();
+        check(invalidations[0] == before, "flat fallback travels with row without a redraw");
+        BubbleGlass.current.ready = true; glass.update();
+        view.y += 48; glass.update();
+        check(invalidations[0] == before + 2, "wallpaper recovery and movement both refresh");
+        glass.dispose();
     }
 
     private static void narrowCorners() {

@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.weliquid.sidepanel.R
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.LocalDateTime
@@ -82,11 +82,11 @@ fun HomeSidePanelDateTimeCard(
         DateTimeCardContent.Runtime -> rememberHomeSidePanelNow()
         is DateTimeCardContent.Preview -> content.now
     }
-    val localizedContext = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
     val dateText = now.format(
         DateTimeFormatter.ofPattern(
             stringResource(R.string.wekit_sp_home_side_panel_date_pattern),
-            localizedContext.resources.configuration.locales[0],
+            locale,
         ),
     )
     val lunarDate = if (card.showLunarCalendar) {
@@ -182,7 +182,6 @@ fun HomeSidePanelWeatherCard(
     onEditCard: ((String) -> Unit)? = null,
     onDeleteCard: ((String) -> Unit)? = null,
 ) {
-    val localizedContext = LocalContext.current
     val runtime = content as? WeatherCardContent.Runtime
     val weather = runtime?.state
     val snapshot = when (content) {
@@ -499,7 +498,6 @@ fun HomeSidePanelHitokotoCard(
     onEditCard: ((String) -> Unit)? = null,
     onDeleteCard: ((String) -> Unit)? = null,
 ) {
-    val localizedContext = LocalContext.current
     val runtime = content as? HitokotoCardContent.Runtime
     val hitokoto = runtime?.state
     val snapshot = when (content) {

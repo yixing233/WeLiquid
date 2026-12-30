@@ -65,6 +65,8 @@ final class FloatingFooterSeparatedStyle {
     private float panelOutlineRadius;
     private int panelSurfaceColor;
     private float singleLineCenterHeight = -1f;
+    private View quoteView;
+    private LinearLayout.LayoutParams quoteNative, quoteOwned;
 
     FloatingFooterSeparatedStyle(View footer) {
         this.drawable = new SeparatedDrawable(footer, press);
@@ -196,6 +198,16 @@ final class FloatingFooterSeparatedStyle {
             centerTop = Math.max(0f, centerRect.top - 4f * density);
         }
         RectF centerPill = new RectF(centerLeft, centerTop, centerRight, pillBottom);
+        View quote = ChatFooterOverlay.quote(footer);
+        if (quote != quoteView) restoreQuoteGeometry();
+        if (quote != null && placeQuote(footerGroup, quote, centerLeft, centerRight, density)) {
+            boundsInFooter(footerGroup, quote, tmpRect);
+            if (tmpRect.top >= pillTop && tmpRect.bottom <= visibleLimit && tmpRect.bottom > pillBottom) {
+                float fullHeight = Math.min(visibleLimit, tmpRect.bottom + 5f * density) - pillBottom;
+                centerPill.bottom = pillBottom + fullHeight * QuoteFooterMotion.growth(footer);
+                clearOpaqueBackground(quote);
+            }
+        }
 
         clearInputDecorations(footerGroup, parts, rightIsNativeText, density);
         unclipTree(footerGroup);
@@ -205,11 +217,11 @@ final class FloatingFooterSeparatedStyle {
         float verticalGap = Math.max(componentGapDp * density, 6f * density);
         if (panelOpen && panel != null && panel.isShown()) {
             syncExpandedPanel(footerGroup, panel, panelInsideFooter,
-                    Math.round(verticalGap), Math.round(pillBottom), cornerDp * density,
+                    Math.round(verticalGap), Math.round(centerPill.bottom), cornerDp * density,
                     elevationDp * density, cardColor, dark, glassMode, glassBlurDp);
             if (panelInsideFooter && panel.getHeight() > 0) {
                 boundsInFooter(footerGroup, panel, tmpRect);
-                float pTop = Math.max(pillBottom + Math.min(verticalGap, 2f * density), tmpRect.top);
+                float pTop = Math.max(centerPill.bottom + Math.min(verticalGap, 2f * density), tmpRect.top);
                 float pBottom = overlay != null && overlay.applied != null
                         ? visibleLimit : Math.min(visibleLimit, tmpRect.bottom);
                 if (pBottom > pTop + 4f * density) {
@@ -277,6 +289,7 @@ final class FloatingFooterSeparatedStyle {
         press.clear();
         if (sendButton != null) { sendButton.restore(); sendButton = null; }
         drawable.stop();
+        restoreQuoteGeometry();
         restorePanelGeometry();
         for (Map.Entry<View, Drawable> entry : clearedBackgrounds.entrySet()) {
             View target = entry.getKey();
@@ -306,6 +319,34 @@ final class FloatingFooterSeparatedStyle {
         if (footer != null && footer.getBackground() == drawable) {
             footer.setBackground(null);
         }
+    }
+
+    private boolean placeQuote(ViewGroup footer, View quote, float left, float right, float density) {
+        if (!(quote.getParent() instanceof LinearLayout parent)
+                || !(quote.getLayoutParams() instanceof LinearLayout.LayoutParams params)) return false;
+        boundsInFooter(footer, parent, tmpRect);
+        int inset = Math.round(8f * density);
+        int marginLeft = Math.max(0, Math.round(left) - tmpRect.left + inset - parent.getPaddingLeft());
+        int marginRight = Math.max(0, tmpRect.right - Math.round(right) + inset - parent.getPaddingRight());
+        if (tmpRect.width() - marginLeft - marginRight < 48f * density) return false;
+        if (params != quoteOwned || params.leftMargin != marginLeft || params.rightMargin != marginRight) {
+            if (params != quoteOwned) quoteNative = params;
+            quoteView = quote;
+            quoteOwned = new LinearLayout.LayoutParams(quoteNative);
+            quoteOwned.leftMargin = marginLeft;
+            quoteOwned.rightMargin = marginRight;
+            boolean rtl = parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            quoteOwned.setMarginStart(rtl ? marginRight : marginLeft);
+            quoteOwned.setMarginEnd(rtl ? marginLeft : marginRight);
+            quote.setLayoutParams(quoteOwned);
+        }
+        return true;
+    }
+
+    private void restoreQuoteGeometry() {
+        if (quoteView != null && quoteView.getLayoutParams() == quoteOwned) quoteView.setLayoutParams(quoteNative);
+        quoteView = null;
+        quoteNative = quoteOwned = null;
     }
 
     private void syncExpandedPanel(ViewGroup footer, View panel, boolean insideFooter,
@@ -1032,6 +1073,23 @@ final class FloatingFooterSeparatedStyle {
         }
 
         @Override public void draw(Canvas canvas) {
+            if (panelRect.isEmpty() && (leftView == null || press.scaleFor(leftView) == 1f)
+                    && (rightView == null || press.scaleFor(rightView) == 1f)) {
+                glass.material("chat_footer").configure(color, centerRadius, density, dark, glassMode, glassBlur);
+                float lr = leftRect.height() / 2f;
+                if (glass.drawRow(canvas, leftRect, lr, elevationDp > 0 ? leftShadow : null,
+                        centerRect, centerRadius, elevationDp > 0 ? centerShadow : null,
+                        rightRect, rightRadius, elevationDp > 0 ? rightShadow : null)) {
+                    if (dark) {
+                        stroke.setStrokeWidth(Math.max(1f, density));
+                        stroke.setColor(0x24FFFFFF);
+                        canvas.drawRoundRect(leftRect, lr, lr, stroke);
+                        canvas.drawRoundRect(centerRect, centerRadius, centerRadius, stroke);
+                        canvas.drawRoundRect(rightRect, rightRadius, rightRadius, stroke);
+                    }
+                    return;
+                }
+            }
             drawPill(canvas, 0, leftShadow, leftRect, leftRect.height() / 2f, leftView);
             drawPill(canvas, 1, centerShadow, centerRect, centerRadius, null);
             drawPill(canvas, 2, rightShadow, rightRect, rightRadius, rightView);
