@@ -118,6 +118,7 @@ final class BubbleLiveGlass extends Drawable {
                 uniform float2 size;
                 uniform float wallpaperY;
                 uniform float density;
+                uniform float2 transmissionRange;
 
                 half4 artworkAt(float2 p) {
                     if (p.x < 0.0 || p.y < 0.0 || p.x >= size.x || p.y >= size.y) {
@@ -148,7 +149,8 @@ final class BubbleLiveGlass extends Drawable {
                             float2(0.5), size - float2(0.5));
                     half4 sample = content.eval(refracted + float2(0.0, wallpaperY));
                     float3 wallpaper = float3(sample.rgb) / max(float(sample.a), 0.001);
-                    float transmission = 0.10 + 0.08 * smoothstep(0.18, 0.82, brightness);
+                    float transmission = transmissionRange.x
+                            + transmissionRange.y * smoothstep(0.18, 0.82, brightness);
                     float3 surface = mix(color, wallpaper, transmission);
                     float lighting = clamp(dot(gradient, float2(-0.55, -0.83)), -0.4, 0.4);
                     surface = clamp(surface + color * lighting * 0.08, 0.0, 1.0);
@@ -171,7 +173,7 @@ final class BubbleLiveGlass extends Drawable {
             this.icon = new WeakReference<>(icon);
             this.artwork = artwork;
             this.density = density;
-            glass = new BubbleLiveGlass(icon, true, 3f * density, Math.min(blur, 3f * density), 35, false, density, false, false);
+            glass = new BubbleLiveGlass(icon, true, 3f * density, Math.min(blur, 3f * density), 0, false, density, false, false);
             glass.setCallback(this);
             artwork.setCallback(this);
         }
@@ -201,7 +203,7 @@ final class BubbleLiveGlass extends Drawable {
                     recordedSettings = settings;
                     dirty = false;
                 }
-                int save = canvas.saveLayerAlpha(new RectF(bounds), alpha);
+                int save = canvas.save();
                 try {
                     canvas.translate(bounds.left, bounds.top);
                     canvas.clipRect(0, 0, bounds.width(), bounds.height());
@@ -226,6 +228,7 @@ final class BubbleLiveGlass extends Drawable {
             shader.setFloatUniform("size", width, height);
             shader.setFloatUniform("wallpaperY", wallpaperY);
             shader.setFloatUniform("density", density);
+            shader.setFloatUniform("transmissionRange", .02f, .02f);
             // Reinstall the effect after changing uniforms so HWUI sees the updated values.
             material.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"));
             material.setPosition(0, 0, width, wallpaperY + height);
@@ -245,8 +248,12 @@ final class BubbleLiveGlass extends Drawable {
         @Override public boolean isStateful() { return artwork.isStateful(); }
         @Override protected boolean onStateChange(int[] state) { return artwork.setState(state); }
         @Override protected boolean onLevelChange(int level) { return artwork.setLevel(level); }
-        @Override public void setAlpha(int alpha) { this.alpha = alpha; invalidateSelf(); }
-        @Override public int getAlpha() { return alpha; }
+        @Override public void setAlpha(int alpha) {
+            artwork.setAlpha(alpha);
+            dirty = true;
+            invalidateSelf();
+        }
+        @Override public int getAlpha() { return artwork.getAlpha(); }
         @Override public void setColorFilter(ColorFilter filter) { artwork.setColorFilter(filter); dirty = true; invalidateSelf(); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         @Override public void invalidateDrawable(Drawable who) { dirty = true; invalidateSelf(); }

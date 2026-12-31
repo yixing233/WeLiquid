@@ -66,7 +66,9 @@ final class SettingsPanelModel {
         flag("notification_bubble_keep", false, NotificationReply::refresh);
         number("conversation_cards_corner_dp", 16, 0, 40, FeedCards::refresh);
         flag("moments_cards_enabled", true, FeedCards::refresh);
+        flag("moments_comment_cards_enabled", false, FeedCards::refresh);
         number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);
+        number(MomentsHeader.KEY, 0, 0, 3, FeedCards::refresh);
         flag("bottom_bar_enabled", false, () -> NavigationBarFeature.refresh());
         flag("home_side_panel_enabled", false);
         flag("top_profile_enabled", false);
@@ -90,6 +92,10 @@ final class SettingsPanelModel {
         flag(DiscoverPageCards.KEY_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_ME_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_SETTINGS_ENABLED, true, DiscoverPageCards::refresh);
+        for (DiscoverPageCards.PageCard page : DiscoverPageCards.PageCard.values()) {
+            SettingsChanges.registerPageCard(page.key);
+            flag(page.key, true, DiscoverPageCards::refresh);
+        }
         text("top_title", "");
         text("top_search_hint", "");
         // top_nickname / top_status / top_dot_color 已无功能读取，面板不再提供；已保存的值保持原样。
@@ -168,6 +174,7 @@ final class SettingsPanelModel {
         flag("floating_chat_footer_panel_above", true, FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_more_height_dp", 220, 220, 360, FloatingChatFooterFeature::refresh);
 
+        flag(ChatAvatarGrouping.KEY_SEND_MOTION, true, ChatAvatarGrouping::refresh);
         flag(ChatAvatarGrouping.KEY_GROUPING, true, ChatAvatarGrouping::refresh);
         flag(ChatMessageGrouping.KEY_ENABLED, true, ChatAvatarGrouping::refresh);
         number(ChatMessageGrouping.KEY_GAP, 4, 2, 12, ChatAvatarGrouping::refresh);

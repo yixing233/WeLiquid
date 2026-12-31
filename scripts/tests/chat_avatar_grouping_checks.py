@@ -10,6 +10,14 @@ spec = importlib.util.spec_from_file_location("menu_doubles", Path(__file__).wit
 menu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(menu)
 SOURCES = dict(menu.SOURCES)
+SOURCES["dev/weliquid/feature/ChatTailSpacer.java"] = '''package dev.weliquid.feature;
+final class ChatTailSpacer {
+    static int height;
+    static int obstruction(android.view.View list) { return height; }
+    static boolean reverse(android.view.View list) throws ReflectiveOperationException {
+        return ((com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView) list).reverse;
+    }
+}'''
 SOURCES["android/graphics/Rect.java"] = SOURCES["android/graphics/Rect.java"].replace(
     "public Rect() {}", """public Rect() {}
     public boolean contains(int x,int y){return x>=left && x<right && y>=top && y<bottom;}""")
@@ -52,6 +60,13 @@ class BubbleLiveGlass extends android.graphics.drawable.Drawable {
 }'''
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
     "    public int getWidth()", """    private float translationY;
+    private android.view.animation.Animation animation;
+    public boolean isLayoutRequested(){return false;}
+    public boolean canScrollVertically(int direction){return false;}
+    public void scrollBy(int x,int y){}
+    public android.view.animation.Animation getAnimation(){return animation;}
+    public void startAnimation(android.view.animation.Animation a){animation=a;}
+    public void clearAnimation(){animation=null;}
     public float getTranslationY() { return translationY; }
     public void setTranslationY(float value) { translationY=value; }
     public int getTop() { return t; }
@@ -70,6 +85,20 @@ SOURCES["dev/weliquid/xposed/XposedBridge.java"] = SOURCES["dev/weliquid/xposed/
     "    }\n    public static void hookAllMethods")
 SOURCES["dev/weliquid/xposed/XC_MethodHook.java"] = SOURCES["dev/weliquid/xposed/XC_MethodHook.java"].replace("public static class MethodHookParam {", "public static class MethodHookParam {private Object result;public Object getResult(){return result;}public void setResult(Object value){result=value;}")
 SOURCES.update({
+    "android/view/animation/Animation.java": """package android.view.animation;
+public class Animation {
+    public void setDuration(long ms) {}
+    public void setInterpolator(LinearInterpolator curve) {}
+    protected void applyTransformation(float t,Transformation transform) {}
+}""",
+    "android/view/animation/Transformation.java": """package android.view.animation;
+public class Transformation {
+    public float alpha,scale,y;
+    public Transformation getMatrix(){return this;}
+    public void setScale(float x,float y,float px,float py){scale=x;}
+    public void postTranslate(float dx,float dy){y=dy;}
+    public void setAlpha(float value){alpha=value;}
+}""",
     "com/tencent/mm/ui/base/AnimImageView.java": '''package com.tencent.mm.ui.base;
 public class AnimImageView extends android.widget.TextView {public Object waveform=new Object();public boolean playing;public AnimImageView(android.content.Context context){super(context);}}''',
     "com/tencent/mm/ui/chatting/n5.java": '''package com.tencent.mm.ui.chatting;
@@ -99,10 +128,11 @@ public class SparseArray<T> {
 public class f2 {}""",
     "androidx/recyclerview/widget/k3.java": """package androidx.recyclerview.widget;
 public class k3 {
+    public static int positionReads;
     public final android.view.View itemView;
     public int position;
     public k3(android.view.View view,int position){itemView=view;this.position=position;}
-    public int getAdapterPosition(){return position;}
+    public int getAdapterPosition(){positionReads++;return position;}
 }""",
     "androidx/recyclerview/widget/RecyclerView.java": """package androidx.recyclerview.widget;
 public class RecyclerView extends android.view.ViewGroup {
@@ -118,6 +148,10 @@ public class RecyclerView extends android.view.ViewGroup {
 import androidx.recyclerview.widget.*;
 import dev.weliquid.xposed.XposedBridge;
 public class ChattingRecyclerView extends RecyclerView {
+    public boolean reverse;
+    public int scrolled;
+    public boolean canScrollVertically(int direction){return direction==1;}
+    public void scrollBy(int x,int y){scrolled+=y;}
     public ChattingRecyclerView(android.content.Context context){super(context);}
     public void setAdapter(f2 next) throws Throwable {
         adapter=next;
@@ -205,6 +239,7 @@ def main():
         classes.mkdir()
         sources = list((root / "src").rglob("*.java"))
         sources += [ROOT / "app/src/main/java/dev/weliquid/feature/ChatAvatarGrouping.java",
+                    ROOT / "app/src/main/java/dev/weliquid/feature/ChatSendMotion.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageGrouping.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/HeaderButtonRipple.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageCards.java",

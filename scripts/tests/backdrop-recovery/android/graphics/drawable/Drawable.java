@@ -32,6 +32,8 @@ public class Drawable {
         return onLevelChange(value);
     }
     protected boolean onLevelChange(int value) { return false; }
+    public boolean setLayoutDirection(int value) { return onLayoutDirectionChanged(value); }
+    public boolean onLayoutDirectionChanged(int value) { return false; }
     public boolean isStateful() { return false; }
     public int[] getState() { return state; }
     public boolean setState(int[] value) {

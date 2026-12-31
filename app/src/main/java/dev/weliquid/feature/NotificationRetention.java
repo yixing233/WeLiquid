@@ -136,6 +136,13 @@ final class NotificationRetention extends XC_MethodHook {
     // If publishing fails the old, already deferred cancellation must still complete.
     synchronized void posting(MethodHookParam p) {
         Ticket old = posts.get((Integer) p.args[1]);
+        // A rebuilt notification with the same stamp only updates its presentation
+        // (e.g. a late member avatar). Preserve both the creation time and deadline.
+        if (old != null && p.args[2] instanceof Notification update
+                && old.stamp.equals(update.extras.getString(MARK))) {
+            p.setObjectExtra(MARK + ".refresh", old);
+            return;
+        }
         if (old != null && old.deadline != 0) {
             forget(old);
             p.setObjectExtra(MARK + ".previous", old);
@@ -143,6 +150,7 @@ final class NotificationRetention extends XC_MethodHook {
     }
 
     synchronized void posted(MethodHookParam p) {
+        if (p.getObjectExtra(MARK + ".refresh") != null) return;
         int id = (Integer) p.args[1];
         if (p.hasThrowable()) {
             if (p.getObjectExtra(MARK + ".previous") instanceof Ticket old && !posts.containsKey(id)) {

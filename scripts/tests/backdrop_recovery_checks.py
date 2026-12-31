@@ -32,7 +32,7 @@ def main():
     sources += [ROOT / "app/src/main/java/dev/weliquid/feature" / (name + ".java") for name in
                 ("BackdropCaptureState", "ViewBackdropSampler", "LiquidGlassLayer", "LiquidGlassShaders", "BubbleSourceStamp",
                  "LiquidGlassSettings", "GlassMaterialSettings", "LiquidGlassDecoration", "BubbleLiveGlass", "PopupGlassSurface",
-                 "ChatGlassSurface", "ConversationPullWallpaperGuard")]
+                 "ChatGlassSurface", "ConversationPullWallpaperGuard", "WallpaperGlass")]
     with tempfile.TemporaryDirectory(prefix="weliquid-backdrop-recovery-") as temporary:
         classes = Path(temporary) / "classes"
         classes.mkdir()
@@ -61,7 +61,7 @@ def main():
             return 0
         print("Scope: controllable host Canvas/RenderNode/SystemClock doubles; no GPU/device claim", flush=True)
         for check in ("BackdropCaptureStateChecks", "BackdropRecoveryChecks", "ChatGlassSurfaceChecks",
-                      "ConversationPullWallpaperGuardChecks", "LiquidGlassSettingsChecks", "GlassMaterialSettingsChecks", "BubbleLiveGlassChecks", "PopupGlassSurfaceChecks"):
+                      "ConversationPullWallpaperGuardChecks", "LiquidGlassSettingsChecks", "GlassMaterialSettingsChecks", "BubbleLiveGlassChecks", "PopupGlassSurfaceChecks", "WallpaperGlassChecks"):
             command = [str(executables["java"]), "-ea", "-cp", str(classes),
                        "dev.weliquid.feature." + check]
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,

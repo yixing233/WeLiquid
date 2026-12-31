@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.weliquid.momentschecks">
+  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+  <application android:debuggable="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="Moments layout checks">
+    <activity android:name="dev.weliquid.feature.ChecksActivity" android:exported="true" />
+    <activity android:name="dev.weliquid.feature.LayoutChecksActivity" android:exported="true" />
+  </application>
+</manifest>

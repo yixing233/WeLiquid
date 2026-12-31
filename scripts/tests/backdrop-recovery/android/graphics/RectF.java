@@ -9,6 +9,11 @@ public class RectF {
     public RectF(RectF other) { set(other); }
     public RectF(Rect other) { set(other.left,other.top,other.right,other.bottom); }
     public void set(RectF other) { left = other.left; top = other.top; right = other.right; bottom = other.bottom; }
+    public void set(Rect other) { set(other.left, other.top, other.right, other.bottom); }
+    public boolean isEmpty() { return left >= right || top >= bottom; }
+    public void roundOut(Rect result) {
+        result.set((int)Math.floor(left), (int)Math.floor(top), (int)Math.ceil(right), (int)Math.ceil(bottom));
+    }
     public void set(float left, float top, float right, float bottom) {
         this.left = left; this.top = top; this.right = right; this.bottom = bottom;
     }

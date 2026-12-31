@@ -11,13 +11,17 @@ import android.view.Window;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayDeque;
 
-/** Native action sheets and single-message confirmation only. */
+/** Native menus and confirmation dialogs. */
 final class ActionSheet {
+    private static final int HOST_ACTION_PANEL = 0x7f090a60;
     private final FrameLayout content;
     private TextView cancel, positive, prompt, service, scope, pin, forward, share;
+    private TextView sendToFriend, mediaAction;
+    private TextView riskTitle, riskMessage, receive;
     private int labels;
     private boolean shortPrompt;
     private final java.util.ArrayList<TextView> rows = new java.util.ArrayList<>();
@@ -44,14 +48,19 @@ final class ActionSheet {
                 if (!s.isEmpty()) { sheet.labels++; sheet.rows.add(t); }
                 switch (s) {
                     case "取消" -> sheet.cancel = t;
+                    case "接收" -> sheet.receive = t;
+                    case "安全风险提示" -> sheet.riskTitle = t;
                     case "确定", "删除", "确认删除", "确定删除" -> sheet.positive = t;
                     case "确认删除？", "确认删除?" -> { sheet.prompt = t; sheet.shortPrompt = true; }
                     case "转发给" -> sheet.forward = t;
                     case "转发给朋友" -> sheet.share = t;
+                    case "发送给朋友" -> sheet.sendToFriend = t;
+                    case "保存图片", "保存视频", "此聊天中的图片视频", "定位到聊天位置" -> sheet.mediaAction = t;
                     case "服务管理" -> sheet.service = t;
                     case "置顶", "取消置顶" -> sheet.pin = t;
                     case "修改可见范围" -> sheet.scope = t;
                     default -> {
+                        if (s.startsWith("下载及安装未知来源的应用")) sheet.riskMessage = t;
                         if (s.length() < 40 && s.contains("删除") && s.contains("消息")
                                 && s.replace(" ", "").matches("(是否要?|确定要?|确认要?)?删除(该条|这条|此条|该|此|本条)消息[？?。]?")) sheet.prompt = t;
                     }
@@ -61,6 +70,16 @@ final class ActionSheet {
                 for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
         }
         if (sheet.cancel == null) return null;
+        // Never anchor a file warning to the last touch or draw menu dividers over its buttons.
+        if (sheet.riskTitle != null || sheet.riskMessage != null) {
+            return InteractionGlass.menus && sheet.labels == 4 && sheet.riskTitle != null
+                    && sheet.riskMessage != null && sheet.receive != null ? sheet : null;
+        }
+        // The receiver strip may be empty or still loading when the media sheet opens.
+        if (sheet.sendToFriend != null && (sheet.forward != null || sheet.mediaAction != null)) {
+            sheet.share = sheet.sendToFriend;
+            if (sheet.forward == null) sheet.forward = sheet.mediaAction;
+        }
         // A forward sheet can also contain 删除, 置顶 and 修改可见范围.
         if (sheet.forward != null || sheet.share != null)
             return InteractionGlass.forwarding && sheet.forward != null && sheet.share != null ? sheet : null;
@@ -75,6 +94,7 @@ final class ActionSheet {
         Window window = dialog.getWindow();
         if (window == null || source.getRootView() == content.getRootView()) return false;
         View decor = window.getDecorView();
+        if (riskTitle != null) return fileWarning(window, host);
         if (forward != null) return installForward(window, host);
         if (prompt != null) return confirmation(dialog, window, host);
         if (service == null && (pin == null || scope == null)
@@ -94,6 +114,90 @@ final class ActionSheet {
         int width = Math.min(source.getWidth() - dp(28), dp(scope != null || labels > 3 ? 264 : 204));
         new SheetMotion(dialog, source, panel, dp(14), width);
         return true;
+    }
+
+    private boolean fileWarning(Window window, Window host) {
+        // WeChat 8.0.76 MMHalfBottomDialog (byo.xml). Leave its full-screen outside-touch
+        // view in place and reflow the four actual widgets, including their native listeners.
+        View panel = content.findViewById(HOST_ACTION_PANEL);
+        if (!(panel instanceof LinearLayout) || content.getWidth() <= dp(48)
+                || !contains(panel, riskTitle) || !contains(panel, riskMessage)
+                || !contains(panel, cancel) || !contains(panel, receive)
+                || !(cancel.getParent() instanceof LinearLayout buttons) || receive.getParent() != buttons
+                || !cancel.hasOnClickListeners() || !receive.hasOnClickListeners()) return false;
+
+        ScrollView card = new ScrollView(content.getContext()) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = Math.min(dp(344), MeasureSpec.getSize(widthSpec));
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
+        LinearLayout column = new LinearLayout(content.getContext());
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(22), dp(22), dp(22), dp(18));
+        card.addView(column, -1, -2);
+        LinearLayout actions = new LinearLayout(content.getContext());
+        actions.setBaselineAligned(false);
+        ArrayDeque<Runnable> restore = new ArrayDeque<>();
+        moveLabel(riskTitle, column, new LinearLayout.LayoutParams(-1, -2), 18, Gravity.CENTER, restore);
+        LinearLayout.LayoutParams message = new LinearLayout.LayoutParams(-1, -2);
+        message.topMargin = dp(12);
+        moveLabel(riskMessage, column, message, 15, Gravity.START, restore);
+        float spacing = riskMessage.getLineSpacingExtra(), multiplier = riskMessage.getLineSpacingMultiplier();
+        riskMessage.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams footer = new LinearLayout.LayoutParams(-1, -2);
+        footer.topMargin = dp(22);
+        column.addView(actions, footer);
+        for (TextView action : new TextView[]{cancel, receive}) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (action == receive) params.leftMargin = dp(12);
+            moveLabel(action, actions, params, 16, Gravity.CENTER, restore);
+            int minHeight = action.getMinimumHeight();
+            action.setMinimumHeight(dp(48));
+            restore.push(() -> action.setMinimumHeight(minHeight));
+        }
+
+        FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        android.graphics.Insets bars = SystemBarsCoordinator.bars(content);
+        int side = dp(22) + Math.max(bars.left, bars.right);
+        int vertical = dp(12) + Math.max(bars.top, bars.bottom);
+        bounds.setMargins(side, vertical, side, vertical);
+        panel.setVisibility(View.INVISIBLE);
+        content.addView(card, bounds);
+        onDetach(content, () -> {
+            content.removeView(card);
+            riskMessage.setLineSpacing(spacing, multiplier);
+            while (!restore.isEmpty()) restore.pop().run();
+            panel.setVisibility(View.VISIBLE);
+        });
+        InteractionGlass.prepareWindow(window, window.getDecorView(), false);
+        InteractionGlass.Card glass = new InteractionGlass.Card(card, host);
+        if (glass.surface instanceof PopupGlassSurface surface) surface.minimumOpacity(72);
+        return true;
+    }
+
+    private void moveLabel(TextView label, LinearLayout target, LinearLayout.LayoutParams params,
+                           int size, int gravity, ArrayDeque<Runnable> restore) {
+        ViewGroup parent = (ViewGroup) label.getParent();
+        int index = parent.indexOfChild(label);
+        ViewGroup.LayoutParams original = label.getLayoutParams();
+        float textSize = label.getTextSize();
+        int alignment = label.getGravity();
+        int left = label.getPaddingLeft(), top = label.getPaddingTop();
+        int right = label.getPaddingRight(), bottom = label.getPaddingBottom();
+        parent.removeView(label);
+        label.setTextSize(size);
+        label.setGravity(gravity);
+        label.setPadding(0, 0, 0, 0);
+        target.addView(label, params);
+        // Reverse order restores the original indices when both actions share a parent.
+        restore.push(() -> {
+            target.removeView(label);
+            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize);
+            label.setGravity(alignment);
+            label.setPadding(left, top, right, bottom);
+            parent.addView(label, index, original);
+        });
     }
 
     private boolean installForward(Window window, Window host) {

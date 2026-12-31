@@ -80,7 +80,19 @@ def main():
         "com/tencent/mm/ui/chatting/gallery/ImageGalleryUI.java": "package com.tencent.mm.ui.chatting.gallery; public class ImageGalleryUI extends android.app.Activity {}",
         "com/tencent/mm/pluginsdk/ui/tools/MiniQBReaderUI.java": "package com.tencent.mm.pluginsdk.ui.tools; public class MiniQBReaderUI extends android.app.Activity {}",
         "com/tencent/mm/plugin/lite/ui/WxaLiteAppLiteUI.java": "package com.tencent.mm.plugin.lite.ui;public class WxaLiteAppLiteUI extends android.app.Activity {}",
-        "dev/weliquid/feature/HomeActionPreview.java": "package dev.weliquid.feature; class HomeActionPreview { boolean visible; void clear(){visible=false;} void remember(android.app.Activity a,android.view.View v,android.view.View p, android.graphics.RectF r, java.util.List<android.graphics.RectF> b){} void extend(){} boolean active(){return visible;} void draw(android.graphics.Canvas c,android.view.View v, boolean left, boolean right){} }",
+        "dev/weliquid/feature/HomeActionPreview.java": """package dev.weliquid.feature;
+            class HomeActionPreview {
+                boolean visible, hasLeft, captured, active;
+                void clear(){ visible = captured = active = false; }
+                void remember(android.app.Activity a, android.view.View v, android.view.View p,
+                              android.graphics.RectF r, java.util.List<android.graphics.RectF> b) {
+                    if (!active && b.size() == 2) { captured = true; hasLeft = !r.isEmpty(); }
+                }
+                void extend(){ active = true; }
+                boolean active(){ return active; }
+                boolean fits(android.view.View v){ return captured; }
+                void draw(android.graphics.Canvas c){}
+            }""",
 
         "com/tencent/mm/plugin/forcenotify/ui/ForceNotifyAcceptUI.java": '''package com.tencent.mm.plugin.forcenotify.ui;
 public class ForceNotifyAcceptUI extends android.app.Activity {}''',

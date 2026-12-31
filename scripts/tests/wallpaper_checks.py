@@ -21,13 +21,22 @@ public class ListView extends AbsListView {
     "android/widget/TextView.java": "package android.widget; public class TextView extends android.view.View { public TextView(android.content.Context c) { super(c); } }",
     "android/R.java": """package android;
 public final class R {
+    public static final class attr { public static final int windowIsTranslucent = 16842840; }
     public static final class id { public static final int content = 16908290; }
 }""",
     "android/content/res/Resources.java": """package android.content.res;
 public class Resources {
+    public static class Theme {
+        public boolean translucent;
+        public boolean resolveAttribute(int id, android.util.TypedValue out, boolean refs) {
+            out.data = translucent ? 1 : 0;
+            return id == android.R.attr.windowIsTranslucent;
+        }
+    }
     public android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
     public android.util.DisplayMetrics getDisplayMetrics() { return dm; }
 }""",
+    "android/util/TypedValue.java": "package android.util; public class TypedValue { public int data; }",
     "android/util/DisplayMetrics.java": """package android.util;
 public class DisplayMetrics { public float density = 3f; }""",
     "android/content/Context.java": """package android.content;
@@ -351,6 +360,8 @@ public class Window {
 import android.content.Context;
 import android.view.Window;
 public class Activity extends Context {
+    private final android.content.res.Resources.Theme theme = new android.content.res.Resources.Theme();
+    public android.content.res.Resources.Theme getTheme() { return theme; }
     public final Window window = new Window(this);
     public boolean finishing, destroyed;
     public Window getWindow() { return window; }
@@ -456,6 +467,10 @@ public class TestTimeForChatting extends android.widget.FrameLayout {
 public class MainSettingsUI extends android.app.Activity { }""",
     "com/tencent/mm/plugin/scanner/ui/BaseScanUI.java": """package com.tencent.mm.plugin.scanner.ui;
 public class BaseScanUI extends android.app.Activity { }""",
+    "com/tencent/mm/ui/chatting/variants/ChattingMainUI.java": """package com.tencent.mm.ui.chatting.variants;
+public class ChattingMainUI extends android.app.Activity { }""",
+    "com/tencent/mm/ui/halfscreen/HalfScreenTransparentActivity.java": """package com.tencent.mm.ui.halfscreen;
+public class HalfScreenTransparentActivity extends android.app.Activity { }""",
 }
 
 

@@ -40,6 +40,20 @@ public final class NotificationRetentionChecks {
         return n;
     }
 
+    private static void refreshAvatar(int id) {
+        Notification before = manager.active.get(id);
+        Notification copy = new Notification();
+        copy.flags = before.flags;
+        copy.shortcut = before.shortcut;
+        copy.metadata = before.metadata;
+        copy.extras.putAll(before.extras);
+        MethodHookParam p = new MethodHookParam();
+        p.args = new Object[]{null, id, copy};
+        policy.posting(p);
+        manager.active.put(id, copy);
+        policy.posted(p);
+    }
+
     private static boolean queue(int id) throws Throwable {
         MethodHookParam p = new MethodHookParam();
         p.args = new Object[]{new z2.n1(), id};
@@ -56,10 +70,12 @@ public final class NotificationRetentionChecks {
         check(!queue(1), "opt-in only");
         policy.configure(true, false);
         post(1, "first", false);
+        refreshAvatar(1);
         check(!XposedBridge.blocked(manager, null, 1), "direct cancellation stays native");
         check(!queue(2), "unrelated slot");
         Handler.advance(2100);
         check(queue(1), "early background cancellation");
+        refreshAvatar(1);
         Handler.advance(2500);
         check(queue(1) && Handler.tasks.size() == 1, "repeat does not cancel early or extend");
         Handler.advance(1899);
@@ -156,6 +172,14 @@ public final class NotificationRetentionChecks {
         post(1, "normal", false);
         post(2, "keep", true);
         check(queue(2), "bubble before independent switch");
+        Handler.advance(120000);
+        refreshAvatar(2);
+        Handler.advance(179999);
+        check(manager.active.containsKey(2), "avatar refresh preserves an existing bubble");
+        Handler.advance(1);
+        check(!manager.active.containsKey(2), "avatar refresh does not reset or lose the bubble deadline");
+        post(2, "keep-again", true);
+        check(queue(2), "new bubble gets an independent deadline");
         policy.configure(true, false);
         check(manager.active.containsKey(1) && !manager.active.containsKey(2), "disabling bubble keeps normal posts");
         policy.configure(false, true);

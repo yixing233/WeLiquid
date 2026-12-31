@@ -501,7 +501,7 @@ private fun RangeRow(row: Setting.Range, initial: Int, state: SettingsState, ena
 private fun PickRow(row: Setting.Pick, current: String, enabled: Boolean, onSelect: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(row.title, style = MaterialTheme.typography.bodyLarge)
-        if (row.key == "bubble_mode") {
+        if (row.key == "bubble_mode" || row.key == "moments_profile_layout") {
             row.options.chunked(2).forEach { options ->
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     options.forEachIndexed { index, (value, label) ->

@@ -1,0 +1,1 @@
+package dev.weliquid.feature; final class NavigationBarFeature { static void log(String value) {} }

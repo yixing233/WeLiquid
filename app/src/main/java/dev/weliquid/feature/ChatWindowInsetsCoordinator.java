@@ -84,6 +84,18 @@ final class ChatWindowInsetsCoordinator {
         if (activity == null) return;
         Window window = activity.getWindow();
         if (window == null || !isBottomOwned(window)) return;
+        View decor = window.getDecorView();
+        State snapshot = STATES.get(window);
+        if (decor.isInLayout()) {
+            if (!snapshot.reassertQueued) {
+                snapshot.reassertQueued = true;
+                decor.post(() -> {
+                    snapshot.reassertQueued = false;
+                    if (STATES.get(window) == snapshot && !isTearingDown(snapshot)) reassertBottom(activity);
+                });
+            }
+            return;
+        }
         window.setDecorFitsSystemWindows(false);
         State state = STATES.get(window);
         state.lastLayout = window.getDecorView().getSystemUiVisibility() & LAYOUT_FLAGS;
@@ -123,7 +135,7 @@ final class ChatWindowInsetsCoordinator {
             if (releaseBottom) SystemBarsCoordinator.detach(window);
             return;
         }
-        if (detaching) {
+        if (detaching || decor != null && decor.isInLayout()) {
             decor.post(() -> finishRelease(window, state, releaseTop, releaseBottom, releaseLayout));
             return;
         }
@@ -198,6 +210,7 @@ final class ChatWindowInsetsCoordinator {
         final java.lang.ref.WeakReference<Activity> activity;
         int statusColor, appearance, statusLegacy, lastAppearance, lastStatusLegacy, lastLayout;
         int owners;
+        boolean reassertQueued;
 
         @SuppressWarnings("deprecation")
         State(Window window, Activity activity) {

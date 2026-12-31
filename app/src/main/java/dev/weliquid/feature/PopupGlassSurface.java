@@ -55,6 +55,8 @@ class PopupGlassSurface extends Drawable {
 
     void minimumOpacity(int percent) { opacity = Math.max(opacity, percent); invalidateSelf(); }
 
+    void shape(int tint, float corner) { color = tint; radius = corner; }
+
     void invalidateBackdrop() { dirty = true; invalidateSelf(); }
 
     void locate(View view, int[] out) { view.getLocationOnScreen(out); }
@@ -118,7 +120,7 @@ class PopupGlassSurface extends Drawable {
         boolean sampled = glass.drawRecordedBackground(canvas, canSample && ready ? backdrop : null,
                 revision, b.left - padding, b.top - padding, rect, visible, corner, blur,
                 mode == ChatGlassSurface.LIQUID, color, density, tint, GlassMaterialSettings.optics(component));
-        if (sampled && mode == ChatGlassSurface.LIQUID)
+        if (sampled && mode == ChatGlassSurface.LIQUID && corner > 0f)
             decoration.highlight(canvas, rect, corner, density, 1f, 0f, -1f, -45f, GlassMaterialSettings.optics(component));
         canvas.restoreToCount(save);
     }

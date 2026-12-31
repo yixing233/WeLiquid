@@ -387,6 +387,9 @@ public final class NavigationBarFeature {
         ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(root);
         for (int visited = 0; !queue.isEmpty() && visited < 1024; visited++) {
             View view = queue.removeFirst();
+            // ChattingUILayout overlays the home pager. Its four retained pages can
+            // exceed the traversal budget without containing a single overlay.
+            if (view == source) continue;
             if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) continue;
             if ("com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout".equals(view.getClass().getName())
                     && view.getGlobalVisibleRect(new android.graphics.Rect())) return false;
@@ -395,7 +398,7 @@ public final class NavigationBarFeature {
                 for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
             }
         }
-        return queue.isEmpty();
+        return true;
     }
 
     private static boolean isLauncher(Activity activity) {

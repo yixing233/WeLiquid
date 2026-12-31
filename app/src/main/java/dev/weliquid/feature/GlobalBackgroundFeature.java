@@ -161,6 +161,15 @@ public final class GlobalBackgroundFeature {
         }
     }
 
+    private static boolean translucentChat(Activity activity) {
+        if (!"com.tencent.mm.ui.chatting.variants.ChattingMainUI".equals(activity.getClass().getName()))
+            return false;
+        // Both system notifications and the in-app sheet can open ChattingMainUI.
+        android.util.TypedValue flag = new android.util.TypedValue();
+        return activity.getTheme().resolveAttribute(android.R.attr.windowIsTranslucent, flag, true)
+                && flag.data != 0;
+    }
+
     static void apply(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
                 || !"com.tencent.mm".equals(activity.getPackageName())) {
@@ -173,7 +182,8 @@ public final class GlobalBackgroundFeature {
             return;
         }
         String path = imagePath();
-        if (path.length() == 0 || BLACKLISTED_ACTIVITIES.contains(activity.getClass().getName())) {
+        if (path.length() == 0 || BLACKLISTED_ACTIVITIES.contains(activity.getClass().getName())
+                || translucentChat(activity)) {
             removeOverlay(activity);
             restoreStatusBar(activity);
             return;
@@ -295,6 +305,10 @@ public final class GlobalBackgroundFeature {
     private static Set<String> buildBlacklist() {
         String host = "com.tencent.mm.";
         Set<String> set = new HashSet<String>();
+        // The group @ picker is a transparent sheet over the current chat.
+        set.add(host + "ui.halfscreen.HalfScreenTransparentActivity");
+        set.add(host + "ui.halfscreen.HalfScreenTransparentActivityForTool");
+        set.add(host + "ui.bizchat.BizChatAtSomeoneUI");
         set.add(host + "plugin.sns.ui.SnsOnlineVideoActivity");
         set.add(host + "plugin.recordvideo.activity.MMRecordUI");
         set.add(host + "plugin.fav.ui.detail.FavoriteImgDetailUI");
@@ -307,6 +321,9 @@ public final class GlobalBackgroundFeature {
         set.add(host + "plugin.subapp.ui.gallery.GestureGalleryUI");
         set.add(host + "plugin.gallery.picker.view.ImageCropUI");
         set.add(host + "plugin.sns.ui.SnsBrowseUI");
+        // This translucent preview must show the timeline underneath, not a new wallpaper.
+        set.add(host + "plugin.sns.ui.widget.SnsCommentEmoticonDetailUI");
+        set.add(host + "plugin.sns.ui.SnsCommentImageFlowUI");
         set.add(host + "plugin.finder.ui.FinderShareFeedRelUI");
         set.add(host + "plugin.gallery.ui.ImagePreviewUI");
         set.add(host + "plugin.gallery.ui.AlbumPreviewUI");

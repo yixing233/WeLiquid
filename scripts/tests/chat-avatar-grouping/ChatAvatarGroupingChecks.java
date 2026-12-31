@@ -15,6 +15,7 @@ import java.util.List;
 public final class ChatAvatarGroupingChecks {
     private static final String ROOM = "group@chatroom";
     private static int checks;
+    private static int avatarReads;
 
     private static final class Row extends ViewGroup {
         final ImageView avatar;
@@ -25,7 +26,9 @@ public final class ChatAvatarGroupingChecks {
 
         Row(Context context, int position) {
             super(context);
-            avatar = new ImageView(context);
+            avatar = new ImageView(context) {
+                @Override public int getVisibility() { avatarReads++; return super.getVisibility(); }
+            };
             avatar.setId(0x7f090f40);
             time = new TextView(context);
             time.setId(0x7f091092);
@@ -66,6 +69,7 @@ public final class ChatAvatarGroupingChecks {
 
     public static void main(String[] args) throws Throwable {
         ChatAvatarGrouping.init(ChatAvatarGroupingChecks.class.getClassLoader());
+        sendMotion();
         sendingMeasuresFinalGeometry();
         mediaPlaceholderAlignment();
         nativeVoiceGeometry();
@@ -158,6 +162,17 @@ public final class ChatAvatarGroupingChecks {
         adapter.y(first.holder, 1, List.of());
         adapter.onViewRecycled(first.holder);
         check(!ChatMessageDirection.isOutgoing(first.bubble), "recycling clears the former sender before the holder is used again");
+        list.dispatchDetach();
+        tailMotion(true, false);
+        WexStore.INSTANCE.putBool(ChatMessageGrouping.KEY_ENABLED, false);
+        WexStore.INSTANCE.putBool(ChatMessageCards.KEY_IMAGES, false);
+        WexStore.INSTANCE.putBool(ChatMessageCards.KEY_CARDS, false);
+        WexStore.INSTANCE.putBool(ChatMessageCards.KEY_VOICE, false);
+        WexStore.INSTANCE.putBool(ChatMessageCards.KEY_STICKERS, false);
+        ChatMessageCards.refresh();
+        ChatAvatarGrouping.refresh();
+        tailMotion(true, true);
+        tailMotion(false, true);
         System.out.println("PASS chat avatar grouping (" + checks + " checks)");
     }
 
@@ -328,6 +343,114 @@ public final class ChatAvatarGroupingChecks {
                     "voice geometry restores on list detach");
         }
     }
+    private static void sendMotion() throws Throwable {
+        android.animation.ValueAnimator.enabled = true;
+        Context context = new Context();
+        context.getResources().getDisplayMetrics().density = 1;
+        ChattingRecyclerView list = new ChattingRecyclerView(context);
+        r0 adapter = new r0();
+        long now = System.currentTimeMillis();
+        adapter.items.add(new e9("contact",1,1,now,"",""));
+        Row history = new Row(context,0);
+        list.layout(0,0,360,180);
+        history.layout(0,0,360,52);
+        list.addView(history);
+        list.setAdapter(adapter);
+        draw(list);
+        check(history.getAnimation()==null,"opening a recent conversation does not replay sends");
+        Row sent = new Row(context,1);
+        sent.layout(0,52,360,104);
+        list.addView(sent);
+        adapter.items.add(new e9("contact",1,1,System.currentTimeMillis()+1,"",""));
+        adapter.y(sent.holder,1,List.of());
+        draw(list);
+        check(sent.getAnimation() instanceof ChatSendMotion,"new outgoing row animates");
+        var animation = (ChatSendMotion)sent.getAnimation();
+        var frame = new android.view.animation.Transformation();
+        animation.applyTransformation(0,frame);
+        check(frame.y>0 && frame.scale<1 && frame.alpha<1,"message rises from below");
+        ChatTailSpacer.height=72;
+        animation.applyTransformation(.05f,frame);
+        check(frame.y<=4,"toolbar moving during send limits travel to remaining space");
+        ChatTailSpacer.height=88;
+        draw(list);
+        check(list.scrolled==12,"late toolbar layout exposes only the covered part of the new tail");
+        sent.layout(0,40,360,92);
+        animation.applyTransformation(.1f,frame);
+        check(frame.y==0 && frame.scale<1,"flush message scales above the toolbar");
+        draw(list);
+        check(list.scrolled==12,"settled send does not scroll twice");
+        ChatTailSpacer.height=0;
+        animation.applyTransformation(1,frame);
+        check(frame.y==0 && frame.scale==1 && frame.alpha==1,"final frame matches native row");
+        adapter.y(sent.holder,1,List.of("status"));
+        draw(list);
+        check(sent.getAnimation()==animation,"status rebind preserves active send");
+        adapter.onViewRecycled(sent.holder);
+        check(sent.getAnimation()==null,"recycled row drops old motion");
+        adapter.items.set(1,new e9("contact",0,1,System.currentTimeMillis()+10,"",""));
+        adapter.y(sent.holder,1,List.of());
+        draw(list);
+        check(sent.getAnimation()==null,"incoming messages do not animate");
+        WexStore.INSTANCE.putBool(ChatAvatarGrouping.KEY_SEND_MOTION,false);
+        ChatAvatarGrouping.refresh();
+        adapter.items.set(1,new e9("contact",1,1,System.currentTimeMillis()+20,"",""));
+        adapter.y(sent.holder,1,List.of());
+        draw(list);
+        check(sent.getAnimation()==null,"switch disables motion immediately");
+        list.dispatchDetach();
+        WexStore.INSTANCE.putBool(ChatAvatarGrouping.KEY_SEND_MOTION,true);
+        ChatAvatarGrouping.refresh();
+        android.animation.ValueAnimator.enabled = false;
+    }
+    private static void tailMotion(boolean reverse, boolean motionOnly) throws Throwable {
+        android.animation.ValueAnimator.enabled = true;
+        Context context = new Context();
+        ChattingRecyclerView list = new ChattingRecyclerView(context);
+        list.reverse = reverse;
+        list.layout(0, 0, 360, 600);
+        r0 adapter = new r0();
+        Row[] rows = new Row[10];
+        for (int i = 0; i < rows.length; i++) {
+            int position = reverse ? rows.length - 1 - i : i;
+            rows[i] = new Row(context, position);
+            rows[i].layout(0, i * 58, 360, i * 58 + 52);
+            adapter.items.add(reverse ? 0 : i, new e9("contact", 1, 1, 100 + i, "", ""));
+        }
+        for (int i = 0; i < rows.length; i++) list.addView(rows[reverse ? rows.length - 1 - i : i]);
+        list.setAdapter(adapter);
+        draw(list);
+        long now = System.currentTimeMillis();
+        for (int i = 5; i < rows.length; i++) {
+            adapter.items.add(reverse ? 0 : adapter.items.size(), new e9("contact", 1, 1, now + i, "", ""));
+        }
+        if (!reverse) for (Row row : rows) row.holder.position += 5;
+        avatarReads = adapter.itemReads = k3.positionReads = 0;
+        list.onMeasure(360, 600);
+        if (motionOnly) check(adapter.itemReads == 0 && k3.positionReads == 0,
+                "motion alone skips row lookup during measurement");
+        list.getViewTreeObserver().dispatchPreDraw();
+        if (motionOnly) check(adapter.itemReads == 4 && k3.positionReads == 4,
+                "motion alone reads only the four tail candidates");
+        if (motionOnly) check(avatarReads == 0, "motion alone skips avatar traversal");
+        check(rows[5].getAnimation() == null, "the fifth newest row stays still");
+        for (int i = 6; i < rows.length; i++) check(rows[i].getAnimation() instanceof ChatSendMotion,
+                "batched sends animate oldest first, reverse=" + reverse + ", row=" + i);
+        int reads = adapter.itemReads;
+        ChatTailSpacer.height = 40;
+        list.getViewTreeObserver().dispatchPreDraw();
+        check(list.scrolled == 14 && adapter.itemReads == reads,
+                "only the newest row follows a late inset without rereading messages");
+        ChatTailSpacer.height = 0;
+        if (motionOnly) {
+            for (Row row : rows) row.holder.position += reverse ? 5 : -5;
+            draw(list);
+            check(adapter.itemReads == reads, "offscreen tail does not trigger history reads");
+        }
+        list.dispatchDetach();
+        android.animation.ValueAnimator.enabled = false;
+    }
+
     private static void sendingMeasuresFinalGeometry() throws Throwable {
         Context context=new Context();context.getResources().getDisplayMetrics().density=1f;
         ChattingRecyclerView list=new ChattingRecyclerView(context);r0 adapter=new r0();

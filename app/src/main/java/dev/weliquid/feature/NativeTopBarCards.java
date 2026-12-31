@@ -48,6 +48,7 @@ public final class NativeTopBarCards {
     private static final int PROFILE_DETAILS = 0x7f0915ad;
     private static final String READER = "com.tencent.mm.pluginsdk.ui.tools.MiniQBReaderUI";
     private static final String CHAT_MEDIA = "com.tencent.mm.ui.chatting.gallery.ImageGalleryUI";
+    private static final String ADD_FRIENDS = "com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Watcher> WATCHERS = new WeakHashMap<>();
     private static final WeakHashMap<Object, Watcher> EMBEDDED_WATCHERS = new WeakHashMap<>();
@@ -241,6 +242,12 @@ public final class NativeTopBarCards {
         catch (Throwable ignored) { }
     }
 
+    private static boolean isContactProfile(String page) {
+        return page.equals("com.tencent.mm.plugin.profile.ui.ContactInfoUI")
+                || page.equals("com.tencent.mm.plugin.profile.ui.ProfileSettingUI")
+                || page.equals("com.tencent.mm.plugin.profile.ui.PermissionSettingUI");
+    }
+
     private static final class Watcher implements ViewTreeObserver.OnPreDrawListener {
         final Activity activity;
         final View scopeRoot;
@@ -270,6 +277,15 @@ public final class NativeTopBarCards {
                     || activity.isFinishing() || activity.isDestroyed()
                     || activity.getWindow() == null) return;
             View decor = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
+            if (scopeRoot != null && ADD_FRIENDS.equals(page)) {
+                // VAS can resume before layout. Observe the attached window so the first
+                // measured frame gets the glass bar without waiting for the 150ms retry.
+                if (observer == null || !observer.isAlive()) {
+                    observer = activity.getWindow().getDecorView().getViewTreeObserver();
+                    observer.addOnPreDrawListener(this);
+                }
+                return;
+            }
             if (attachment != null && attempt == 0) attachment.setEnabled(enabled());
             if (litePreview) return; // Flutter owns the actions. There is no Android Toolbar to discover.
             if (media != null && attempt == 0) media.setEnabled(enabled());
@@ -279,9 +295,10 @@ public final class NativeTopBarCards {
                 View custom = findPreviewBar(decor);
                 if (custom != null || toolbar == null || attempt < 10) toolbar = custom;
             }
-            if (HomeWallpaperFeature.isFolded(activity) && scopeRoot == null && (toolbar == null || !toolbar.isAttachedToWindow())
+            if ((HomeWallpaperFeature.isFolded(activity) || isContactProfile(page))
+                    && scopeRoot == null && (toolbar == null || !toolbar.isAttachedToWindow())
                     && attempt == 0) {
-                // The folded list can attach after onPostResume; prepare its bar in the first traversal.
+                // These bars can attach after onPostResume. Don't show native chrome for the 150ms retry interval.
                 decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                     @Override public boolean onPreDraw() {
                         decor.getViewTreeObserver().removeOnPreDrawListener(this);
@@ -318,6 +335,11 @@ public final class NativeTopBarCards {
         }
 
         @Override public boolean onPreDraw() {
+            if (scopeRoot != null && ADD_FRIENDS.equals(page) && (toolbar == null || !toolbar.isAttachedToWindow())) {
+                if (toolbar != null) clearDressing();
+                toolbar = findTopBar(scopeRoot);
+                if (toolbar == null) return true;
+            }
             if (!toolbar.isAttachedToWindow()) {
                 dispose();
                 MAIN.post(() -> discover(0));
@@ -914,7 +936,8 @@ public final class NativeTopBarCards {
     static final class Dressing extends Drawable {
         final Activity activity;
         final View toolbar, decorView, scopeRoot;
-        final boolean fullscreenGallery, filePreview, auxiliaryList;
+        final boolean fullscreenGallery, filePreview;
+        final boolean contactPicker, addFriends;
         View container, content, overlayLayout, barBranch;
         ViewGroup sharedParent;
         final ProgressiveTopBlur band = new ProgressiveTopBlur();
@@ -967,8 +990,8 @@ public final class NativeTopBarCards {
             this.scopeRoot = scopeRoot;
             this.decorView = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
             filePreview = isFilePreview(page);
-            auxiliaryList = page.equals("com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI")
-                    || page.equals("com.tencent.mm.plugin.webwx.ui.WebWXLogoutUI");
+            contactPicker = page.equals("com.tencent.mm.ui.mvvm.MvvmContactListUI");
+            addFriends = page.equals(ADD_FRIENDS);
             fullscreenGallery = page.equals("com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI")
                     || CHAT_MEDIA.equals(page) || page.equals("com.tencent.mm.ui.media.MediaGalleryContainerUI")
                     || page.equals("com.tencent.mm.plugin.fav.ui.FavImgGalleryUI")
@@ -1840,7 +1863,8 @@ public final class NativeTopBarCards {
 
             ViewGroup scroller = null;
             boolean wantPromoted = false;
-            if (overlayEnabled() && content != null && canPromoteOverlay()
+            View fixedWallpaper = contactPicker || addFriends ? FeedCards.wallpaper(toolbar) : null;
+            if (fixedWallpaper == null && overlayEnabled() && content != null && canPromoteOverlay()
                     && !hasUnsupportedSurface(content) && isPromotionColorAllowed()) {
                 scroller = promoted ? resolveScroller(density) : findPrimaryScroller(content, toolbar, density);
                 if (scroller != null && (!nativeOverlay
@@ -1959,20 +1983,28 @@ public final class NativeTopBarCards {
                 scopeRoot.getLocationInWindow(at);
                 newTop = Math.max(newTop, at[1] - origin[1]);
             }
-            if (nextOverlay) {
+            if (fixedWallpaper != null) {
+                // Native fixed headers already reserve room for the title and selection controls.
+                // Sample the wallpaper directly so the back lens works above the list bounds.
+                nextOverlay = true;
+                clearBarChrome();
+                glass.backdrop(fixedWallpaper, fixedWallpaper);
+                bandBackdrop.stop();
+                band.release();
+            } else if (nextOverlay) {
                 clearBarChrome();
                 applyOverlayWindowAndMasks();
                 if (content != null) {
                     content.getLocationInWindow(at);
                     newTop = Math.max(-origin[1], at[1] - origin[1]);
                     glass.backdrop(content, content);
-                    if (progressiveEnabled() && ChatGlassSurface.mode("native_top") == ChatGlassSurface.PLAIN) {
+                    if (showOverlayGradient() && ChatGlassSurface.mode("native_top") == ChatGlassSurface.PLAIN) {
                         bandBackdrop.backdrop(content, content);
                     } else {
                         bandBackdrop.stop();
                     }
                 }
-                if (!progressiveEnabled()) band.release();
+                if (!showOverlayGradient()) band.release();
             } else {
                 restoreChrome();
                 if (!promoted) {
@@ -2081,12 +2113,16 @@ public final class NativeTopBarCards {
                 }
                 activeIcons.clear();
             }
-            if ((overlay && progressiveEnabled()) || fixedGradient)
+            if ((overlay && showOverlayGradient()) || fixedGradient)
                 dirty.set(0, top, toolbar.getWidth(), Math.max(toolbar.getHeight(), bottom));
             else dirty.set(0, 0, toolbar.getWidth(), toolbar.getHeight());
             active = true;
             if (changed) invalidateSelf();
             return layoutMutated;
+        }
+
+        private boolean showOverlayGradient() {
+            return progressiveEnabled() && FeedCards.wallpaper(toolbar) == null;
         }
 
         private void pauseBackdrop() {
@@ -2177,7 +2213,7 @@ public final class NativeTopBarCards {
                     boolean dark = overlayIsDark();
                     int material = ChatGlassSurface.mode("native_top");
                     int blur = ChatGlassSurface.blurRadiusDp("native_top", material);
-                    if (progressiveEnabled() && !(auxiliaryList && FeedCards.wallpaper(toolbar) != null)) {
+                    if (showOverlayGradient()) {
                         ViewBackdropSampler bandSampler = material != ChatGlassSurface.PLAIN
                                 ? glass.sharedSampler() : bandBackdrop.sharedSampler();
                         // When android.R.id.content also contains the toolbar, the sampler finds a

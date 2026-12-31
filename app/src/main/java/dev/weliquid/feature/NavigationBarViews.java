@@ -159,7 +159,7 @@ final class NavigationBarViews {
 
     static void recentHidden(boolean hidden) {
         for (Session session : sessions()) {
-            session.bar.recentHidden = hidden;
+            session.bar.recentHidden = hidden && session.bar.selected == 0;
             session.bar.updateVisibility();
         }
     }
@@ -828,6 +828,11 @@ final class NavigationBarViews {
             if (!started || inactive) session.releaseContacts();
             if (lifecycleStarted == started && suspended == inactive) return;
             lifecycleStarted = started; suspended = inactive;
+            if (started && !inactive) {
+                scroll.reset();
+                scrollHidden = false;
+                if (selected != 0) recentHidden = false;
+            }
             if (!started) { pagerScrolling = pagerOffset = false; pagerScrollState = 0; clearClickTarget(); }
             updateVisibility();
         }

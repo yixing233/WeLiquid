@@ -30,9 +30,87 @@ final class ConversationGroupEditor {
         EditText name = input(activity, "分组名称", previous == null ? "" : previous.name);
         body.addView(name);
         boolean all = previous != null && previous.isAll();
-        Spinner type = new Spinner(activity);
         String[] modes = {"手动选择成员", "未读", "群聊", "好友", "公众号", "只读 SQL 规则"};
-        type.setAdapter(new ArrayAdapter<String>(activity, android.R.layout.simple_spinner_dropdown_item, modes));
+        android.view.Window[] editorWindow = new android.view.Window[1];
+        Spinner type = new Spinner(activity, Spinner.MODE_DIALOG) {
+            @Override public boolean performClick() {
+                ArrayAdapter<String> choices = new ArrayAdapter<String>(activity,
+                        android.R.layout.select_dialog_singlechoice, modes) {
+                    @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                        TextView row = (TextView) super.getView(position, convertView, parent);
+                        row.setMinHeight(dp(activity, 40));
+                        row.setMinimumHeight(dp(activity, 40));
+                        row.setHeight(dp(activity, 40));
+                        row.setTextSize(15);
+                        return row;
+                    }
+                };
+                AlertDialog picker = new AlertDialog.Builder(activity)
+                        .setTitle("分组类型")
+                        .setSingleChoiceItems(choices, getSelectedItemPosition(), (choice, position) -> {
+                            setSelection(position);
+                            choice.dismiss();
+                        }).setNegativeButton("取消", null).create();
+                android.view.Window window = picker.getWindow();
+                if (window != null) {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                            | android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    window.setDimAmount(0f);
+                    window.setWindowAnimations(0);
+                    window.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+                    android.view.WindowManager.LayoutParams params = window.getAttributes();
+                    params.x = 0;
+                    params.y = 0;
+                    params.alpha = 0f;
+                    window.setAttributes(params);
+                }
+                SettingsTheme.showDialog(picker);
+                if (window != null) {
+                    int available = activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 24);
+                    window.setLayout(Math.min(dp(activity, 240), available),
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                }
+                glassDialog(activity, picker, picker.getListView(), editorWindow[0]);
+                // Keep the surface hidden until its glass panel is below the anchor.
+                View anchor = this;
+                if (window != null) {
+                    window.getDecorView().getViewTreeObserver().addOnPreDrawListener(
+                            new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        int adjustments;
+                        @Override public boolean onPreDraw() {
+                            if (!anchor.isAttachedToWindow()) {
+                                picker.dismiss();
+                                return false;
+                            }
+                            int panelId = activity.getResources().getIdentifier("parentPanel", "id", "android");
+                            View panel = window.getDecorView().findViewById(panelId);
+                            var params = window.getAttributes();
+                            if (panel != null && adjustments < 2) {
+                                int[] target = new int[2], actual = new int[2];
+                                anchor.getLocationOnScreen(target);
+                                panel.getLocationOnScreen(actual);
+                                int dx = target[0] - actual[0];
+                                int dy = target[1] + anchor.getHeight() - actual[1];
+                                if (dx != 0 || dy != 0) {
+                                    adjustments++;
+                                    params.x += dx;
+                                    params.y += dy;
+                                    window.setAttributes(params);
+                                    return false;
+                                }
+                            }
+                            var observer = window.getDecorView().getViewTreeObserver();
+                            if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                            params.alpha = 1f;
+                            window.setAttributes(params);
+                            return true;
+                        }
+                    });
+                }
+                return true;
+            }
+        };
+        type.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, modes));
         type.setSelection(previous == null ? 0 : previous.type.ordinal());
         body.addView(type); type.setVisibility(all ? View.GONE : View.VISIBLE);
         EditText fields = input(activity, "查询字段（默认为 r.username）", previous == null ? "r.username" : previous.selectFields);
@@ -45,7 +123,7 @@ final class ConversationGroupEditor {
         members.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
         Runnable memberLabel = () -> members.setText("选择会话 · " + selected.size() + " 项");
         memberLabel.run();
-        members.setOnClickListener(view -> chooseMembers(activity, selected, memberLabel));
+        members.setOnClickListener(view -> chooseMembers(activity, selected, memberLabel, editorWindow[0]));
         body.addView(members);
         Runnable updateMode = () -> {
             fields.setVisibility(!all && type.getSelectedItemPosition() == 5 ? View.VISIBLE : View.GONE);
@@ -59,10 +137,21 @@ final class ConversationGroupEditor {
         updateMode.run();
         TextView failure = new TextView(activity);
         failure.setTextColor(SettingsTheme.sub(activity)); body.addView(failure);
-        AlertDialog dialog = SettingsTheme.showDialog(new AlertDialog.Builder(activity)
+        AlertDialog dialog = showUndimmed(new AlertDialog.Builder(activity)
                 .setTitle(previous == null ? "添加分组" : "编辑分组")
                 .setView(body).setNegativeButton("取消", null).setPositiveButton("保存", null)
                 .setNeutralButton(previous != null && !all ? "删除" : "", null));
+        editorWindow[0] = dialog.getWindow();
+        glassDialog(activity, dialog, body, activity.getWindow());
+        members.post(() -> {
+            if (!members.isAttachedToWindow()) return;
+            new InteractionGlass.Card(members, body, "message_menu");
+            // The glass replaces the button background. Its outline clips the foreground ripple.
+            int tint = (SettingsTheme.accent(activity) & 0x00ffffff) | 0x22000000;
+            members.setForeground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(tint), null,
+                    new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));
+        });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String title = name.getText().toString().trim();
             ConversationGroupStore.Type mode = all ? ConversationGroupStore.Type.MANUAL
@@ -93,7 +182,7 @@ final class ConversationGroupEditor {
         else dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(View.GONE);
     }
 
-    private static void chooseMembers(Activity activity, List<String> selected, Runnable after) {
+    private static void chooseMembers(Activity activity, List<String> selected, Runnable after, android.view.Window host) {
         WeakReference<Activity> owner = new WeakReference<>(activity);
         HostTargetResolver.background(() -> {
             try {
@@ -115,13 +204,14 @@ final class ConversationGroupEditor {
                     List<String> draft = new ArrayList<>(selected);
                     boolean[] checked = new boolean[ids.size()];
                     for (int i = 0; i < checked.length; i++) checked[i] = draft.contains(ids.get(i));
-                    SettingsTheme.showDialog(new AlertDialog.Builder(current).setTitle("选择分组成员")
+                    AlertDialog picker = showUndimmed(new AlertDialog.Builder(current).setTitle("选择分组成员")
                             .setMultiChoiceItems(labels.toArray(new String[0]), checked, (dialog, index, enabled) -> {
                                 if (enabled && !draft.contains(ids.get(index))) draft.add(ids.get(index));
                                 else if (!enabled) draft.remove(ids.get(index));
                             }).setNegativeButton("取消", null).setPositiveButton("确定", (dialog, which) -> {
                                 selected.clear(); selected.addAll(draft); after.run();
                             }));
+                    glassDialog(current, picker, picker.getListView(), host);
                 });
             } catch (Exception error) {
                 MAIN.post(() -> {
@@ -130,6 +220,49 @@ final class ConversationGroupEditor {
                 });
             }
         });
+    }
+
+    /** Style only this editor, retaining native controls, focus and dialog buttons. */
+    private static AlertDialog showUndimmed(AlertDialog.Builder builder) {
+        AlertDialog dialog = builder.create();
+        // Configure before WindowManager adds the window: no first frame with dim.
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                    | android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            window.setDimAmount(0f);
+        }
+        return SettingsTheme.showDialog(dialog);
+    }
+
+    private static void glassDialog(Activity activity, AlertDialog dialog, View body, android.view.Window host) {
+        if (!dialog.isShowing() || activity.isDestroyed()) return;
+        if (!body.isAttachedToWindow()) {
+            body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) {
+                    view.removeOnAttachStateChangeListener(this);
+                    glassDialog(activity, dialog, view, host);
+                }
+                @Override public void onViewDetachedFromWindow(View view) {
+                    view.removeOnAttachStateChangeListener(this);
+                }
+            });
+            return;
+        }
+        android.view.Window window = dialog.getWindow();
+        if (window == null) return;
+        int id = activity.getResources().getIdentifier("parentPanel", "id", "android");
+        View panel = id == 0 ? null : window.getDecorView().findViewById(id);
+        if (!(panel instanceof android.view.ViewGroup)) return;
+        InteractionGlass.prepareWindow(window, window.getDecorView(), false);
+        InteractionGlass.Card card = new InteractionGlass.Card(panel, host == null ? activity.getWindow() : host);
+        clearPanels(panel, panel, card);
+    }
+
+    private static void clearPanels(View view, View panel, InteractionGlass.Card card) {
+        if (!(view instanceof android.view.ViewGroup group) || view instanceof Spinner) return;
+        if (view != panel && view.getBackground() != null) card.save(view).setBackground(null);
+        for (int i = 0; i < group.getChildCount(); i++) clearPanels(group.getChildAt(i), panel, card);
     }
 
     private static EditText input(Activity activity, String hint, String value) {

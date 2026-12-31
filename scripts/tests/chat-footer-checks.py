@@ -95,7 +95,7 @@ public class View implements ViewParent {
   public float getTranslationX(){return translationX;} public void setTranslationX(float value){translationX=value;}
   public float getTranslationY(){return translationY;} public void setTranslationY(float value){translationY=value;}
   private Rect clipBounds;public Rect getClipBounds(){return clipBounds==null?null:new Rect(clipBounds);}public void setClipBounds(Rect value){clipBounds=value==null?null:new Rect(value);}
- private boolean focusable,focusableInTouchMode,laidOut;public boolean isFocusable(){return focusable;}public void setFocusable(boolean value){focusable=value;}public boolean isFocusableInTouchMode(){return focusableInTouchMode;}public void setFocusableInTouchMode(boolean value){focusableInTouchMode=value;}public boolean isLaidOut(){return laidOut;}
+ private boolean focusable,focusableInTouchMode,laidOut;public boolean isFocusable(){return focusable;}public void setFocusable(boolean value){focusable=value;}public boolean isFocusableInTouchMode(){return focusableInTouchMode;}public void setFocusableInTouchMode(boolean value){focusableInTouchMode=value;}public boolean isLaidOut(){return laidOut;}public boolean isInLayout(){return false;}
  public void layout(int left,int top,int right,int bottom){l=left;t=top;r=right;b=bottom;laidOut=true;onLayout(left,top,right,bottom);} protected void onLayout(int l,int t,int r,int b){} public int getWidth(){return r-l;} public int getHeight(){return b-t;}
  public void measure(int width,int height){onMeasure(width,height);} protected void onMeasure(int width,int height){setMeasuredDimension(resolveSize(400,width),resolveSize(60,height));}
  protected final void setMeasuredDimension(int width,int height){measuredWidth=width;measuredHeight=height;}public int getMeasuredWidth(){return measuredWidth;}public int getMeasuredHeight(){return measuredHeight;}
@@ -649,7 +649,7 @@ def main():
                           FEATURE / "FloatingFooterLayout.java", FEATURE / "FloatingFooterGeometry.java",
                           FEATURE / "InsetGeometry.java", FEATURE / "ChatToolbarLifecycle.java",
                           FEATURE / "ChatFooterOverlay.java", FEATURE / "ChatTailSpacer.java",
-                          FEATURE / "ChatBottomScroll.java", FEATURE / "QuoteFooterCard.java"]
+                          FEATURE / "ChatBottomScroll.java", FEATURE / "QuoteFooterCard.java", FEATURE / "LayoutSafeUpdate.java"]
             if variant == "pre-fix-observe":
                 current = real.read_text(encoding="utf-8")
                 start = current.index("    private static void observe(View footer) {")

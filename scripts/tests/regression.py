@@ -33,6 +33,26 @@ def settings_catalog_checks(spec):
         for key in keys:
             assert f'"{key}"' in page(name) and spec.count(f'"{key}"') == 1, key
 
+    card_pages = {
+        "contactsCards": ("contacts_cards", "contacts_cards_enabled", "start_group_cards_enabled",
+                          "recommend_friend_cards_enabled", "friend_remark_cards_enabled",
+                          "friend_requests_cards_enabled", "contact_rooms_cards_enabled",
+                          "contact_labels_cards_enabled", "contact_brands_cards_enabled",
+                          "contact_enterprise_cards_enabled", "contact_openim_cards_enabled", "only_chat_cards_enabled"),
+        "meCards": ("me_cards", "me_cards_enabled", "me_services_cards_enabled"),
+        "settingsCards": ("settings_cards", "settings_cards_enabled", "add_friend_cards_enabled",
+                          "contact_profile_cards_enabled", "friend_settings_cards_enabled",
+                          "friend_permissions_cards_enabled", "chat_info_cards_enabled", "room_info_cards_enabled"),
+    }
+    resolver = spec.split("internal fun SettingsState.pageOf", 1)[1].split("// ---", 1)[0]
+    for name, (target, master, *children) in card_pages.items():
+        detail = page(name)
+        assert f'Setting.Link("{target}"' in page("discoverCards"), target
+        assert f'"{target}" -> return {name}Page()' in resolver, target
+        assert f'master = Setting.Flag("{master}"' in detail, master
+        for key in (master, *children):
+            assert f'"{key}"' in detail and spec.count(f'"{key}"') == 1, key
+
     catalog = spec.split("private val materialGroups =", 1)[1].split("private val materialTitles", 1)[0]
     listed = re.findall(r'componentMaterialLink\("(\w+)"', catalog)
     host = read("app/src/main/java/dev/weliquid/feature/GlassMaterialSettings.java")
@@ -403,6 +423,11 @@ def runtime_checks(jdk):
              *sorted((ROOT / "scripts/tests/reply-route").rglob("*.java"))])
         run([jdk / "bin/java.exe", "-cp", routes, "dev.weliquid.feature.ReplyRouteChecks"])
         run([sys.executable, "-I", ROOT / "scripts/tests/notification_retention_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", ROOT / "scripts/tests/wexstore_checks.py", "--jdk", jdk])
+        run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", routes,
+             ROOT / "app/src/main/java/dev/weliquid/feature/NotificationMemberIdentity.java",
+             ROOT / "scripts/tests/notification-member/NotificationMemberChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", routes, "dev.weliquid.feature.NotificationMemberChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
              ROOT / "scripts/tests/android/content/Context.java",
              ROOT / "scripts/tests/android/content/ContextWrapper.java",
@@ -480,6 +505,7 @@ def runtime_checks(jdk):
              "--out", tmp / "systembars-missing-getter", "--missing-getter"])
         run([sys.executable, "-I", ROOT / "scripts/tests/backdrop_recovery_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/moments_topbar_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", ROOT / "scripts/tests/moments-comments/header_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/database_capture_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/resolver_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/text_status_checks.py", "--jdk", jdk])
@@ -492,6 +518,7 @@ def runtime_checks(jdk):
         run([sys.executable, "-I", ROOT / "scripts/tests/wechat_restart_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/material3_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/discover_page_cards_checks.py", "--jdk", jdk])
+        run([sys.executable, "-I", "-B", ROOT / "scripts/tests/secondary_cards_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/plus_menu_card_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/message_menu_card_checks.py", "--jdk", jdk])
         run([sys.executable, "-I", ROOT / "scripts/tests/sheet_glass_checks.py", "--jdk", jdk])

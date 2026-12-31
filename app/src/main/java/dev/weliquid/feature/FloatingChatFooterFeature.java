@@ -402,6 +402,16 @@ public final class FloatingChatFooterFeature {
         if (state != null && state.overlay != null) state.overlay.beforeContentResize();
     }
 
+    // PopupWindow.show is global. Never trigger a decor-wide search just to
+    // decide whether an unrelated popup could be the hold-to-talk overlay.
+    static boolean hasVisibleFooter(View root) {
+        for (View footer : STATES.keySet()) {
+            if (footer != null && footer.getRootView() == root && footer.isShown() && footer.getAlpha() > 0f)
+                return true;
+        }
+        return false;
+    }
+
     static View visibleFooter(View root) {
         View found = null;
         for (View footer : STATES.keySet()) {
@@ -759,9 +769,12 @@ public final class FloatingChatFooterFeature {
             return true;
         }
 
+        final LayoutSafeUpdate layoutUpdate = new LayoutSafeUpdate(this::apply);
+
         void apply() {
             View footer = footerRef.get();
             if (footer == null || applying) return;
+            if (layoutUpdate.defer(footer)) return;
             if (!config.enabled) { restore(); return; }
             if (!footer.isAttachedToWindow()) { restore(true); return; }
             if (!footer.isShown()) {

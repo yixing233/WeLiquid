@@ -17,6 +17,7 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
     private static final int NATIVE_TABS = 0x7f093c64;
     private static final int LOADING_PANEL = 0x7f094168;
     private static final int PAGE_FILL = 0x7f0953fe;
+    private static final int CONVERSATION_EMPTY_FOOTER = 2131300414;
     private static final WeakHashMap<WallpaperUnderlay, Boolean> active = new WeakHashMap<>();
 
     static WallpaperUnderlay find(View host) {
@@ -24,7 +25,14 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
         View root = host.getRootView();
         for (WallpaperUnderlay image : active.keySet()) {
             if (image.getRootView() != root || !image.isShown() || image.getDrawable() == null) continue;
-            if (HomeWallpaperFeature.OVERLAY_TAG.equals(image.getTag())) return image;
+            if (HomeWallpaperFeature.OVERLAY_TAG.equals(image.getTag())) {
+                // VAS slides the home branch left, while its sibling stays at the window origin.
+                // Only descendants of the home branch can sample that translated image.
+                for (View view = host; view != null; view = view.getParent() instanceof View parent ? parent : null) {
+                    if (view == image.getParent()) return image;
+                }
+                continue;
+            }
             global = image;
         }
         return global;
@@ -196,6 +204,13 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
             }
             for (int i = firstRow; i < group.getChildCount(); i++) {
                 View row = group.getChildAt(i);
+                if (row.getVisibility() != VISIBLE) continue;
+                // WeChat stretches its empty footer to fill short/filtered groups.
+                // Unlike a conversation card, the footer owns an opaque root fill.
+                if (conversations && row.getId() == CONVERSATION_EMPTY_FOOTER) {
+                    clearFill(row);
+                    continue;
+                }
                 if (!(row instanceof ViewGroup) || row.getWidth() * 10 < group.getWidth() * 9) continue;
                 if (conversations) clearConversationRow(row, row.getWidth(), row.getHeight(), 0);
                 else clearFill(row);

@@ -363,9 +363,12 @@ final class FloatingChatCustomFooter {
             }
         }
 
+        final LayoutSafeUpdate layoutUpdate = new LayoutSafeUpdate(this::apply);
+
         void apply() {
             View bar = barRef.get();
             if (bar == null || applying) return;
+            if (layoutUpdate.defer(bar)) return;
             if (!config.enabled) { release(false, false); return; }
             if (!bar.isAttachedToWindow()) { release(true, false); return; }
             if (!bar.isShown()) {

@@ -2322,8 +2322,14 @@ public final class MomentsTopBarChecks {
         content.addView(pager);
         toolbar.addView(text1);
         toolbar.addView(directTitle);
-        toolbar.addView(profile);
-        toolbar.addView(plusAction);
+        ViewGroup homeRow = new ViewGroup(activity);
+        homeRow.setId(0x7f090155);
+        View searchAction = new View(activity);
+        searchAction.setClickable(true);
+        homeRow.addView(profile);
+        homeRow.addView(searchAction);
+        homeRow.addView(plusAction);
+        toolbar.addView(homeRow);
         bar.addView(toolbar);
         overlay.addView(content);
         overlay.addView(bar);
@@ -2337,6 +2343,8 @@ public final class MomentsTopBarChecks {
         toolbar.layout(0, 134, 1200, 278);
         text1.layout(200, 36, 400, 108);
         directTitle.layout(200, 36, 400, 108);
+        homeRow.layout(0, 0, 1200, 144);
+        searchAction.layout(912, 0, 1056, 144);
         profile.layout(0, 12, 300, 132);
         plusAction.layout(1056, 0, 1200, 144);
         plusIcon.layout(24, 36, 96, 108);
@@ -2391,12 +2399,19 @@ public final class MomentsTopBarChecks {
         listener.onPreDraw();
         check(toolbar.getTransitionAlpha() == 1f && toolbar.getTranslationX() == -600f,
                 "Discover toolbar follows content halfway through swipe");
+        check(homeRow.getTransitionAlpha() == 0f, "preview excludes the animated native row during swipe");
         pager.offset = 0;
         listener.onPreDraw();
         check(toolbar.getTransitionAlpha() == 0f && toolbar.getTranslationX() == 0f,
                 "cancelled swipe restores Me without a displaced toolbar");
+        check(homeRow.getTransitionAlpha() == 1f, "cancelled swipe releases native row");
+        searchAction.setVisibility(View.GONE);
         pager.setCurrentItem(2);
         listener.onPreDraw();
+        check(homeRow.getTransitionAlpha() == 0f, "partial menu cannot draw over the preview on landing");
+        searchAction.setVisibility(View.VISIBLE);
+        listener.onPreDraw();
+        check(homeRow.getTransitionAlpha() == 1f, "complete menu takes over on its first ready frame");
         check(toolbar.getTransitionAlpha() == 1f && toolbar.getTranslationX() == 0f,
                 "direct switch shows Discover toolbar without a delayed fade");
 

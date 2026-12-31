@@ -52,6 +52,7 @@ import dev.weliquid.WexStore;
  * bar option hiding the native search button and unread titles all just resize the cards.</p>
  */
 final class HomeTopBarCards {
+    private static final int HOST_ACTION_ROW = 0x7f090155;
     static final String KEY_ENABLED = "top_floating_cards";
     /** Hide the chats tab title ("微信", "微信(3)") once the cards show the profile. */
     static final String KEY_HIDE_TITLE = "top_cards_hide_title";
@@ -696,20 +697,25 @@ final class HomeTopBarCards {
                 int x = pager.getScrollX();
                 if (width > 0 && x > 2 * width && x < 3 * width) {
                     cards.preview.extend();
-                    cards.showPreview(true);
+                    cards.showPreview(toolbar, true);
                     slideToolbar(toolbar, 2 * width - x);
                     finishReveal(toolbar);
                 } else {
-                    cards.showPreview(false);
+                    cards.showPreview(toolbar, false);
                     slideToolbar(toolbar, 0);
                 }
                 return false;
             }
+            boolean landed = slideOffset != 0 || holdingReveal;
             slideToolbar(toolbar, 0);
             int slot = (page.getLeft() - pager.getPaddingLeft()) / page.getWidth();
-            if (slot == 2 && holdingReveal) cards.preview.extend();
-            cards.showPreview(slot == 2 && (holdingReveal || cards.preview.active())
-                    && (cards.left.isEmpty() || cards.rightButtons.size() < 2));
+            if (slot == 2 && landed) {
+                cards.preview.extend();
+                toolbar.removeCallbacks(glassRetry);
+                toolbar.postDelayed(glassRetry, 680L);
+            }
+            cards.showPreview(toolbar, slot == 2 && cards.preview.active()
+                    && (cards.preview.hasLeft && cards.left.isEmpty() || cards.rightButtons.size() < 2));
             if (underlayPage == null || underlayPage.get() != page) {
                 underlayPage = new WeakReference<>(page);
                 nextScan = 0L;
@@ -789,6 +795,7 @@ final class HomeTopBarCards {
                 boolean titleMutated = syncTitle(toolbar);
                 if (overlayContent) enforceReplicas();
                 if (chatOwnsTop) {
+                    cards.showPreview(toolbar, false);
                     preDrawSkips = 0;
                     return true;
                 }
@@ -1294,7 +1301,10 @@ final class HomeTopBarCards {
             pagerRef = underlayPage = null;
             finishReveal(toolbar);
             slideToolbar(toolbar, 0);
-            if (cards != null) cards.preview.clear();
+            if (cards != null) {
+                cards.showPreview(toolbar, false);
+                cards.preview.clear();
+            }
             if (toolbar != null) toolbar.removeCallbacks(glassRetry);
         }
 
@@ -1504,13 +1514,24 @@ final class HomeTopBarCards {
         /** No card content at all: the bar of a page with its own full-height header ("我"). */
         boolean empty() { return left.isEmpty() && right.isEmpty(); }
         final HomeActionPreview preview = new HomeActionPreview();
-        void showPreview(boolean value) {
-            if (preview.visible == value) return;
-            preview.visible = value;
-            invalidateSelf();
+        private View previewContent;
+        private float contentAlpha;
+
+        void showPreview(View toolbar, boolean requested) {
+            // WeChat can keep drawing the outgoing GONE row during its animation.
+            // Switch the complete row and its snapshot together, including live icons.
+            View row = requested && preview.fits(toolbar) ? toolbar.findViewById(HOST_ACTION_ROW) : null;
+            if (row != null && row.getParent() != toolbar) row = null;
+            if (previewContent != row) {
+                if (previewContent != null && previewContent.getTransitionAlpha() == 0f)
+                    previewContent.setTransitionAlpha(contentAlpha);
+                previewContent = row;
+                if (row != null) contentAlpha = row.getTransitionAlpha();
+                preview.visible = row != null;
+                invalidateSelf();
+            }
+            if (row != null && row.getTransitionAlpha() != 0f) row.setTransitionAlpha(0f);
         }
-
-
 
         /** Re-sample the backdrop now (the bar came back to rest after the host moved it). */
         void refreshGlass() {
@@ -2072,7 +2093,7 @@ final class HomeTopBarCards {
 
         @Override public void draw(Canvas canvas) {
             View host = glassHost();
-            View wallpaper = host == null || empty() && !preview.active() ? null : FeedCards.wallpaper(host);
+            View wallpaper = host == null || empty() && !preview.visible ? null : FeedCards.wallpaper(host);
             if (wallpaper != wallpaperSource) {
                 wallpaperSource = wallpaper;
                 glass.backdrop(wallpaper, wallpaper);
@@ -2082,7 +2103,10 @@ final class HomeTopBarCards {
             boolean dark = host != null && SettingsTheme.isDark(host.getContext());
             // The "我" page has no cards and its own header image up to the window top: no band.
             if (wallpaper == null && transparent && progressive && host != null && !empty()) drawBand(canvas, host, dark);
-            if (host != null) preview.draw(canvas, host, left.isEmpty(), rightButtons.size() < 2);
+            if (preview.visible) {
+                preview.draw(canvas);
+                return;
+            }
             if (empty()) return;
             float radius = Math.max(left.height(), right.height()) / 2f;
             String signature = mode + ":" + blur + ":" + dark + ":" + radius;

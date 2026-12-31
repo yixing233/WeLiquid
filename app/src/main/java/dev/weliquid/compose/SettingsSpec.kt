@@ -176,7 +176,7 @@ private val materialGroups = linkedMapOf(
         componentMaterialLink("chat_footer", "聊天输入栏"),
         componentMaterialLink("chat_toolbar", "输入区快捷工具"),
         componentMaterialLink("chat_panels", "表情与更多面板"),
-        componentMaterialLink("chat_voice", "语音输入面板"),
+        componentMaterialLink("chat_voice", "语音输入与按住说话"),
         componentMaterialLink("chat_multiselect", "消息多选操作栏"),
     ),
     "消息内容" to listOf(
@@ -214,6 +214,11 @@ private fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
 )
 
 internal fun SettingsState.pageOf(id: String): SettingsPage? {
+    when (id) {
+        "contacts_cards" -> return contactsCardsPage()
+        "me_cards" -> return meCardsPage()
+        "settings_cards" -> return settingsCardsPage()
+    }
     if (id.startsWith("glass_component_")) {
         return materialTitles[id]?.let { componentMaterialPage(this, id.removePrefix("glass_component_"), it) }
     }
@@ -356,6 +361,7 @@ private fun momentsPage() = SettingsPage(
             componentMaterialLink("moments_top", "朋友圈顶栏材质"),
         ), master = Setting.Flag("top_moments_cards", "悬浮返回与相机按钮")),
         Section("动态列表", rows = listOf(
+            Setting.Flag("moments_comment_cards_enabled", "评论卡片布局", "昵称与正文分行、作者标记、回复缩进与虚线分隔"),
             Setting.Range("moments_cards_corner_dp", "动态卡片圆角", 0, 40, dp()),
             componentMaterialLink("moments_cards", "动态卡片材质"),
         ), master = Setting.Flag("moments_cards_enabled", "朋友圈动态卡片")),
@@ -365,20 +371,68 @@ private fun momentsPage() = SettingsPage(
 private fun discoverCardsPage() = SettingsPage(
     id = "discover_cards",
     title = "页面卡片",
-    summary = "通讯录、发现、我与设置页的列表样式",
+    summary = "搜索、通讯录、发现、我与设置页的列表样式",
     sections = listOf(
         Section(
-            "页面范围",
-            "适配设置子页、用户资料、聊天信息及常用功能列表。",
+            "首页与搜索",
+            null,
             listOf(
-                Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
+                Setting.Link("contacts_cards", "通讯录卡片"),
                 Setting.Flag("discover_cards_enabled", "发现页卡片"),
-                Setting.Flag("me_cards_enabled", "「我」页卡片"),
-                Setting.Flag("settings_cards_enabled", "设置与功能列表卡片"),
-                componentMaterialLink("page_cards", "通讯录、发现与我的卡片材质"),
+                Setting.Link("me_cards", "「我」页卡片"),
+                Setting.Link("settings_cards", "设置与功能列表卡片"),
+                Setting.Flag("search_cards_enabled", "搜索", "搜索框、最近搜索与关键词结果卡片"),
+                Setting.Flag("chat_search_cards_enabled", "查找聊天记录", "聊天记录搜索框卡片"),
+                componentMaterialLink("page_cards", "页面卡片材质"),
             ),
         ),
     ),
+)
+
+private fun contactsCardsPage() = SettingsPage(
+    id = "contacts_cards",
+    title = "通讯录卡片",
+    summary = "通讯录、联系人列表与联系人选择页面的卡片样式",
+    master = Setting.Flag("contacts_cards_enabled", "启用通讯录卡片"),
+    sections = listOf(
+        Section("通讯录与联系人选择", rows = listOf(
+                Setting.Flag("start_group_cards_enabled", "发起群聊"),
+                Setting.Flag("recommend_friend_cards_enabled", "推荐给朋友"),
+                Setting.Flag("friend_remark_cards_enabled", "设置朋友资料"),
+                Setting.Flag("friend_requests_cards_enabled", "新的朋友"),
+                Setting.Flag("contact_rooms_cards_enabled", "群聊列表"),
+                Setting.Flag("contact_labels_cards_enabled", "标签"),
+                Setting.Flag("contact_brands_cards_enabled", "公众号"),
+                Setting.Flag("contact_enterprise_cards_enabled", "企业联系人"),
+                Setting.Flag("contact_openim_cards_enabled", "企业微信联系人"),
+                Setting.Flag("only_chat_cards_enabled", "仅聊天的朋友"),
+        )),
+    ),
+)
+
+private fun meCardsPage() = SettingsPage(
+    id = "me_cards",
+    title = "「我」页卡片",
+    summary = "「我」页与服务页面的卡片样式",
+    master = Setting.Flag("me_cards_enabled", "启用「我」页卡片"),
+    sections = listOf(Section(null, rows = listOf(
+        Setting.Flag("me_services_cards_enabled", "服务"),
+    ))),
+)
+
+private fun settingsCardsPage() = SettingsPage(
+    id = "settings_cards",
+    title = "设置与功能列表卡片",
+    summary = "设置、联系人详情与聊天信息页面的卡片样式",
+    master = Setting.Flag("settings_cards_enabled", "启用设置与功能列表卡片"),
+    sections = listOf(Section(null, rows = listOf(
+                Setting.Flag("add_friend_cards_enabled", "添加朋友"),
+                Setting.Flag("contact_profile_cards_enabled", "联系人详情"),
+                Setting.Flag("friend_settings_cards_enabled", "朋友设置"),
+                Setting.Flag("friend_permissions_cards_enabled", "朋友权限"),
+                Setting.Flag("chat_info_cards_enabled", "聊天信息"),
+                Setting.Flag("room_info_cards_enabled", "群聊信息"),
+    ))),
 )
 
 private fun sidePanelPage() = SettingsPage(
@@ -441,8 +495,11 @@ private fun notificationRepliesPage() = SettingsPage(
 private fun messageAppearancePage() = SettingsPage(
     id = "chat_message_appearance",
     title = "消息样式",
-    summary = "连续消息、头像、图片、语音与文件卡片",
+    summary = "发送动效、连续消息、头像与消息卡片",
     sections = listOf(
+        Section("动效", null, listOf(
+            Setting.Flag("chat_send_motion", "发送动效", "新发出的消息从输入栏方向轻轻浮入。"),
+        )),
         Section("连续消息", null, listOf(
             Setting.Flag("chat_message_grouping_enabled", "连续消息分组样式", "首尾包裹，组内圆角与间距收紧"),
             Setting.Range("chat_message_group_gap_dp", "组内消息间距", 2, 12, dp()),
@@ -567,7 +624,7 @@ private fun chatFooterPage(state: SettingsState): SettingsPage {
                     Setting.Flag("floating_chat_footer_panel_above", "面板显示在输入栏上方"),
                     Setting.Range("floating_chat_footer_more_height_dp", "更多面板高度", 220, 360, dp()),
                     componentMaterialLink("chat_panels", "表情与更多面板材质"),
-                    componentMaterialLink("chat_voice", "语音输入面板材质"),
+                    componentMaterialLink("chat_voice", "语音输入与按住说话材质"),
                 ),
             ),
         ),
@@ -628,15 +685,15 @@ private fun menuPage() = SettingsPage(
     summary = "消息长按、删除确认、转发面板与菜单动画",
     sections = listOf(
         Section("聊天消息", rows = listOf(
-            Setting.Flag("chat_message_menu_glass_enabled", "消息长按菜单玻璃"),
+            Setting.Flag("chat_message_menu_glass_enabled", "长按菜单玻璃", "聊天消息、输入框及朋友圈文字、评论、图片和链接"),
             componentMaterialLink("message_menu", "长按菜单材质"),
             Setting.Flag("delete_card_enabled", "单条消息删除确认卡片"),
             componentMaterialLink("message_delete", "删除确认框材质"),
-            Setting.Flag("forward_sheet_enabled", "转发面板玻璃"),
+            Setting.Flag("forward_sheet_enabled", "转发面板玻璃", "包括图片和视频长按分享面板"),
         )),
         Section("其他菜单", rows = listOf(
             Setting.Flag("sheet_motion_enabled", "从入口展开和收回"),
-        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "适用于服务管理、朋友圈详情等菜单")),
+        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "服务管理、朋友圈详情菜单和接收文件安全提示")),
     ),
 )
 
@@ -765,7 +822,11 @@ private fun backgroundPage(state: SettingsState) = SettingsPage(
                 Setting.Photo("global_bg_path", "背景图"),
                 Setting.Range("global_bg_opacity", "不透明度", 1, 100, percent()),
                 Setting.Flag("global_bg_transparent_status_bar", "透明状态栏", "背景图延伸到状态栏区域"),
-            ),
+            ) + if (state.flag("global_bg_enabled")) listOf(
+                Setting.Pick("moments_profile_layout", "朋友圈头像与昵称布局", listOf(
+                    "1" to "居中对称", "2" to "靠左", "0" to "靠右", "3" to "隐藏头像和昵称",
+                )),
+            ) else emptyList(),
             master = Setting.Flag("global_bg_enabled", "启用全局背景"),
         ),
         Section(

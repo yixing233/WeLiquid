@@ -353,7 +353,7 @@ public final class SelfProfile {
         } catch (Throwable error) { log("头像提交失败", error); }
     }
 
-    private static Bitmap download(String address) throws Exception {
+    static Bitmap download(String address) throws Exception {
         URL url = new URL(address);
         // Only fetch the host-provided avatar from WeChat's CDN, never an arbitrary config URL.
         for (int redirects = 0; redirects < 4; redirects++) {
