@@ -351,6 +351,7 @@ public class View {
     public Object getTag() { return tag; }
     public View findViewWithTag(Object queryTag) { return java.util.Objects.equals(tag, queryTag) ? this : null; }
     public void setBackground(Drawable d) { bg = d; }
+    public void draw(android.graphics.Canvas canvas) {}
     public Drawable getBackground() { return bg; }
     public void setOutlineProvider(ViewOutlineProvider p) { outlineProvider = p; }
     public ViewOutlineProvider getOutlineProvider() { return outlineProvider; }
@@ -564,7 +565,9 @@ public class WexStore {
 public final class NativeTopBarCards {
     public static Object owner;public static android.view.View root;
     public static boolean isFilePreview(String n){return n.equals("com.tencent.mm.ui.chatting.AppAttachNewDownloadUI");}
-    public static void syncEmbedded(Object o,android.app.Activity a,android.view.View r,String page){if(isFilePreview(page))syncEmbedded(o,a,r);}
+    public static void syncEmbedded(Object o,android.app.Activity a,android.view.View r,String page){
+        if(isFilePreview(page) || page.equals("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI"))syncEmbedded(o,a,r);
+    }
     public static void syncEmbedded(Object o,android.app.Activity a,android.view.View r){owner=o;root=r;}
     public static void releaseEmbedded(Object o){if(owner==o){owner=null;root=null;}}
 }''',
@@ -584,6 +587,7 @@ public final class NavigationBarFeature {
 "dev/weliquid/feature/WallpaperGlass.java": """package dev.weliquid.feature;
 import android.graphics.*;
 import android.view.View;
+class SecondaryWallpaper { static void attach(android.app.Activity activity) {} static void attachEmbedded(View view) {} }
 class WallpaperUnderlay { static View find(View v) { return HomeWallpaperFeature.enabled ? v : null; } }
 class FeedCards { static void drawWallpaper(Canvas c, View v, View image, boolean toolbar) {} }
 class WallpaperGlass extends android.graphics.drawable.Drawable {

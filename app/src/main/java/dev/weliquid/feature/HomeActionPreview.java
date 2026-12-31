@@ -13,23 +13,25 @@ import java.util.List;
 /** Only the home action capsules, while the native toolbar is empty during a tab swipe. */
 final class HomeActionPreview {
     private Bitmap frame;
-    private Path leftClip, rightClip;
+    private Path clip;
     private long expires;
     private int generation;
     private boolean pending;
     private long next;
+    boolean hasLeft;
     boolean visible;
 
     void clear() {
         generation++;
         frame = null;
-        leftClip = rightClip = null;
+        clip = null;
+        expires = 0;
         visible = pending = false;
         next = 0;
     }
 
     void remember(Activity activity, View toolbar, View pager, RectF left, List<RectF> buttons) {
-        if (pending || visible || activity == null || pager == null || buttons.size() != 2 || left.isEmpty()
+        if (pending || active() || activity == null || pager == null || buttons.size() != 2
                 || !toolbar.hasWindowFocus() || !toolbar.isShown() || toolbar.getAlpha() < .99f
                 || toolbar.getTransitionAlpha() < .99f || toolbar.isLayoutRequested()) return;
         int w = toolbar.getWidth(), h = toolbar.getHeight(), page = pager.getScrollX();
@@ -40,15 +42,16 @@ final class HomeActionPreview {
         int[] at = new int[2];
         toolbar.getLocationInWindow(at);
         if (at[0] != 0 || at[1] < 0 || at[1] > h * 2) return;
-        Path start = new Path(), end = new Path();
-        capsule(start, left);
-        for (RectF b : buttons) capsule(end, b);
+        Path mask = new Path();
+        boolean includeLeft = !left.isEmpty();
+        if (includeLeft) capsule(mask, left);
+        for (RectF b : buttons) capsule(mask, b);
         int id = generation;
         pending = true;
         // Copy completed pixels once after layout. Never draw a toolbar into its own backdrop.
         toolbar.postOnAnimation(() -> {
             if (generation != id) return;
-            if (!toolbar.isShown() || !toolbar.hasWindowFocus() || pager.getScrollX() != page
+            if (active() || !toolbar.isShown() || !toolbar.hasWindowFocus() || pager.getScrollX() != page
                     || activity.isDestroyed() || ChatWindowInsetsCoordinator.isTopOwned(activity.getWindow())) {
                 pending = false;
                 return;
@@ -58,11 +61,11 @@ final class HomeActionPreview {
                 PixelCopy.request(activity.getWindow(), new Rect(0, at[1], w, at[1]+h), copy, result -> {
                     if (generation != id) return;
                     pending = false;
-                    if (result == PixelCopy.SUCCESS && pager.getScrollX() == page && toolbar.isShown()
+                    if (result == PixelCopy.SUCCESS && !active() && pager.getScrollX() == page && toolbar.isShown()
                             && toolbar.hasWindowFocus() && !ChatWindowInsetsCoordinator.isTopOwned(activity.getWindow())) {
                         frame = copy;
-                        leftClip = start;
-                        rightClip = end;
+                        hasLeft = includeLeft;
+                        clip = mask;
                         next = android.os.SystemClock.uptimeMillis() + 15000;
                     }
                 }, toolbar.getHandler());
@@ -78,17 +81,15 @@ final class HomeActionPreview {
     }
 
     void extend() { expires = android.os.SystemClock.uptimeMillis() + 650; }
-    boolean active() { return visible && android.os.SystemClock.uptimeMillis() < expires; }
+    boolean active() { return android.os.SystemClock.uptimeMillis() < expires; }
 
-    void draw(Canvas canvas, View toolbar, boolean left, boolean right) {
-        if (!active() || (!left && !right)) return;
-        if (!visible || frame == null || frame.getWidth() != toolbar.getWidth() || frame.getHeight() != toolbar.getHeight()) return;
+    boolean fits(View toolbar) {
+        return frame != null && frame.getWidth() == toolbar.getWidth() && frame.getHeight() == toolbar.getHeight();
+    }
+
+    void draw(Canvas canvas) {
         int save = canvas.save();
-        if (left && right) {
-            Path both = new Path(leftClip);
-            both.addPath(rightClip);
-            canvas.clipPath(both);
-        } else canvas.clipPath(left ? leftClip : rightClip);
+        canvas.clipPath(clip);
         canvas.drawBitmap(frame, 0, 0, null);
         canvas.restoreToCount(save);
     }

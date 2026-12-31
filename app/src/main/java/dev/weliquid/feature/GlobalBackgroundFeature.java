@@ -147,7 +147,7 @@ public final class GlobalBackgroundFeature {
 
     static boolean transparentStatusBar() {
         try {
-            return WexStore.INSTANCE.getBool(KEY_STATUS_BAR, false);
+            return WexStore.INSTANCE.getBool(KEY_STATUS_BAR, true);
         } catch (Throwable ignored) {
             return false;
         }
@@ -295,6 +295,12 @@ public final class GlobalBackgroundFeature {
     private static Set<String> buildBlacklist() {
         String host = "com.tencent.mm.";
         Set<String> set = new HashSet<String>();
+        // The group @ picker is a transparent sheet over the current chat.
+        set.add(host + "ui.halfscreen.HalfScreenTransparentActivity");
+        set.add(host + "ui.halfscreen.HalfScreenTransparentActivityForTool");
+        set.add(host + "ui.bizchat.BizChatAtSomeoneUI");
+        // In-app notification chats slide over the previous activity.
+        set.add(host + "ui.chatting.variants.ChattingMainUI");
         set.add(host + "plugin.sns.ui.SnsOnlineVideoActivity");
         set.add(host + "plugin.recordvideo.activity.MMRecordUI");
         set.add(host + "plugin.fav.ui.detail.FavoriteImgDetailUI");

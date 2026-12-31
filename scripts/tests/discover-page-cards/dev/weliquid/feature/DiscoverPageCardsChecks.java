@@ -511,7 +511,11 @@ public final class DiscoverPageCardsChecks {
         WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_CONTACTS_ENABLED, true);
         WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_ENABLED, true);
 
-        ViewGroup cNewFriends = makeEntryRow(lightAct, "新的朋友", false, new ColorDrawable(0xFFFFFFFF));
+        ViewGroup cNewFriends = new ViewGroup(lightAct);
+        ViewGroup friendInner = makeEntryRow(lightAct, "新的朋友", false, new ColorDrawable(0xFFFFFFFF));
+        friendInner.setId(0x7f093152);
+        friendInner.layout(24, 0, 1056, 112);
+        cNewFriends.addView(friendInner);
         cNewFriends.setPadding(12, 0, 12, 0);
         cNewFriends.layout(0, 160, 1080, 272);
         ViewGroup cGroupChat = makeEntryRow(lightAct, "群聊", false, new ColorDrawable(0xFFFFFFFF));
@@ -569,6 +573,10 @@ public final class DiscoverPageCardsChecks {
         contactsList.addView(cFooter);
 
         DiscoverPageCards.applyToList(contactsList, contactsPage, 1);
+        friendInner.setBackground(new ColorDrawable(0xFFFFFFFF));
+        DiscoverPageCards.applyToList(contactsList, contactsPage, 1);
+        check(((ColorDrawable) friendInner.getBackground()).getColor() == Color.TRANSPARENT,
+                "Returning from New Friends clears the rebound selector at unchanged width");
 
         check(contactsList.getPaddingLeft() == 0 && contactsList.getPaddingRight() == 0
                         && contactsList.getPaddingTop() == 160 && contactsList.getPaddingBottom() == 140
@@ -694,8 +702,13 @@ public final class DiscoverPageCardsChecks {
                         && DiscoverPageCards.findSettingsPageRoot(settingsRv, settingsRoot) == settingsBounce,
                 "findSettingsList locates RecyclerView and findSettingsPageRoot resolves MMWeUIBounceView");
 
-        // Keep home wallpaper enabled to verify secondary Settings pages NEVER turn canvas transparent
+        // The host double exposes an underlay on this screen while enabled.
         HomeWallpaperFeature.enabled = true;
+        DiscoverPageCards.applyToList(settingsRv, settingsBounce, 4);
+        check(((ColorDrawable) settingsRv.getBackground()).getColor() == Color.TRANSPARENT
+                        && ((ColorDrawable) settingsBounce.getBackground()).getColor() == Color.TRANSPARENT,
+                "Settings exposes an attached global wallpaper through both containers");
+        HomeWallpaperFeature.enabled = false;
         DiscoverPageCards.applyToList(settingsRv, settingsBounce, 4);
         check(settingsRv.getPaddingTop() == 278 && settingsRv.getPaddingBottom() == 64
                         && settingsRv.getPaddingLeft() == 0 && settingsRv.getPaddingRight() == 0
@@ -927,6 +940,24 @@ public final class DiscoverPageCardsChecks {
                     "add friends fragment supplies its own subtree to top bar styling");
             assertRadii(row,36f,36f,36f,36f,"embedded preference uses its own view root");
             check(homeList.getBackground()==null,"embedded utility cannot dress the underlying home list");
+            WexStore.INSTANCE.putBool(DiscoverPageCards.PageCard.ADD_FRIEND.key,false);
+            DiscoverPageCards.refresh();
+            check(row.getBackground()==original && DiscoverPageCards.isSettingsEnabled(),"add friends restores independently");
+            boolean previousWallpaper = HomeWallpaperFeature.enabled;
+            HomeWallpaperFeature.enabled=true;
+            WexStore.INSTANCE.putBool(DiscoverPageCards.PageCard.ADD_FRIEND.key,true);
+            DiscoverPageCards.refresh();
+            launcher.getWindow().getDecorView().getViewTreeObserver().listeners.get(0).onPreDraw();
+            check(root.getBackground().getClass().getSimpleName().equals("ListWallpaper")
+                    && !list.getBackground().getClass().getSimpleName().equals("ListWallpaper"),
+                    "VAS backdrop stays behind the bouncing list");
+            root.setId(0x7f09655d);
+            root.layout(430,0,1510,2400);
+            check(DiscoverPageCards.localWallpaper(root,homepage),"slide retains the full page-local wallpaper");
+            root.layout(0,0,1080,2100);
+            check(!DiscoverPageCards.localWallpaper(root,homepage),"partial pages retain window alignment");
+            root.layout(0,0,1080,2400);
+            HomeWallpaperFeature.enabled=previousWallpaper;
             WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,false);DiscoverPageCards.refresh();
             check(row.getBackground()==original,"settings toggle restores embedded page");
             WexStore.INSTANCE.putBool(DiscoverPageCards.KEY_SETTINGS_ENABLED,true);DiscoverPageCards.refresh();

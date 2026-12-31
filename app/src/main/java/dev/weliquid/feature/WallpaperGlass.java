@@ -22,10 +22,12 @@ final class WallpaperGlass extends Drawable {
         final WeakReference<ImageView> image;
         final WeakHashMap<WallpaperGlass, Boolean> clients = new WeakHashMap<>();
         final RenderNode node = new RenderNode("WeLiquid-list-wallpaper");
+        final LiquidGlassLayer.WallpaperBlur filtered = new LiquidGlassLayer.WallpaperBlur();
         final int[] at = new int[2];
         Drawable picture;
         int alpha, width, height;
         long revision;
+        long materialRevision = -1;
         ViewTreeObserver tree;
 
         Source(ImageView view) {
@@ -44,6 +46,7 @@ final class WallpaperGlass extends Drawable {
             if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
             tree = null;
             node.discardDisplayList();
+            filtered.reset();
         }
         @Override public boolean onPreDraw() {
             ImageView view = image.get();
@@ -53,14 +56,21 @@ final class WallpaperGlass extends Drawable {
             for (WallpaperGlass glass : clients.keySet()) {
                 View row = glass.owner.get();
                 if (row == null || !row.isAttachedToWindow() || !row.isShown()) continue;
-                row.getLocationInWindow(glass.at);
+                glass.locate(row, view, at);
                 // Adjacent tabs stay attached. Do not schedule redraws until they
                 // intersect the window; leave x/y at their last rendered values.
-                int dx = glass.at[0] - at[0], dy = glass.at[1] - at[1];
+                int dx = glass.at[0], dy = glass.at[1];
                 if (dx >= view.getWidth() || dy >= view.getHeight()
                         || dx + row.getWidth() <= 0 || dy + row.getHeight() <= 0) continue;
                 if (changed || glass.drawnRevision != revision || glass.x != -dx || glass.y != -dy
-                        || glass.materialRevision != GlassMaterialSettings.revision()) row.invalidate();
+                        || glass.materialRevision != GlassMaterialSettings.revision()
+                        || glass.textureReady != glass.hasTexture()) {
+                    // Ripple backgrounds have their own display list. A row redraw alone can
+                    // replay the sample captured halfway through a VAS slide-in transition.
+                    Drawable background = row.getBackground();
+                    if (background instanceof DiscoverPageCards.CardRippleDrawable) background.invalidateSelf();
+                    else row.invalidate();
+                }
             }
             return true;
         }
@@ -69,19 +79,41 @@ final class WallpaperGlass extends Drawable {
                     || width != view.getWidth() || height != view.getHeight();
         }
         void record(ImageView view) {
+            if (materialRevision != GlassMaterialSettings.revision()) {
+                materialRevision = GlassMaterialSettings.revision();
+                filtered.reset();
+                revision++;
+            }
             if (!stale(view)) return;
+            filtered.reset();
             width = view.getWidth(); height = view.getHeight();
+            filtered.size(width, height);
             picture = view.getDrawable(); alpha = view.getImageAlpha();
             node.setPosition(0, 0, width, height);
             Canvas canvas = node.beginRecording(width, height);
             try { view.draw(canvas); } finally { node.endRecording(); }
             revision++;
         }
+        void remove(WallpaperGlass glass) {
+            clients.remove(glass);
+            if (!clients.isEmpty()) return;
+            ImageView view = image.get();
+            if (view != null) {
+                view.removeOnAttachStateChangeListener(this);
+                sources.remove(view);
+            }
+            if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
+            tree = null;
+            node.discardDisplayList();
+            filtered.reset();
+        }
     }
 
     private final WeakReference<View> owner;
+    private WeakReference<View> page;
+    private final int[] pageAt = new int[2];
     private final String key;
-    private final LiquidGlassLayer layer = new LiquidGlassLayer();
+    private LiquidGlassLayer layer;
     private LiquidGlassDecoration light;
     private final int[] at = new int[2];
     private final Rect visible = new Rect();
@@ -94,6 +126,12 @@ final class WallpaperGlass extends Drawable {
     private long drawnRevision = -1;
     private int x, y, mode, tint;
     private float blur;
+    private boolean textureReady;
+
+    private boolean hasTexture() {
+        return source != null && source.filtered.texture(blur,
+                mode == ChatGlassSurface.LIQUID ? GlassMaterialSettings.optics(key).saturation : 1f) != null;
+    }
 
     static boolean available(View view) {
         return WallpaperUnderlay.find(view) != null && ChatGlassSurface.mode("page_cards") != ChatGlassSurface.PLAIN;
@@ -107,6 +145,18 @@ final class WallpaperGlass extends Drawable {
         density = view.getResources().getDisplayMetrics().density;
     }
     private boolean forceLiquid;
+
+    private void locate(View row, ImageView image, int[] imageAt) {
+        row.getLocationInWindow(at);
+        View root = page == null ? null : page.get();
+        if (DiscoverPageCards.localWallpaper(root, image)) {
+            root.getLocationInWindow(pageAt);
+            imageAt = pageAt;
+        }
+        at[0] -= imageAt[0];
+        at[1] -= imageAt[1];
+    }
+
     WallpaperGlass liquid() {
         forceLiquid = true;
         materialRevision = -1;
@@ -134,23 +184,36 @@ final class WallpaperGlass extends Drawable {
         }
         if (mode == ChatGlassSurface.PLAIN) return false;
         if (source == null || source.image.get() != image) {
-            if (source != null) source.clients.remove(this);
+            if (layer != null) layer.release();
+            if (source != null) source.remove(this);
             source = sources.computeIfAbsent(image, Source::new);
             source.clients.put(this, true);
+            layer = new LiquidGlassLayer(source.filtered);
+            page = null;
+            for (View v = view; v != null; v = v.getParent() instanceof View parent ? parent : null) {
+                if (DiscoverPageCards.localWallpaper(v, image)) {
+                    page = new WeakReference<>(v);
+                    break;
+                }
+            }
         }
         source.record(image);
         drawnRevision = source.revision;
         image.getLocationInWindow(source.at);
-        view.getLocationInWindow(at);
-        x = source.at[0] - at[0]; y = source.at[1] - at[1];
+        locate(view, image, source.at);
+        x = -at[0]; y = -at[1];
         rect.roundOut(visible);
         int save = canvas.save();
         try {
             if (clip != null) canvas.clipPath(clip);
             boolean liquid = mode == ChatGlassSurface.LIQUID;
             LiquidGlassSettings optics = GlassMaterialSettings.optics(key);
+            textureReady = hasTexture();
             boolean sampled = layer.drawRecordedBackground(canvas, source.node, source.revision, x, y, rect,
                     visible, radius, blur, liquid, dark ? 0xff1d1e22 : 0xffffffff, density, tint, optics);
+            // Reuse the immutable GPU sample across rows. Record the image directly
+            // so the offscreen renderer never shares the window's live RenderNode.
+            if (source.filtered.needsTexture()) source.filtered.warm(image::draw);
             if (sampled && liquid && optics.highlight > 0f) {
                 if (light == null) light = new LiquidGlassDecoration();
                 light.highlight(canvas, rect, radius, density, .75f + .25f * pressure, pressure, -1f, -45f, optics);
@@ -159,9 +222,10 @@ final class WallpaperGlass extends Drawable {
         } finally { canvas.restoreToCount(save); }
     }
     void release() {
-        if (source != null) source.clients.remove(this);
+        if (source != null) source.remove(this);
         source = null;
-        layer.release();
+        if (layer != null) layer.release();
+        layer = null;
         if (light != null) light.release();
     }
     @Override public void setAlpha(int alpha) { }

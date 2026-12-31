@@ -173,6 +173,20 @@ public final class WallpaperChecks {
         check(header.getBackground() == pageFill && panel.getBackground() != pageFill,
                 "keep pull header opaque while clearing nested conversation panels");
         loginBanner(launcher, homePager, header, (WallpaperUnderlay) homeOverlay);
+        ViewGroup emptyFooter = new ViewGroup(launcher);
+        emptyFooter.setId(2131300414);
+        Drawable footerFill = new ColorDrawable(0xffffffff);
+        emptyFooter.setBackground(footerFill);
+        homePager.addView(emptyFooter);
+        for (int height : new int[]{120, 900, 1800}) {
+            emptyFooter.height = height;
+            ((WallpaperUnderlay) homeOverlay).onPreDraw();
+            check(((ColorDrawable) emptyFooter.getBackground()).getColor() == 0,
+                    "short and empty filtered lists keep the stretched footer transparent");
+        }
+        emptyFooter.setVisibility(View.GONE);
+        ((WallpaperUnderlay) homeOverlay).onPreDraw();
+        check(emptyFooter.getBackground() == footerFill, "hidden footer restores native fill");
         panel.setBackground(pageFill);
         ((WallpaperUnderlay) homeOverlay).onPreDraw();
         check(panel.getBackground() != pageFill && icon.getBackground() == pageFill,
@@ -289,6 +303,17 @@ public final class WallpaperChecks {
                         && huh.getChildAt(0) == abOverlay && scopedOverlay.translationZ < 0f
                         && ucp.getChildAt(ucp.getChildCount() - 1) == chatHost,
                 "scoped LauncherUI mounts home wallpaper at top of huh home container, strictly below TestTimeForChatting");
+        FrameLayout vas = new FrameLayout(scopedLauncher);
+        ucp.addView(vas);
+        check(WallpaperUnderlay.find(vas) == null, "VAS cannot inherit the sliding home branch");
+        store.putBool(GlobalBackgroundFeature.KEY_ENABLED, true);
+        store.putString(GlobalBackgroundFeature.KEY_PATH, globalImg.toString());
+        GlobalBackgroundFeature.apply(scopedLauncher);
+        check(WallpaperUnderlay.find(homeTabContent) == scopedOverlay, "home list prefers home wallpaper");
+        check(WallpaperUnderlay.find(vas) != null && WallpaperUnderlay.find(vas).getParent() == scopedDecor,
+                "VAS list and lenses sample the stationary window wallpaper");
+        store.putBool(GlobalBackgroundFeature.KEY_ENABLED, false);
+        GlobalBackgroundFeature.apply(scopedLauncher);
         // Opening embedded chat keeps wallpaper VISIBLE inside huh so it never flashes off while sliding away.
         scopedLauncher.chatOpen = true;
         XposedBridge.dispatchAfter(LauncherUI.class, "onSettle", scopedLauncher, Boolean.TRUE);
@@ -353,6 +378,14 @@ public final class WallpaperChecks {
                 "GlobalBackgroundFeature mounts overlay on LauncherUI and secondary MainSettingsUI");
         check(scanAct.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") == null,
                 "GlobalBackgroundFeature skips blacklisted BaseScanUI");
+        var sheet = new com.tencent.mm.ui.halfscreen.HalfScreenTransparentActivity();
+        GlobalBackgroundFeature.apply(sheet);
+        check(sheet.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") == null,
+                "group mention sheet leaves the underlying chat visible");
+        var notificationChat = new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
+        GlobalBackgroundFeature.apply(notificationChat);
+        check(notificationChat.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") == null,
+                "in-app notification chat preserves the activity behind the sheet");
         check(Math.abs(globalSet.getImageAlpha() / 255f - 0.35f) < 0.01f
                         && settingsAct.getWindow().getStatusBarColor() == 0,
                 "GlobalBackgroundFeature sets configured opacity and transparent status bar");

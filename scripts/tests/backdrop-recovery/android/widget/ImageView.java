@@ -6,6 +6,8 @@ import android.os.SystemClock;
 public class ImageView extends android.view.View implements Drawable.Callback {
     private Drawable drawable;
     public Drawable getDrawable() { return drawable; }
+    public int imageAlpha = 255;
+    public int getImageAlpha() { return imageAlpha; }
     public void setImageDrawable(Drawable value) {
         if (drawable == value) return;
         if (drawable != null) drawable.setCallback(null);

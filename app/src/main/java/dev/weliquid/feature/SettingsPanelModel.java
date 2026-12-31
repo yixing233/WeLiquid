@@ -89,6 +89,10 @@ final class SettingsPanelModel {
         flag(DiscoverPageCards.KEY_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_ME_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_SETTINGS_ENABLED, true, DiscoverPageCards::refresh);
+        for (DiscoverPageCards.PageCard page : DiscoverPageCards.PageCard.values()) {
+            SettingsChanges.registerPageCard(page.key);
+            flag(page.key, true, DiscoverPageCards::refresh);
+        }
         text("top_title", "");
         text("top_search_hint", "");
         // top_nickname / top_status / top_dot_color 已无功能读取，面板不再提供；已保存的值保持原样。
@@ -218,7 +222,7 @@ final class SettingsPanelModel {
             GlobalBackgroundFeature.refresh();
             return String.valueOf(Math.round(GlobalBackgroundFeature.opacity() * 100f));
         });
-        flag("global_bg_transparent_status_bar", false, GlobalBackgroundFeature::refresh);
+        flag("global_bg_transparent_status_bar", true, GlobalBackgroundFeature::refresh);
 
         // ---------- 首页四页壁纸 ----------
         flag("tab_bg_enabled", false, HomeWallpaperFeature::refresh);

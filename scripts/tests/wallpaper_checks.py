@@ -456,6 +456,10 @@ public class TestTimeForChatting extends android.widget.FrameLayout {
 public class MainSettingsUI extends android.app.Activity { }""",
     "com/tencent/mm/plugin/scanner/ui/BaseScanUI.java": """package com.tencent.mm.plugin.scanner.ui;
 public class BaseScanUI extends android.app.Activity { }""",
+    "com/tencent/mm/ui/chatting/variants/ChattingMainUI.java": """package com.tencent.mm.ui.chatting.variants;
+public class ChattingMainUI extends android.app.Activity { }""",
+    "com/tencent/mm/ui/halfscreen/HalfScreenTransparentActivity.java": """package com.tencent.mm.ui.halfscreen;
+public class HalfScreenTransparentActivity extends android.app.Activity { }""",
 }
 
 

@@ -214,6 +214,11 @@ private fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
 )
 
 internal fun SettingsState.pageOf(id: String): SettingsPage? {
+    when (id) {
+        "contacts_cards" -> return contactsCardsPage()
+        "me_cards" -> return meCardsPage()
+        "settings_cards" -> return settingsCardsPage()
+    }
     if (id.startsWith("glass_component_")) {
         return materialTitles[id]?.let { componentMaterialPage(this, id.removePrefix("glass_component_"), it) }
     }
@@ -366,20 +371,68 @@ private fun momentsPage() = SettingsPage(
 private fun discoverCardsPage() = SettingsPage(
     id = "discover_cards",
     title = "页面卡片",
-    summary = "通讯录、发现、我与设置页的列表样式",
+    summary = "搜索、通讯录、发现、我与设置页的列表样式",
     sections = listOf(
         Section(
-            "页面范围",
-            "适配设置子页、用户资料、聊天信息及常用功能列表。",
+            "首页与搜索",
+            null,
             listOf(
-                Setting.Flag("contacts_cards_enabled", "通讯录卡片"),
+                Setting.Link("contacts_cards", "通讯录卡片"),
                 Setting.Flag("discover_cards_enabled", "发现页卡片"),
-                Setting.Flag("me_cards_enabled", "「我」页卡片"),
-                Setting.Flag("settings_cards_enabled", "设置与功能列表卡片"),
-                componentMaterialLink("page_cards", "通讯录、发现与我的卡片材质"),
+                Setting.Link("me_cards", "「我」页卡片"),
+                Setting.Link("settings_cards", "设置与功能列表卡片"),
+                Setting.Flag("search_cards_enabled", "搜索", "搜索框、最近搜索与关键词结果卡片"),
+                Setting.Flag("chat_search_cards_enabled", "查找聊天记录", "聊天记录搜索框卡片"),
+                componentMaterialLink("page_cards", "页面卡片材质"),
             ),
         ),
     ),
+)
+
+private fun contactsCardsPage() = SettingsPage(
+    id = "contacts_cards",
+    title = "通讯录卡片",
+    summary = "通讯录、联系人列表与联系人选择页面的卡片样式",
+    master = Setting.Flag("contacts_cards_enabled", "启用通讯录卡片"),
+    sections = listOf(
+        Section("通讯录与联系人选择", rows = listOf(
+                Setting.Flag("start_group_cards_enabled", "发起群聊"),
+                Setting.Flag("recommend_friend_cards_enabled", "推荐给朋友"),
+                Setting.Flag("friend_remark_cards_enabled", "设置朋友资料"),
+                Setting.Flag("friend_requests_cards_enabled", "新的朋友"),
+                Setting.Flag("contact_rooms_cards_enabled", "群聊列表"),
+                Setting.Flag("contact_labels_cards_enabled", "标签"),
+                Setting.Flag("contact_brands_cards_enabled", "公众号"),
+                Setting.Flag("contact_enterprise_cards_enabled", "企业联系人"),
+                Setting.Flag("contact_openim_cards_enabled", "企业微信联系人"),
+                Setting.Flag("only_chat_cards_enabled", "仅聊天的朋友"),
+        )),
+    ),
+)
+
+private fun meCardsPage() = SettingsPage(
+    id = "me_cards",
+    title = "「我」页卡片",
+    summary = "「我」页与服务页面的卡片样式",
+    master = Setting.Flag("me_cards_enabled", "启用「我」页卡片"),
+    sections = listOf(Section(null, rows = listOf(
+        Setting.Flag("me_services_cards_enabled", "服务"),
+    ))),
+)
+
+private fun settingsCardsPage() = SettingsPage(
+    id = "settings_cards",
+    title = "设置与功能列表卡片",
+    summary = "设置、联系人详情与聊天信息页面的卡片样式",
+    master = Setting.Flag("settings_cards_enabled", "启用设置与功能列表卡片"),
+    sections = listOf(Section(null, rows = listOf(
+                Setting.Flag("add_friend_cards_enabled", "添加朋友"),
+                Setting.Flag("contact_profile_cards_enabled", "联系人详情"),
+                Setting.Flag("friend_settings_cards_enabled", "朋友设置"),
+                Setting.Flag("friend_permissions_cards_enabled", "朋友权限"),
+                Setting.Flag("chat_info_cards_enabled", "聊天信息"),
+                Setting.Flag("room_info_cards_enabled", "群聊信息"),
+    ))),
 )
 
 private fun sidePanelPage() = SettingsPage(

@@ -499,6 +499,18 @@ final class SystemBarsCoordinator {
         else restore(window);
     }
 
+    @SuppressWarnings("deprecation")
+    static void recheckProfileBottom(Window window, View edge) {
+        if (edge == null || !WRAPPER.equals(edge.getClass().getName())) return;
+        WindowState state = WINDOWS.get(window);
+        if (state == null || !state.applied) return;
+        if (window.getNavigationBarColor() != state.lastNavigation
+                || window.getNavigationBarDividerColor() != state.lastNavigation
+                || window.isNavigationBarContrastEnforced() != state.lastContrast) {
+            applyNavigationBar(window, state);
+        } else syncWrapper(edge, state, state.lastNavigation);
+    }
+
     static void refreshBottom(Window window, Activity activity) {
         if (window != null && activity != null) matchNavigationBar(window, activity);
     }

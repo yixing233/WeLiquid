@@ -84,7 +84,8 @@ public final class SettingsChangesChecks {
         check(!SettingsChanges.saveString("null_read", ""), "unavailable storage cannot masquerade as default");
         store.nullStrings = false;
 
-        for (String key : new String[]{"bubble_mode", "bubble_enabled", "bubble_glass_blur_dp", "top_nickname",
+        SettingsChanges.registerPageCard("add_friend_cards_enabled");
+        for (String key : new String[]{"add_friend_cards_enabled", "bubble_mode", "bubble_enabled", "bubble_glass_blur_dp", "top_nickname",
                 "top_profile_enabled", "top_moments_cards", "top_moments_progressive_blur",
                 "contacts_cards_enabled", "discover_cards_enabled", "me_cards_enabled", "settings_cards_enabled",
                 "chat_toolbar_enabled", "chat_toolbar_reply", "log_enabled",
