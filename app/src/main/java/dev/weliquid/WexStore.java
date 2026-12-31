@@ -23,13 +23,18 @@ public final class WexStore {
     private static final String DB_PATH = "/sdcard/Android/media/com.tencent.mm/Mdl/wex_config.db";
     public static final String LOG = "/sdcard/Android/media/com.tencent.mm/Mdl/log.txt";
 
+    private static final Object WRITE_LOCK = new Object();
     private static volatile Map<String, String> cache;
 
     private WexStore() {
     }
 
     /** A secondary process does not see cache invalidations from the settings UI. */
-    public synchronized void invalidateCache() { cache = null; }
+    public void invalidateCache() {
+        synchronized (WRITE_LOCK) {
+            cache = null;
+        }
+    }
 
     private void ensureDir() {
         migrateOldDir();
@@ -75,41 +80,59 @@ public final class WexStore {
         }
     }
 
-    private synchronized void put(String key, String value) {
-        cache = null;
-        try {
-            SQLiteDatabase db = openDb();
-            if (db != null) {
-                try {
+    private void put(String key, String value) {
+        synchronized (WRITE_LOCK) {
+            try {
+                SQLiteDatabase db = openDb();
+                if (db == null) {
+                    // A different process may have committed since our last snapshot.
+                    cache = null;
+                    return;
+                }
+                try (db) {
                     db.execSQL("INSERT OR REPLACE INTO config (key,value) VALUES (?,?)",
                             new String[]{key, value});
-                } finally {
-                    db.close();
+                    cache = loadFromDb(db);
                 }
+            } catch (Exception ignored) {
+                cache = null;
             }
-        } catch (Exception ignored) {
         }
     }
 
-    private synchronized Map<String, String> readAll() {
+    private Map<String, String> loadFromDb(SQLiteDatabase db) {
+        LinkedHashMap<String, String> result = new LinkedHashMap<>();
+        try (Cursor cursor = db.rawQuery("SELECT key,value FROM config", null)) {
+            while (cursor.moveToNext()) {
+                result.put(cursor.getString(0), cursor.getString(1));
+            }
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private Map<String, String> readAll() {
         Map<String, String> cached = cache;
         if (cached != null) {
-            return new LinkedHashMap<>(cached);
+            return cached;
         }
-        LinkedHashMap<String, String> result = new LinkedHashMap<>();
-        try {
-            SQLiteDatabase db = openDb();
-            if (db != null) {
-                try (db; Cursor cursor = db.rawQuery("SELECT key,value FROM config", null)) {
-                    while (cursor.moveToNext()) {
-                        result.put(cursor.getString(0), cursor.getString(1));
+        synchronized (WRITE_LOCK) {
+            cached = cache;
+            if (cached != null) {
+                return cached;
+            }
+            try {
+                SQLiteDatabase db = openDb();
+                if (db != null) {
+                    try (db) {
+                        Map<String, String> snapshot = loadFromDb(db);
+                        cache = snapshot;
+                        return snapshot;
                     }
                 }
-                cache = result;
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+            return Collections.emptyMap();
         }
-        return result;
     }
 
     public boolean getBool(String key, boolean def) {
