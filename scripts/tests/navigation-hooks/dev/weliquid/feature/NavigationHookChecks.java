@@ -80,6 +80,13 @@ public final class NavigationHookChecks {
         home.draw();
         check(home.nativeBar.getVisibility()==View.GONE&&home.bar().isShown(),"first visible laid-out frame takes over");
         check(home.frosted.bottom==0,"production Session owns frosted only after native takeover");
+        FrameLayout retained = new FrameLayout(home.activity);
+        home.pager.addView(retained);
+        for (int i=0; i<1100; i++) retained.addView(new View(home.activity));
+        NavigationBarViews.recentHidden(true);
+        home.draw();
+        check(home.bar().isShown(),"Discover remains visible with a large retained pager and a late mini-program callback");
+        home.pager.removeView(retained);
         NavigationBarViews.NavigationBarView bar=home.bar();int additions=home.branch.additions;
         NavigationBarViews.install(home.nativeBar,home.pager,home.adapter);
         NavigationBarFeature.refresh();Handler.nextFrameForTest();

@@ -195,7 +195,11 @@ public final class SettingsTheme {
 
     /** 显示已有 Builder，不替换点击、授权、关闭或保存监听。 */
     public static AlertDialog showDialog(AlertDialog.Builder builder) {
-        AlertDialog dialog = builder.show();
+        return showDialog(builder.create());
+    }
+
+    public static AlertDialog showDialog(AlertDialog dialog) {
+        dialog.show();
         try {
             Context context = dialog.getContext();
             if (dialog.getWindow() != null) {

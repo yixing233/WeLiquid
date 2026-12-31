@@ -421,6 +421,10 @@ def runtime_checks(jdk):
              ROOT / "app/src/main/java/dev/weliquid/feature/ReplyRoute.java",
              *sorted((ROOT / "scripts/tests/reply-route").rglob("*.java"))])
         run([jdk / "bin/java.exe", "-cp", routes, "dev.weliquid.feature.ReplyRouteChecks"])
+        run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", routes,
+             ROOT / "app/src/main/java/dev/weliquid/feature/NotificationMemberIdentity.java",
+             ROOT / "scripts/tests/notification-member/NotificationMemberChecks.java"])
+        run([jdk / "bin/java.exe", "-cp", routes, "dev.weliquid.feature.NotificationMemberChecks"])
         run([jdk / "bin/javac.exe", "-encoding", "UTF-8", "-d", out,
              ROOT / "scripts/tests/android/content/Context.java",
              ROOT / "scripts/tests/android/content/ContextWrapper.java",

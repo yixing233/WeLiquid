@@ -115,8 +115,97 @@ public final class MessageMenuCardChecks {
         check(attaching.content.getViewTreeObserver().listeners.size()==1,"attach installs one menu observer");
         attaching.content.dispatchDetach();
         check(attaching.content.getViewTreeObserver().listeners.isEmpty(),"detach removes the attached observer");
+        selectionMenus();
+        momentsMenus();
         conversationMenu();
         System.out.println("GREEN message menu: "+checks+" assertions (host doubles)");
+    }
+
+    private static void selectionMenus() {
+        var timeline = new android.app.Activity();
+        InteractionGlass.timeline = timeline;
+        Fixture sns = new Fixture(false);
+        MessageMenuCard.apply(sns.popup, new View(timeline));
+        check(sns.body.getBackground() instanceof PopupGlassSurface, "Moments actions accept a timeline anchor");
+        MessageMenuCard.release(sns.popup);
+
+        Fixture chat = new Fixture(true);
+        ViewGroup content = new ViewGroup(chat.context);
+        var list = new androidx.recyclerview.widget.RecyclerView(chat.context);
+        list.setId(MessageMenuCard.SELECTION_LIST);
+        content.addView(list);
+        PopupWindow menu = new PopupWindow();
+        menu.setContentView(content);
+        MessageMenuCard.apply(menu, chat.anchor);
+        check(list.getBackground() == null, "a list without a pointer is excluded");
+        ImageView pointer = new ImageView(chat.context);
+        pointer.setId(MessageMenuCard.ARROW_BOTTOM);
+        content.addView(pointer);
+        MessageMenuCard.apply(menu, new View(new android.app.Activity()));
+        check(list.getBackground() == null, "unrelated text selection is excluded");
+        MessageMenuCard.apply(menu, chat.anchor);
+        check(list.getBackground() instanceof PopupGlassSurface, "empty editor list styled before binding");
+        TextView paste = new TextView(chat.context);
+        paste.setText("粘贴");
+        paste.setTextColor(ColorStateList.valueOf(0xffffffff));
+        paste.setOnClickListener(() -> clicks++);
+        list.addView(paste);
+        content.getViewTreeObserver().dispatchPreDraw();
+        check(paste.getBackground() instanceof RippleDrawable && paste.getTextColors().getDefaultColor() == 0xff191919,
+                "later editor items receive ripple and ink");
+        int before = clicks;
+        paste.performClick();
+        check(clicks == before + 1, "editor action retained");
+        MessageMenuCard.release(menu);
+        check(pointer.getAlpha() == 1f && list.getBackground() == null && paste.getBackground() == null,
+                "selection popup restores its pointer, list and items");
+        MessageMenuCard.apply(menu, new View(timeline));
+        check(list.getBackground() instanceof PopupGlassSurface, "Moments selection list recognized");
+        MessageMenuCard.release(menu);
+        InteractionGlass.timeline = null;
+    }
+
+    private static void momentsMenus() {
+        var timeline = new android.app.Activity();
+        InteractionGlass.timeline = timeline;
+        WexStore.INSTANCE.putBool(MessageMenuCard.KEY_HOME_GLASS, false);
+        MessageMenuCard.refresh();
+        for (int count : new int[]{1, 3, 4}) {
+            var wrapper = new kc5.c5(timeline);
+            var list = new kc5.y3(timeline);
+            wrapper.addView(list);
+            var popup = new PopupWindow();
+            popup.setContentView(wrapper);
+            View anchor = new View(timeline);
+            list.setAdapter(new ym5.q(0));
+            MessageMenuCard.apply(popup, anchor);
+            check(list.getBackground() == null, "empty list excluded");
+            list.setAdapter(new ym5.q(count));
+            MessageMenuCard.apply(popup, anchor);
+            check(list.getBackground() instanceof PopupGlassSurface surface
+                    && "message_menu".equals(surface.component) && list.getClipToOutline(),
+                    "Moments uses rounded message material for " + count + " actions");
+            Drawable selector = new ColorDrawable(123);
+            list.setSelector(selector);
+            TextView label = new TextView(timeline);
+            label.setTextColor(ColorStateList.valueOf(0xFF111111));
+            list.addView(label);
+            wrapper.getViewTreeObserver().dispatchPreDraw();
+            check(list.getSelector() instanceof RippleDrawable, "late selector still has press feedback");
+            timeline.getResources().getConfiguration().uiMode = 0x20;
+            MessageMenuCard.refresh();
+            check(label.getTextColors().getDefaultColor() == 0xFFF2F2F2, "dark menu stays readable");
+            WexStore.INSTANCE.putBool(MessageMenuCard.KEY_CHAT_GLASS, false);
+            MessageMenuCard.refresh();
+            check(list.getBackground() == null && list.getSelector() == selector,
+                    "message switch releases the surface and restores the late host selector");
+            WexStore.INSTANCE.putBool(MessageMenuCard.KEY_CHAT_GLASS, true);
+            timeline.getResources().getConfiguration().uiMode = 0;
+            MessageMenuCard.refresh();
+        }
+        WexStore.INSTANCE.putBool(MessageMenuCard.KEY_HOME_GLASS, true);
+        MessageMenuCard.refresh();
+        InteractionGlass.timeline = null;
     }
 
     private static void conversationMenu() {

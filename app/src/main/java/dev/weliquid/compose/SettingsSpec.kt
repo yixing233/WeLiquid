@@ -176,7 +176,7 @@ private val materialGroups = linkedMapOf(
         componentMaterialLink("chat_footer", "聊天输入栏"),
         componentMaterialLink("chat_toolbar", "输入区快捷工具"),
         componentMaterialLink("chat_panels", "表情与更多面板"),
-        componentMaterialLink("chat_voice", "语音输入面板"),
+        componentMaterialLink("chat_voice", "语音输入与按住说话"),
         componentMaterialLink("chat_multiselect", "消息多选操作栏"),
     ),
     "消息内容" to listOf(
@@ -492,8 +492,11 @@ private fun notificationRepliesPage() = SettingsPage(
 private fun messageAppearancePage() = SettingsPage(
     id = "chat_message_appearance",
     title = "消息样式",
-    summary = "连续消息、头像、图片、语音与文件卡片",
+    summary = "发送动效、连续消息、头像与消息卡片",
     sections = listOf(
+        Section("动效", null, listOf(
+            Setting.Flag("chat_send_motion", "发送动效", "新发出的消息从输入栏方向轻轻浮入。"),
+        )),
         Section("连续消息", null, listOf(
             Setting.Flag("chat_message_grouping_enabled", "连续消息分组样式", "首尾包裹，组内圆角与间距收紧"),
             Setting.Range("chat_message_group_gap_dp", "组内消息间距", 2, 12, dp()),
@@ -618,7 +621,7 @@ private fun chatFooterPage(state: SettingsState): SettingsPage {
                     Setting.Flag("floating_chat_footer_panel_above", "面板显示在输入栏上方"),
                     Setting.Range("floating_chat_footer_more_height_dp", "更多面板高度", 220, 360, dp()),
                     componentMaterialLink("chat_panels", "表情与更多面板材质"),
-                    componentMaterialLink("chat_voice", "语音输入面板材质"),
+                    componentMaterialLink("chat_voice", "语音输入与按住说话材质"),
                 ),
             ),
         ),
@@ -679,15 +682,15 @@ private fun menuPage() = SettingsPage(
     summary = "消息长按、删除确认、转发面板与菜单动画",
     sections = listOf(
         Section("聊天消息", rows = listOf(
-            Setting.Flag("chat_message_menu_glass_enabled", "消息长按菜单玻璃"),
+            Setting.Flag("chat_message_menu_glass_enabled", "长按菜单玻璃", "聊天消息、输入框及朋友圈文字、评论、图片和链接"),
             componentMaterialLink("message_menu", "长按菜单材质"),
             Setting.Flag("delete_card_enabled", "单条消息删除确认卡片"),
             componentMaterialLink("message_delete", "删除确认框材质"),
-            Setting.Flag("forward_sheet_enabled", "转发面板玻璃"),
+            Setting.Flag("forward_sheet_enabled", "转发面板玻璃", "包括图片和视频长按分享面板"),
         )),
         Section("其他菜单", rows = listOf(
             Setting.Flag("sheet_motion_enabled", "从入口展开和收回"),
-        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "适用于服务管理、朋友圈详情等菜单")),
+        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "服务管理、朋友圈详情菜单和接收文件安全提示")),
     ),
 )
 
@@ -816,7 +819,11 @@ private fun backgroundPage(state: SettingsState) = SettingsPage(
                 Setting.Photo("global_bg_path", "背景图"),
                 Setting.Range("global_bg_opacity", "不透明度", 1, 100, percent()),
                 Setting.Flag("global_bg_transparent_status_bar", "透明状态栏", "背景图延伸到状态栏区域"),
-            ),
+            ) + if (state.flag("global_bg_enabled")) listOf(
+                Setting.Pick("moments_profile_layout", "朋友圈头像与昵称布局", listOf(
+                    "1" to "居中对称", "2" to "靠左", "0" to "靠右", "3" to "隐藏头像和昵称",
+                )),
+            ) else emptyList(),
             master = Setting.Flag("global_bg_enabled", "启用全局背景"),
         ),
         Section(

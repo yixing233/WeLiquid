@@ -19,6 +19,7 @@ import dev.weliquid.WexStore;
 /** Groups repeated avatars and aligns the remaining avatars to their message bubbles. */
 final class ChatAvatarGrouping {
     static final String KEY_GROUPING = "chat_avatar_grouping_enabled";
+    static final String KEY_SEND_MOTION = "chat_send_motion";
     static final String KEY_BOTTOM_ALIGN = "chat_avatar_bottom_align_enabled";
     // WeChat 8.0.76 chat row: bk1 is the sender avatar, br1 is the time label.
     private static final int AVATAR = 0x7f090f40;
@@ -29,6 +30,7 @@ final class ChatAvatarGrouping {
     private static final WeakHashMap<View, VerticalOffset> OFFSETS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, WeakReference<Watch>> WATCHED = new WeakHashMap<>();
     private static boolean grouping = true;
+    private static boolean sendMotion = true;
     private static boolean bottomAlign = true;
     private static long bindingRevision;
 
@@ -96,7 +98,9 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (wrapper.isInstance(param.thisObject)) {
                     bindingRevision++;
-                    restoreAvatar((View) access.itemView.get(param.args[0]));
+                    View row = (View) access.itemView.get(param.args[0]);
+                    ChatSendMotion.clearIfReused(row, 0);
+                    restoreAvatar(row);
                 }
             }
         };
@@ -118,6 +122,7 @@ final class ChatAvatarGrouping {
                 // The host must measure the final grouped geometry, including a new zero-size holder.
                 int size=(Integer)access.count.invoke(param.thisObject);
                 Message current=access.at(param.thisObject,position,size);
+                ChatSendMotion.clearIfReused(row, current == null ? 0 : current.id);
                 Message previous=access.at(param.thisObject,position-1,size);
                 Message next=access.at(param.thisObject,position+1,size);
                 View avatar=findAvatar(row);
@@ -133,6 +138,7 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                ChatSendMotion.clearIfReused(row, 0);
                 RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
                 bindingRevision++;
@@ -166,9 +172,16 @@ final class ChatAvatarGrouping {
     static void refresh() {
         bindingRevision++;
         ChatMessageGrouping.refresh();
+        sendMotion = WexStore.INSTANCE.getBool(KEY_SEND_MOTION, true);
         grouping = WexStore.INSTANCE.getBool(KEY_GROUPING, true);
         bottomAlign = WexStore.INSTANCE.getBool(KEY_BOTTOM_ALIGN, true);
         for (ViewGroup list : WATCHED.keySet()) {
+            if (!sendMotion) {
+                WeakReference<Watch> reference = WATCHED.get(list);
+                Watch watch = reference == null ? null : reference.get();
+                if (watch != null) watch.observedAdapter = null;
+                for (int i = 0; i < list.getChildCount(); i++) ChatSendMotion.clearIfReused(list.getChildAt(i), 0);
+            }
             if (!grouping && !bottomAlign && !ChatMessageCards.enabled() && !ChatMessageGrouping.enabled()) restoreRows(list);
             else if (list.isAttachedToWindow()) list.postInvalidateOnAnimation();
         }
@@ -214,7 +227,9 @@ final class ChatAvatarGrouping {
         Message at(Object adapter, int index, int size) throws ReflectiveOperationException {
             if (index < 0 || index >= size) return null;
             Object value = item.invoke(adapter, index);
-            if (!message.isInstance(value) || msgId.getLong(value) <= 0) return null;
+            if (!message.isInstance(value)) return null;
+            long id = msgId.getLong(value);
+            if (id <= 0) return null;
             int direction = isSend.getInt(value);
             String conversation = (String) talker.get(value);
             int kind = type.getInt(value) & 0xffff;
@@ -225,7 +240,7 @@ final class ChatAvatarGrouping {
                 sender = groupSender(conversation, (String) from.get(value), (String) content.get(value));
                 if (sender == null) return null;
             }
-            return new Message(conversation, sender, time.getLong(value), kind);
+            return new Message(conversation, sender, id, time.getLong(value), kind);
         }
     }
 
@@ -264,12 +279,13 @@ final class ChatAvatarGrouping {
 
     static final class Message {
         final String conversation, sender;
-        final long time;
+        final long id, time;
         final boolean media;
 
-        Message(String conversation, String sender, long time, int kind) {
+        Message(String conversation, String sender, long id, long time, int kind) {
             this.conversation = conversation;
             this.sender = sender;
+            this.id = id;
             this.time = time;
             media = kind == 3 || kind == 43 || kind == 47 || kind == 62;
         }
@@ -417,6 +433,11 @@ final class ChatAvatarGrouping {
         boolean warned;
         boolean layoutDirty = true;
         long lastBindingRevision;
+        Object observedAdapter;
+        ChatSendMotion pendingSend;
+        long newestId;
+        String conversation;
+        long openedAt;
         final ArrayList<View> drawnRows = new ArrayList<>();
 
         Watch(ViewGroup list, Access access) { this.list = list; this.access = access; }
@@ -427,6 +448,7 @@ final class ChatAvatarGrouping {
         }
 
         @Override public void onViewAttachedToWindow(View view) {
+            openedAt = System.currentTimeMillis();
             observer = view.getViewTreeObserver();
             layoutDirty = true;
             observer.addOnGlobalLayoutListener(this);
@@ -439,6 +461,9 @@ final class ChatAvatarGrouping {
                 observer.removeOnPreDrawListener(this);
             }
             drawnRows.clear();
+            observedAdapter = null;
+            pendingSend = null;
+            for (int i = 0; i < list.getChildCount(); i++) ChatSendMotion.clearIfReused(list.getChildAt(i), 0);
             observer = null;
             restoreRows(list);
         }
@@ -456,6 +481,7 @@ final class ChatAvatarGrouping {
         @Override public boolean onPreDraw() {
             if (SwipeQuote.suppressMessageLayout()) return true;
             if (!layoutDirty && lastBindingRevision == bindingRevision && sameRows()) {
+                checkSentRow();
                 for (int i = 0; i < drawnRows.size(); i++) ChatMessageCards.updateBackdrop(drawnRows.get(i));
                 return true;
             }
@@ -466,11 +492,16 @@ final class ChatAvatarGrouping {
             // A late host payload may require layout again. Do not show the intermediate geometry.
             boolean changed = scan(true);
             if (changed) layoutDirty = true;
+            else checkSentRow();
             return !changed;
         }
 
+        private void checkSentRow() {
+            if (pendingSend != null && !pendingSend.checkTail(list)) pendingSend = null;
+        }
+
         boolean scan(boolean draw) {
-            if (!grouping && !bottomAlign && !ChatMessageCards.enabled() && !ChatMessageGrouping.enabled()) return false;
+            if (!sendMotion && !grouping && !bottomAlign && !ChatMessageCards.enabled() && !ChatMessageGrouping.enabled()) return false;
             try {
                 return update(draw);
             } catch (ReflectiveOperationException | RuntimeException error) {
@@ -520,7 +551,39 @@ final class ChatAvatarGrouping {
                 }
                 else restoreAlignment(row);
             }
+            if (draw && !layoutChanged && sendMotion) animateAppends(adapter, size);
             return layoutChanged;
+        }
+
+        // Observe the adapter tail only after the host has settled its row geometry.
+        // A status rebind or a page of older history must never replay a send.
+        private void animateAppends(Object adapter, int size) throws ReflectiveOperationException {
+            boolean initial = observedAdapter != adapter;
+            if (initial) {
+                observedAdapter = adapter;
+                newestId = 0;
+                conversation = null;
+            }
+            long now = System.currentTimeMillis();
+            for (int index = Math.max(0, visibleRows.size() - 4); index < visibleRows.size(); index++) {
+                int position = visibleRows.keyAt(index);
+                if (position < size - 4) continue;
+                Message message = messageAt(adapter, position, size);
+                if (message == null) continue;
+                if (!message.conversation.equals(conversation)) {
+                    if (conversation != null) initial = true;
+                    conversation = message.conversation;
+                    newestId = 0;
+                }
+                if (message.id <= newestId) continue;
+                newestId = message.id;
+                if (initial || !message.sender.isEmpty() || message.time < openedAt || Math.abs(now - message.time) > 3500) continue;
+                View row = visibleRows.valueAt(index);
+                if (row.isShown()) {
+                    ChatSendMotion motion = ChatSendMotion.play(row, message.id);
+                    if (position == size - 1) pendingSend = motion;
+                }
+            }
         }
 
         private boolean continuesWithNext(Object adapter, int position, int size) throws ReflectiveOperationException {

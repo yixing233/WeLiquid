@@ -66,6 +66,7 @@ public final class ChatAvatarGroupingChecks {
 
     public static void main(String[] args) throws Throwable {
         ChatAvatarGrouping.init(ChatAvatarGroupingChecks.class.getClassLoader());
+        sendMotion();
         sendingMeasuresFinalGeometry();
         mediaPlaceholderAlignment();
         nativeVoiceGeometry();
@@ -327,6 +328,66 @@ public final class ChatAvatarGroupingChecks {
                     &&((ViewGroup.MarginLayoutParams)columns[1].getLayoutParams()).topMargin==18,
                     "voice geometry restores on list detach");
         }
+    }
+    private static void sendMotion() throws Throwable {
+        android.animation.ValueAnimator.enabled = true;
+        Context context = new Context();
+        context.getResources().getDisplayMetrics().density = 1;
+        ChattingRecyclerView list = new ChattingRecyclerView(context);
+        r0 adapter = new r0();
+        long now = System.currentTimeMillis();
+        adapter.items.add(new e9("contact",1,1,now,"",""));
+        Row history = new Row(context,0);
+        list.layout(0,0,360,180);
+        history.layout(0,0,360,52);
+        list.addView(history);
+        list.setAdapter(adapter);
+        draw(list);
+        check(history.getAnimation()==null,"opening a recent conversation does not replay sends");
+        Row sent = new Row(context,1);
+        sent.layout(0,52,360,104);
+        list.addView(sent);
+        adapter.items.add(new e9("contact",1,1,System.currentTimeMillis()+1,"",""));
+        adapter.y(sent.holder,1,List.of());
+        draw(list);
+        check(sent.getAnimation() instanceof ChatSendMotion,"new outgoing row animates");
+        var animation = (ChatSendMotion)sent.getAnimation();
+        var frame = new android.view.animation.Transformation();
+        animation.applyTransformation(0,frame);
+        check(frame.y>0 && frame.scale<1 && frame.alpha<1,"message rises from below");
+        ChatTailSpacer.height=72;
+        animation.applyTransformation(.05f,frame);
+        check(frame.y<=4,"toolbar moving during send limits travel to remaining space");
+        ChatTailSpacer.height=88;
+        draw(list);
+        check(list.scrolled==12,"late toolbar layout exposes only the covered part of the new tail");
+        sent.layout(0,40,360,92);
+        animation.applyTransformation(.1f,frame);
+        check(frame.y==0 && frame.scale<1,"flush message scales above the toolbar");
+        draw(list);
+        check(list.scrolled==12,"settled send does not scroll twice");
+        ChatTailSpacer.height=0;
+        animation.applyTransformation(1,frame);
+        check(frame.y==0 && frame.scale==1 && frame.alpha==1,"final frame matches native row");
+        adapter.y(sent.holder,1,List.of("status"));
+        draw(list);
+        check(sent.getAnimation()==animation,"status rebind preserves active send");
+        adapter.onViewRecycled(sent.holder);
+        check(sent.getAnimation()==null,"recycled row drops old motion");
+        adapter.items.set(1,new e9("contact",0,1,System.currentTimeMillis()+10,"",""));
+        adapter.y(sent.holder,1,List.of());
+        draw(list);
+        check(sent.getAnimation()==null,"incoming messages do not animate");
+        WexStore.INSTANCE.putBool(ChatAvatarGrouping.KEY_SEND_MOTION,false);
+        ChatAvatarGrouping.refresh();
+        adapter.items.set(1,new e9("contact",1,1,System.currentTimeMillis()+20,"",""));
+        adapter.y(sent.holder,1,List.of());
+        draw(list);
+        check(sent.getAnimation()==null,"switch disables motion immediately");
+        list.dispatchDetach();
+        WexStore.INSTANCE.putBool(ChatAvatarGrouping.KEY_SEND_MOTION,true);
+        ChatAvatarGrouping.refresh();
+        android.animation.ValueAnimator.enabled = false;
     }
     private static void sendingMeasuresFinalGeometry() throws Throwable {
         Context context=new Context();context.getResources().getDisplayMetrics().density=1f;

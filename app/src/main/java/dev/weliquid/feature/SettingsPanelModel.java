@@ -66,6 +66,7 @@ final class SettingsPanelModel {
         flag("moments_cards_enabled", true, FeedCards::refresh);
         flag("moments_comment_cards_enabled", false, FeedCards::refresh);
         number("moments_cards_corner_dp", 18, 0, 40, FeedCards::refresh);
+        number(MomentsHeader.KEY, 0, 0, 3, FeedCards::refresh);
         flag("bottom_bar_enabled", false, () -> NavigationBarFeature.refresh());
         flag("home_side_panel_enabled", false);
         flag("top_profile_enabled", false);
@@ -171,6 +172,7 @@ final class SettingsPanelModel {
         flag("floating_chat_footer_panel_above", true, FloatingChatFooterFeature::refresh);
         number("floating_chat_footer_more_height_dp", 220, 220, 360, FloatingChatFooterFeature::refresh);
 
+        flag(ChatAvatarGrouping.KEY_SEND_MOTION, true, ChatAvatarGrouping::refresh);
         flag(ChatAvatarGrouping.KEY_GROUPING, true, ChatAvatarGrouping::refresh);
         flag(ChatMessageGrouping.KEY_ENABLED, true, ChatAvatarGrouping::refresh);
         number(ChatMessageGrouping.KEY_GAP, 4, 2, 12, ChatAvatarGrouping::refresh);

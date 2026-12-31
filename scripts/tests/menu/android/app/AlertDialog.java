@@ -12,6 +12,7 @@ public class AlertDialog implements android.content.DialogInterface {
     private android.content.DialogInterface.OnDismissListener dismiss;
     public void setOnDismissListener(android.content.DialogInterface.OnDismissListener value) { dismiss = value; }
     public boolean isShowing() { return shown; }
+    public void show() { shown = true; lastShown = this; }
     public void dismiss() { shown = false; if (dismiss != null) dismiss.onDismiss(this); }
     public static final int BUTTON_POSITIVE = -1, BUTTON_NEGATIVE = -2, BUTTON_NEUTRAL = -3;
     private final Context context;
@@ -58,6 +59,7 @@ public class AlertDialog implements android.content.DialogInterface {
             button.setOnClickListener(view -> { if (action != null) action.onClick(dialog, BUTTON_NEGATIVE); dialog.dismiss(); });
             return this;
         }
-        public AlertDialog show() { dialog.shown = true; lastShown = dialog; return dialog; }
+        public AlertDialog create() { return dialog; }
+        public AlertDialog show() { dialog.show(); return dialog; }
     }
 }

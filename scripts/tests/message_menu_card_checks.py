@@ -10,6 +10,21 @@ spec = importlib.util.spec_from_file_location("plus_doubles", Path(__file__).wit
 base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
 SOURCES = dict(base.SOURCES)
+SOURCES["androidx/recyclerview/widget/RecyclerView.java"] = """package androidx.recyclerview.widget;
+public class RecyclerView extends android.view.ViewGroup {
+    public RecyclerView(android.content.Context c) { super(c); }
+}"""
+SOURCES["dev/weliquid/feature/ChatToolbarLifecycle.java"] = """package dev.weliquid.feature;
+class ChatToolbarLifecycle {
+    static android.app.Activity findActivity(android.content.Context c) {
+        return c instanceof android.app.Activity a ? a : null;
+    }
+}"""
+SOURCES["dev/weliquid/feature/InteractionGlass.java"] = """package dev.weliquid.feature;
+class InteractionGlass {
+    static android.app.Activity timeline;
+    static boolean moments(android.app.Activity activity) { return activity != null && activity == timeline; }
+}"""
 SOURCES["dev/weliquid/feature/SwipeQuote.java"] = """package dev.weliquid.feature;
 final class SwipeQuote {
     static void onMenu(android.widget.PopupWindow popup) {}
@@ -42,7 +57,10 @@ public class y3 extends android.widget.ListView {
 }"""
 SOURCES["ym5/q.java"] = """package ym5;
 public class q implements android.widget.ListAdapter {
-    public int getCount(){return 3;}
+    private final int count;
+    public q(){this(3);}
+    public q(int count){this.count=count;}
+    public int getCount(){return count;}
     public Object getItem(int position){return position;}
 }"""
 SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
@@ -80,6 +98,7 @@ class PopupGlassSurface extends android.graphics.drawable.Drawable {
     PopupGlassSurface(View owner,View source){this.source=source;}
     String component;PopupGlassSurface material(String component){this.component=component;return this;}
     void configure(boolean dark,float density){this.dark=dark;}
+    void minimumOpacity(int percent){}
     void invalidateBackdrop(){invalidations++;}
     void updatePosition(){}
     void dispose(){disposed=true;}

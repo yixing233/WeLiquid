@@ -136,11 +136,16 @@ final class InteractionGlass {
                     });
                     return;
                 }
+                if (sns && content.findViewById(MENU) != null && content.findViewById(LIKE) != null
+                        && content.findViewById(COMMENT) != null) MomentsActions.track(content);
                 content.post(() -> {
                     if (!content.isAttachedToWindow() || !source.isAttachedToWindow()) return;
-                    View menu = sns ? content.findViewById(MENU) : null;
-                    if (menu != null) styleMenu(menu, source);
-
+                    if (sns) {
+                        View menu = content.findViewById(MENU);
+                        if (menu != null) styleMenu(menu, source);
+                    } else if (content.getRootView() != source.getRootView()) {
+                        VoiceRecordingGlass.install(content, host);
+                    }
                 });
             }
         };
@@ -149,7 +154,8 @@ final class InteractionGlass {
         XposedBridge.hookAllMethods(PopupWindow.class, "showAsDropDown", show);
     }
 
-    private static boolean moments(Activity activity) {
+    static boolean moments(Activity activity) {
+        if (activity == null) return false;
         String name = activity.getClass().getName();
         return DETAIL.equals(name) || (SNS + "SnsTimeLineUI").equals(name)
                 || (SNS + "improve.ImproveSnsTimelineUI").equals(name);

@@ -34,15 +34,26 @@ final class ReplyMotion implements View.OnAttachStateChangeListener {
 
     // Inset only the paint, not the native touch area or multi-line text layout.
     static final class Capsule extends android.graphics.drawable.InsetDrawable {
-        final int dx, dy;
+        int dx, dy;
+        private final int maxX, maxY, minWidth, minHeight;
         Capsule(float density, int horizontal, int vertical, int color) {
-            this(new GradientDrawable(), Math.round(horizontal*density), Math.round(vertical*density), color);
+            this(density, horizontal, vertical, color, 0, 0);
         }
-        private Capsule(GradientDrawable fill, int dx, int dy, int color) {
-            super(fill, dx, dy, dx, dy);
-            this.dx = dx; this.dy = dy;
+        Capsule(float density, int horizontal, int vertical, int color, int widthDp, int heightDp) {
+            super(new GradientDrawable(), 0);
+            maxX = dx = Math.round(horizontal * density);
+            maxY = dy = Math.round(vertical * density);
+            minWidth = Math.round(widthDp * density);
+            minHeight = Math.round(heightDp * density);
+            GradientDrawable fill = (GradientDrawable) getDrawable();
             fill.setColor(color);
             fill.setCornerRadius(1000f);
+        }
+        @Override protected void onBoundsChange(Rect bounds) {
+            // Compact templates can shrink after binding. Keep the animation origin in sync.
+            dx = Math.min(maxX, Math.max(0, (bounds.width() - minWidth) / 2));
+            dy = Math.min(maxY, Math.max(0, (bounds.height() - minHeight) / 2));
+            getDrawable().setBounds(bounds.left + dx, bounds.top + dy, bounds.right - dx, bounds.bottom - dy);
         }
         @Override public boolean getPadding(Rect out) { out.setEmpty(); return false; }
     }
@@ -138,7 +149,7 @@ final class ReplyMotion implements View.OnAttachStateChangeListener {
         owner = card;
         if (!validOwner()) return;
         host.addOnAttachStateChangeListener(this);
-        if (replyHint != null) text.setHintTextColor(replyHint);
+        if (replyHint != null && !banner) text.setHintTextColor(replyHint);
         // The shade template clips the last ~11dp of the 48dp RemoteInput
         // row. Keep both 34dp field and 36dp send circle inside its viewport.
         if (!banner) {

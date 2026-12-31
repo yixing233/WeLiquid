@@ -38,6 +38,8 @@ public final class MessageMenuCard {
     // Verified MMPopupMenu layouts: bij (multi-row), d0j/er7 (text selection).
     static final int BODY = 0x7f09516d, ROW = 0x7f0946da, ROW_FIRST = 0x7f0946db;
     static final int ARROW_TOP = 0x7f0917b6, ARROW_BOTTOM = 0x7f0917b5;
+    // bon.xml: selectable text and MMEditText populate the horizontal list after show().
+    static final int SELECTION_LIST = 0x7f0959fd;
     private static final Map<PopupWindow, Session> SESSIONS = new WeakHashMap<>();
     private static boolean initialized;
     private static boolean chatGlass = true, homeGlass = true, homeShadow = true;
@@ -81,7 +83,7 @@ public final class MessageMenuCard {
         homeGlass = WexStore.INSTANCE.getBool(KEY_HOME_GLASS, true);
         homeShadow = WexStore.INSTANCE.getBool(KEY_HOME_SHADOW, true);
         for (Session session : new ArrayList<>(SESSIONS.values())) {
-            if (session.conversationMenu != null ? homeGlass : chatGlass) session.refresh();
+            if (session.home ? homeGlass : chatGlass) session.refresh();
             else {
                 PopupWindow popup = session.popup.get();
                 if (popup != null) release(popup);
@@ -91,21 +93,44 @@ public final class MessageMenuCard {
     }
 
     static void apply(PopupWindow popup, View anchor) {
-        if ((!chatGlass && !homeGlass) || SESSIONS.containsKey(popup)) return;
+        if (anchor == null || (!chatGlass && !homeGlass) || SESSIONS.containsKey(popup)) return;
         View content = popup.getContentView();
-        ListView conversationMenu = findConversationMenu(content, anchor);
-        if (conversationMenu != null ? !homeGlass : !chatGlass) return;
-        ViewGroup body = conversationMenu != null ? conversationMenu : findBody(content);
-        if (body == null || (conversationMenu == null && !isChatAnchor(anchor))) return;
+        if (!(content instanceof ViewGroup)) return;
+        ListView actionList = findActionList(content);
+        boolean home = actionList != null && isConversationAnchor(anchor);
+        if (home ? !homeGlass : !chatGlass) return;
         View root = anchor.getRootView();
         if (root == content.getRootView()) return;
-        Session session = new Session(popup, content, body, root, conversationMenu);
+        ViewGroup body = actionList;
+        if (actionList != null) {
+            if (!home && !isMomentsMenu(anchor, content)) return;
+        } else {
+            body = findBody(content);
+            if (body == null) body = selectionBody(content);
+            if (body == null) return;
+            if (!isChatAnchor(anchor) && !isMomentsMenu(anchor, content)
+                    && !(anchor != root && body.getId() == SELECTION_LIST && isChatAnchor(root))) return;
+        }
+        Session session = new Session(popup, content, body, root, actionList, home);
         SESSIONS.put(popup, session);
         session.start();
     }
 
-    private static ListView findConversationMenu(View content, View anchor) {
-        // MainUI's long-press handler anchors its MMPopupMenu to the pressed conversation row.
+    private static ViewGroup selectionBody(View content) {
+        View list = content.findViewById(SELECTION_LIST);
+        if (!(list instanceof ViewGroup group) || !"androidx.recyclerview.widget.RecyclerView".equals(list.getClass().getName()))
+            return null;
+        View pointer = content.findViewById(ARROW_BOTTOM);
+        return pointer instanceof ImageView && pointer.getParent() == list.getParent() ? group : null;
+    }
+
+    private static boolean isMomentsMenu(View anchor, View content) {
+        return InteractionGlass.moments(ChatToolbarLifecycle.findActivity(anchor.getContext()))
+                || InteractionGlass.moments(ChatToolbarLifecycle.findActivity(content.getContext()));
+    }
+
+    private static ListView findActionList(View content) {
+        // Conversation rows and Moments comments, images and links share this vertical menu.
         // Verified 8.0.76 hierarchy: MMPopupWindow wrapper -> MMListPopupWindow list -> menu adapter.
         if (!(content instanceof ViewGroup) || !"kc5.c5".equals(content.getClass().getName())) return null;
         ViewGroup wrapper = (ViewGroup) content;
@@ -114,10 +139,14 @@ public final class MessageMenuCard {
         ListAdapter adapter = list.getAdapter();
         if (!"kc5.y3".equals(list.getClass().getName()) || adapter == null
                 || !"ym5.q".equals(adapter.getClass().getName()) || adapter.getCount() == 0) return null;
+        return list;
+    }
+
+    private static boolean isConversationAnchor(View anchor) {
         for (View view = anchor; view != null; view = view.getParent() instanceof View ? (View) view.getParent() : null) {
-            if ("com.tencent.mm.ui.conversation.ConversationListView".equals(view.getClass().getName())) return list;
+            if ("com.tencent.mm.ui.conversation.ConversationListView".equals(view.getClass().getName())) return true;
         }
-        return null;
+        return false;
     }
 
     static ViewGroup findBody(View content) {
@@ -151,6 +180,7 @@ public final class MessageMenuCard {
     private static boolean isChatLayout(View view) {
         String name = view.getClass().getName();
         return name.equals("com.tencent.mm.pluginsdk.ui.chat.ChattingUILayout")
+                || name.equals("com.tencent.mm.pluginsdk.ui.chat.ChatFooter")
                 || name.equals("com.tencent.mm.ui.chatting.view.MMChattingListView");
     }
 
@@ -168,13 +198,14 @@ public final class MessageMenuCard {
         final WeakReference<PopupWindow> popup;
         final View content, source;
         final ViewGroup body;
-        final ListView conversationMenu;
+        final ListView actionList;
+        final boolean home;
         final PopupGlassSurface surface;
         final Map<View, Saved> saved = new IdentityHashMap<>();
         final ViewTreeObserver.OnPreDrawListener sourceDraw;
         final ViewOutlineProvider outline;
         final boolean clip;
-        final Drawable originalSelector;
+        Drawable originalSelector;
         final boolean originalClipChildren, originalClipToPadding;
         final float originalElevation;
         final int originalAmbientShadow, originalSpotShadow;
@@ -183,15 +214,15 @@ public final class MessageMenuCard {
         boolean dark, disposed, shadowApplied;
         final float density;
 
-        Session(PopupWindow popup, View content, ViewGroup body, View source, ListView conversationMenu) {
+        Session(PopupWindow popup, View content, ViewGroup body, View source, ListView actionList, boolean home) {
             this.popup = new WeakReference<>(popup); this.content = content; this.body = body; this.source = source;
-            this.conversationMenu = conversationMenu;
-            surface = new PopupGlassSurface(body, source).material(conversationMenu != null ? "conversation_menu" : "message_menu");
+            this.actionList = actionList;
+            this.home = home;
+            surface = new PopupGlassSurface(body, source).material(home ? "conversation_menu" : "message_menu");
             density = body.getResources().getDisplayMetrics().density;
             outline = body.getOutlineProvider(); clip = body.getClipToOutline();
-            originalSelector = conversationMenu == null ? null : conversationMenu.getSelector();
-            originalClipChildren = conversationMenu != null && ((ViewGroup) content).getClipChildren();
-            originalClipToPadding = conversationMenu != null && ((ViewGroup) content).getClipToPadding();
+            originalClipChildren = actionList != null && ((ViewGroup) content).getClipChildren();
+            originalClipToPadding = actionList != null && ((ViewGroup) content).getClipToPadding();
             originalElevation = body.getElevation();
             originalAmbientShadow = body.getOutlineAmbientShadowColor();
             originalSpotShadow = body.getOutlineSpotShadowColor();
@@ -226,9 +257,10 @@ public final class MessageMenuCard {
             if (disposed) return;
             dark = SettingsTheme.isDark(body.getContext());
             surface.configure(dark, density);
+            if (body.getId() == SELECTION_LIST || (actionList != null && !home)) surface.minimumOpacity(55);
             Saved host = remember(body); host.setBackground(surface);
             body.setOutlineProvider(ViewOutlineProvider.BACKGROUND); body.setClipToOutline(true);
-            if (conversationMenu != null) {
+            if (actionList != null) {
                 Saved wrapper = remember(content);
                 if (!wrapper.backgroundChanged) {
                     Rect padding = new Rect();
@@ -237,7 +269,7 @@ public final class MessageMenuCard {
                     wrapper.setBackground(new InsetDrawable(new ColorDrawable(0),
                             padding.left, padding.top, padding.right, padding.bottom));
                 }
-                if (homeShadow) {
+                if (home && homeShadow) {
                     ViewGroup container = (ViewGroup) content;
                     container.setClipChildren(false);
                     container.setClipToPadding(false);
@@ -246,8 +278,6 @@ public final class MessageMenuCard {
                     body.setOutlineSpotShadowColor(dark ? 0x66000000 : 0x40000000);
                     shadowApplied = true;
                 } else restoreShadow();
-                writtenSelector = rowRipple();
-                conversationMenu.setSelector(writtenSelector);
             } else {
                 for (int id : new int[]{ARROW_TOP, ARROW_BOTTOM}) {
                     View arrow = content.findViewById(id);
@@ -265,11 +295,17 @@ public final class MessageMenuCard {
         }
 
         void style(boolean refresh) {
+            // WeChat may set its selector again immediately after show().
+            if (actionList != null && (refresh || actionList.getSelector() != writtenSelector)) {
+                if (actionList.getSelector() != writtenSelector) originalSelector = actionList.getSelector();
+                writtenSelector = rowRipple();
+                actionList.setSelector(writtenSelector);
+            }
             ArrayDeque<View> queue = new ArrayDeque<>(); queue.add(body);
             int ink = dark ? 0xFFF2F2F2 : 0xFF191919;
             for (int n = 0; !queue.isEmpty() && n < 180; n++) {
                 View view = queue.removeFirst();
-                boolean listRow = conversationMenu != null && view.getParent() == conversationMenu;
+                boolean listRow = actionList != null && view.getParent() == actionList;
                 boolean needsStyle = refresh || !saved.containsKey(view);
                 if (listRow && view.getBackground() != null) {
                     // The native adapter can reinstall its opaque row selector on a reused view.
@@ -285,7 +321,7 @@ public final class MessageMenuCard {
                     }
                     state.tint(ink);
                     if (view.getId() == MENU_DIVIDER || view.getId() == MENU_DIVIDER_ALT)
-                        state.setBackground(new ColorDrawable(dark ? 0x26FFFFFF : 0x1A000000));
+                        state.setBackground(new ColorDrawable(dark ? 0x42FFFFFF : 0x30000000));
                 }
                 if (view instanceof ViewGroup) {
                     ViewGroup group = (ViewGroup) view;
@@ -320,8 +356,8 @@ public final class MessageMenuCard {
             if (body.getOutlineProvider() == ViewOutlineProvider.BACKGROUND) {
                 body.setOutlineProvider(outline); body.setClipToOutline(clip);
             }
-            if (conversationMenu != null) {
-                if (conversationMenu.getSelector() == writtenSelector) conversationMenu.setSelector(originalSelector);
+            if (actionList != null) {
+                if (actionList.getSelector() == writtenSelector && originalSelector != null) actionList.setSelector(originalSelector);
                 restoreShadow();
             }
             for (Saved value : saved.values()) value.restore();

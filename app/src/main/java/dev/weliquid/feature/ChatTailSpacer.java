@@ -39,6 +39,12 @@ final class ChatTailSpacer implements InvocationHandler {
     private ChatTailSpacer(View view) { recycler = new WeakReference<>(view); }
     View view() { return recycler.get(); }
 
+    static int obstruction(View view) {
+        WeakReference<ChatTailSpacer> ref = INSTANCES.get(view);
+        ChatTailSpacer spacer = ref == null ? null : ref.get();
+        return spacer == null ? 0 : Math.max(spacer.height, spacer.pending);
+    }
+
     static ChatTailSpacer obtain(View view) {
         WeakReference<ChatTailSpacer> previous = INSTANCES.get(view);
         ChatTailSpacer spacer = previous == null ? null : previous.get();

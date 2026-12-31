@@ -43,7 +43,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private static final int[] hostAt = new int[2], imageAt = new int[2];
     private static final WeakHashMap<View, Boolean> pinnedRows = new WeakHashMap<>();
     private static boolean chats, posts, devices, folds, miniSearch, commentCards;
-    private static int chatRadius, postRadius, revision;
+    private static int chatRadius, postRadius, profileLayout, revision;
     private final ViewGroup list;
     private final boolean timeline;
     private final java.util.IdentityHashMap<View, Row> rows = new java.util.IdentityHashMap<>();
@@ -55,6 +55,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private ViewTreeObserver tree;
     private Drawable savedBase, base;
     private View previousWallpaper;
+    private MomentsHeader compactHeader;
     private int applied = -1;
     private boolean dark;
     private View taskBottom, searchBox;
@@ -273,6 +274,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         commentCards = WexStore.INSTANCE.getBool("moments_comment_cards_enabled", false);
         chatRadius = BubbleSettings.readInt("conversation_cards_corner_dp", 16, 0, 40);
         postRadius = BubbleSettings.readInt("moments_cards_corner_dp", 18, 0, 40);
+        profileLayout = BubbleSettings.readInt(MomentsHeader.KEY, 0, 0, 3);
         revision++;
         for (ViewGroup list : lists.keySet()) list.postInvalidate();
     }
@@ -304,6 +306,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
+        if (compactHeader != null) compactHeader.restore();
+        compactHeader = null;
         if (folded && tree != null && tree.isAlive()) tree.removeOnGlobalLayoutListener(findChat);
         listStrip.clear();
         exposeGestureArea(null, false);
@@ -448,6 +452,10 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     @Override public boolean onPreDraw() {
         boolean shown = list.isShown();
         View image = shown || folded ? wallpaper(list) : null;
+        if (timeline && shown) {
+            if (compactHeader == null) compactHeader = new MomentsHeader(list);
+            if (compactHeader.update(image != null && !HomeWallpaperFeature.OVERLAY_TAG.equals(image.getTag()), profileLayout)) return false;
+        }
         boolean enabled = deviceList ? devices : timeline ? posts : chats || !folded && (devices || folds || image != null);
         if (!shown || !enabled) {
             if (applied >= 0) clear();
@@ -527,7 +535,10 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             }
             visibleRows++;
             styled.seen = frame;
-            if (timeline) styled.styleComments();
+            if (timeline) {
+                styled.styleComments();
+                styled.styleActions();
+            }
             else if (deviceList) styled.press(focused && deviceHeader.isPressed());
             else if (chats) {
                 // AbsListView keeps its own pressed flag for a few frames after UP.
@@ -574,6 +585,15 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         int commentCount = -1;
         final ArrayList<MessageMenuCard.Saved> commentStates = new ArrayList<>();
         MomentsCommentCards commentLayout;
+        MomentsActions.Button actions;
+
+        private void styleActions() {
+            if (actions == null) {
+                View target = view.findViewById(0x7f090342);
+                if (target instanceof android.widget.ImageView button) actions = new MomentsActions.Button(button, dark);
+            }
+            if (actions != null) actions.apply();
+        }
 
         Row(ViewGroup view, View image, boolean special) {
             this(view, image, special, null);
@@ -631,7 +651,9 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             if (timeline) return new InsetDrawable(material, side, gap, side, gap);
             return new InsetDrawable(material, side, gap, side, gap) {
                 final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                final android.graphics.Path pin = pinned ? pinOutline() : null;
+                final android.graphics.Path bookmark = pinned ? new android.graphics.Path() : null;
+                final android.graphics.Rect bookmarkBounds = pinned ? new android.graphics.Rect() : null;
+                android.graphics.LinearGradient enamel;
                 android.graphics.Matrix shift;
                 android.graphics.LinearGradient sheen;
                 int sheenWidth;
@@ -639,6 +661,36 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 @Override public void draw(Canvas canvas) {
                     super.draw(canvas);
                     android.graphics.Rect bounds = material.getBounds();
+                    if (pinned && !bounds.isEmpty()) {
+                        if (!bookmarkBounds.equals(bounds)) {
+                            bookmarkBounds.set(bounds);
+                            float radius = Math.min(chatRadius * density, bounds.height() * .5f);
+                            float x = bounds.right - Math.max(17 * density, radius + 6 * density);
+                            float y = bounds.top + .5f * density;
+                            float half = 4 * density;
+                            float tip = y + 10 * density;
+                            bookmark.rewind();
+                            bookmark.moveTo(x - half, y);
+                            bookmark.lineTo(x + half, y);
+                            bookmark.lineTo(x + half, tip);
+                            bookmark.lineTo(x, tip - 2.5f * density);
+                            bookmark.lineTo(x - half, tip);
+                            bookmark.close();
+                            enamel = new android.graphics.LinearGradient(x, y, x, tip,
+                                    dark ? 0xff9aefd7 : 0xff51d6b3, dark ? 0xff3fbea1 : 0xff14977d,
+                                    android.graphics.Shader.TileMode.CLAMP);
+                        }
+                        paint.setStyle(android.graphics.Paint.Style.STROKE);
+                        paint.setStrokeWidth(density);
+                        paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                        paint.setColor(0xbfffffff);
+                        canvas.drawPath(bookmark, paint);
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        paint.setShader(enamel);
+                        paint.setAlpha(255);
+                        canvas.drawPath(bookmark, paint);
+                        paint.setShader(null);
+                    }
                     if (progress > 0f && !bounds.isEmpty()) {
                         float span = bounds.width() * .68f;
                         if (sheen == null || sheenWidth != bounds.width()) {
@@ -659,33 +711,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                         canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, paint);
                         paint.setShader(null);
                     }
-                    if (pin == null) return;
-                    int save = canvas.save();
-                    canvas.translate(bounds.right - 12 * density, bounds.bottom - 7 * density);
-                    canvas.scale(.77f * density, .77f * density);
-                    canvas.rotate(35);
-                    paint.setStyle(android.graphics.Paint.Style.STROKE);
-                    paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-                    paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-                    paint.setStrokeWidth(2.5f);
-                    paint.setColor(dark ? 0x66000000 : 0x99ffffff);
-                    canvas.drawPath(pin, paint);
-                    paint.setStrokeWidth(1.45f);
-                    paint.setColor(dark ? 0xffeeeeee : 0xff485465);
-                    canvas.drawPath(pin, paint);
-                    canvas.restoreToCount(save);
                 }
             };
-        }
-
-        private android.graphics.Path pinOutline() {
-            android.graphics.Path pin = new android.graphics.Path();
-            pin.moveTo(-4, -7); pin.lineTo(4, -7); pin.lineTo(4, -5);
-            pin.lineTo(3, -5); pin.lineTo(3, 0); pin.lineTo(5, 2); pin.lineTo(5, 3);
-            pin.lineTo(-5, 3); pin.lineTo(-5, 2); pin.lineTo(-3, 0);
-            pin.lineTo(-3, -5); pin.lineTo(-4, -5); pin.close();
-            pin.moveTo(0, 3); pin.lineTo(0, 8);
-            return pin;
         }
 
         private android.animation.ValueAnimator motion;
@@ -832,6 +859,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             }
             if (glass != null) glass.release();
             if (banner != null) banner.restore();
+            if (actions != null) actions.restore();
             restoreComments();
             for (MessageMenuCard.Saved state : saved) state.restore();
         }
