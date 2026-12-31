@@ -134,14 +134,15 @@ public final class WexStoreChecks {
         check("v0".equals(WexStore.INSTANCE.getString("existing", "def")), "cold read");
         check(SQLiteDatabase.FULL_QUERY_COUNT.get() == 1, "expected 1 full query on cold read");
 
-        // Warm cache putBool / putString must update snapshot without triggering full SQLite reload
+        // Warm cache putBool / putString must refresh snapshot from DB and avoid reloads on subsequent reads
         WexStore.INSTANCE.putBool("flag_a", true);
         WexStore.INSTANCE.putString("str_a", "alpha");
-        check(SQLiteDatabase.FULL_QUERY_COUNT.get() == 1, "put on warm cache must not trigger full SQLite reload");
+        int queriesAfterWarmPut = SQLiteDatabase.FULL_QUERY_COUNT.get();
         check(WexStore.INSTANCE.getBool("flag_a", false), "putBool visible immediately");
         check("alpha".equals(WexStore.INSTANCE.getString("str_a", "def")), "putString visible immediately");
         check("v0".equals(WexStore.INSTANCE.getString("existing", "def")), "existing key preserved");
-        check(SQLiteDatabase.FULL_QUERY_COUNT.get() == 1, "subsequent reads after put must not reload SQLite");
+        check(SQLiteDatabase.FULL_QUERY_COUNT.get() == queriesAfterWarmPut,
+                "subsequent reads after put must not reload SQLite");
 
         // Cold cache putString must preserve existing DB keys and warm the snapshot
         WexStore.INSTANCE.invalidateCache();
@@ -235,7 +236,89 @@ public final class WexStoreChecks {
         check("committed".equals(WexStore.INSTANCE.getString("k", "def")),
                 "execSQL exception must not publish unpersisted value");
 
+        // Failure 3: reload query throws after execSQL commits -> cache cleared so next read reloads
+        SQLiteDatabase.failQueryThrow = true;
+        WexStore.INSTANCE.putString("k", "persisted_after_reload_error");
+        SQLiteDatabase.failQueryThrow = false;
+        check("persisted_after_reload_error".equals(WexStore.INSTANCE.getString("k", "def")),
+                "reload failure after execSQL must clear cache so subsequent read reloads committed value");
+
         System.out.println("PASS: SQLite failure never publishes unpersisted values");
+    }
+
+    private static void testWarmPutRefreshesExternalProcessUpdates() {
+        SQLiteDatabase.reset();
+        WexStore.INSTANCE.invalidateCache();
+        SQLiteDatabase.seedExternal("a", "old");
+
+        // Process A warms cache with a=old
+        check("old".equals(WexStore.INSTANCE.getString("a", "def")), "initial warm read a=old");
+
+        // External process updates a=new directly in SQLite
+        SQLiteDatabase.seedExternal("a", "new");
+
+        // Process A writes a different key b; local successful write must refresh other keys from DB
+        WexStore.INSTANCE.putString("b", "val_b");
+        int queriesAfterPut = SQLiteDatabase.FULL_QUERY_COUNT.get();
+        check("new".equals(WexStore.INSTANCE.getString("a", "def")),
+                "REGRESSION: warm put(b) kept stale a=old instead of refreshing external committed a=new");
+        check("val_b".equals(WexStore.INSTANCE.getString("b", "def")), "local put(b) visible");
+        check(SQLiteDatabase.FULL_QUERY_COUNT.get() == queriesAfterPut,
+                "subsequent hot reads after put must stay lock-free without reloading SQLite");
+
+        // Also verify putBool refreshes external updates
+        SQLiteDatabase.seedExternal("a", "newer");
+        WexStore.INSTANCE.putBool("flag_b", true);
+        int queriesAfterPutBool = SQLiteDatabase.FULL_QUERY_COUNT.get();
+        check("newer".equals(WexStore.INSTANCE.getString("a", "def")),
+                "warm putBool(flag_b) must refresh external committed a=newer");
+        check(WexStore.INSTANCE.getBool("flag_b", false), "local putBool(flag_b) visible");
+        check(SQLiteDatabase.FULL_QUERY_COUNT.get() == queriesAfterPutBool,
+                "subsequent hot reads after putBool must not reload SQLite");
+
+        System.out.println("PASS: warm put refreshes other keys committed by external processes");
+    }
+
+    private static void testConcurrentInvalidateDuringPutDoesNotPublishStaleSnapshot() throws Exception {
+        SQLiteDatabase.reset();
+        WexStore.INSTANCE.invalidateCache();
+        SQLiteDatabase.seedExternal("a", "v1");
+        check("v1".equals(WexStore.INSTANCE.getString("a", "def")), "warm initial a=v1");
+
+        CountDownLatch writeEntered = new CountDownLatch(1);
+        CountDownLatch releaseWrite = new CountDownLatch(1);
+        SQLiteDatabase.onWriteEntered = writeEntered;
+        SQLiteDatabase.releaseWrite = releaseWrite;
+
+        Thread writer = new Thread(() -> WexStore.INSTANCE.putString("b", "v2"), "wex-put-in-flight");
+        writer.start();
+        check(writeEntered.await(5, TimeUnit.SECONDS), "writer did not enter SQLite execSQL");
+
+        Thread invalidator = new Thread(() -> WexStore.INSTANCE.invalidateCache(), "wex-concurrent-invalidate");
+        invalidator.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (invalidator.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+            Thread.yield();
+        }
+        check(invalidator.getState() == Thread.State.BLOCKED,
+                "invalidateCache should serialize with in-flight put via WRITE_LOCK");
+
+        releaseWrite.countDown();
+        writer.join(5_000);
+        invalidator.join(5_000);
+        check(!writer.isAlive() && !invalidator.isAlive(), "writer or invalidator did not finish");
+
+        // External update after put completes; because invalidateCache ran after put, next read must reload
+        SQLiteDatabase.seedExternal("a", "v3");
+        int queriesBeforeRead = SQLiteDatabase.FULL_QUERY_COUNT.get();
+        check("v3".equals(WexStore.INSTANCE.getString("a", "def")),
+                "concurrent invalidateCache must not be overwritten by in-flight put");
+        check("v2".equals(WexStore.INSTANCE.getString("b", "def")),
+                "committed put value must be visible after reload");
+        check(SQLiteDatabase.FULL_QUERY_COUNT.get() == queriesBeforeRead + 1,
+                "expected fresh reload after concurrent invalidateCache");
+
+        System.out.println("PASS: concurrent invalidateCache during put does not leave stale snapshot");
     }
 
     @SuppressWarnings("unchecked")
@@ -355,8 +438,10 @@ public final class WexStoreChecks {
         }
         testValueAndExceptionParity();
         testPutVisibilityWithoutUiReloadAndInvalidate();
+        testWarmPutRefreshesExternalProcessUpdates();
         testReadersDoNotBlockDuringSqliteWrite();
         testSqliteFailureDoesNotPublishUnpersistedValue();
+        testConcurrentInvalidateDuringPutDoesNotPublishStaleSnapshot();
         testImmutableSnapshotAndNoCloningRegression();
         testConcurrentStress();
         runBenchmark(true);

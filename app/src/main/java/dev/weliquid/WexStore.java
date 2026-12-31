@@ -88,14 +88,7 @@ public final class WexStore {
                     try {
                         db.execSQL("INSERT OR REPLACE INTO config (key,value) VALUES (?,?)",
                                 new String[]{key, value});
-                        Map<String, String> current = cache;
-                        if (current != null) {
-                            LinkedHashMap<String, String> updated = new LinkedHashMap<>(current);
-                            updated.put(key, value);
-                            cache = Collections.unmodifiableMap(updated);
-                        } else {
-                            cache = loadFromDb(db);
-                        }
+                        cache = loadFromDb(db);
                     } finally {
                         db.close();
                     }
