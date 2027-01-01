@@ -2,6 +2,14 @@
 from notification_template_checks import ROOT, SOURCES, main
 
 SOURCES.update({
+    "com/tencent/mm/pointers/PString.java": "package com.tencent.mm.pointers; public class PString { public String value; }",
+    "com/tencent/mm/pointers/PInt.java": "package com.tencent.mm.pointers; public class PInt {}",
+    "qm/a0.java": """package qm;
+import com.tencent.mm.pointers.*;
+public class a0 {
+    public static String m(String unused,int flag,String room,String message,int type,android.content.Context context,
+                           PString body,PString sender,PInt n,boolean a,boolean b,String s,int i,boolean c){return null;}
+}""",
     "android/os/Bundle.java": """package android.os;
 public class Bundle {
     public final java.util.Map<String,Object> values = new java.util.HashMap<>();
@@ -10,6 +18,10 @@ public class Bundle {
     public Bundle getBundle(String key) { return (Bundle)values.get(key); }
     public void putAll(Bundle other) { values.putAll(other.values); }
     public void putString(String key,String value) { values.put(key,value); }
+    public void putStringArray(String key,String[] value) { values.put(key,value); }
+    public void putLongArray(String key,long[] value) { values.put(key,value); }
+    public String[] getStringArray(String key) { return (String[])values.get(key); }
+    public long[] getLongArray(String key) { return (long[])values.get(key); }
     public CharSequence getCharSequence(String key) { return (CharSequence)values.get(key); }
     public long getLong(String key) { return (Long)values.getOrDefault(key,0L); }
     public <T> T getParcelable(String key,Class<T> type) { return type.cast(values.get(key)); }
@@ -24,13 +36,59 @@ public class Handler {
 }""",
     "android/content/Context.java": """package android.content;
 public class Context {
+    public String getPackageName(){return "com.tencent.mm";}
+    public int checkSelfPermission(String key){return 0;}
     public final android.media.AudioManager audio = new android.media.AudioManager();
     public final android.app.NotificationManager manager = new android.app.NotificationManager();
     public <T> T getSystemService(Class<T> type) { return type.cast(type==android.media.AudioManager.class ? audio : manager); }
 }""",
     "android/media/AudioManager.java": """package android.media;
 public class AudioManager { public int mode; public int getMode() { return mode; } }""",
-    "android/graphics/drawable/Icon.java": "package android.graphics.drawable; public class Icon {}",
+    "android/content/Intent.java": """package android.content;
+public class Intent {
+    public final android.os.Bundle extras=new android.os.Bundle();
+    public String id,pkg;
+    public Intent(String action){}
+    public Intent setPackage(String name){pkg=name;return this;}
+    public Intent setIdentifier(String token){id=token;return this;}
+    public Intent putExtra(String key,String value){extras.putString(key,value);return this;}
+}""",
+    "android/app/PendingIntent.java": """package android.app;
+public class PendingIntent {
+    public android.content.Intent intent; public int flags;
+    public static PendingIntent getBroadcast(android.content.Context c,int code,android.content.Intent intent,int flags){
+        PendingIntent send=new PendingIntent();send.intent=intent;send.flags=flags;return send;
+    }
+}""",
+    "android/app/RemoteInput.java": """package android.app;
+public class RemoteInput {
+    String key;
+    public RemoteInput(String s){key=s;}
+    public String getResultKey(){return key;}
+    public static class Builder {
+        String key;
+        public Builder(String s){key=s;}
+        public Builder setLabel(CharSequence s){return this;}
+        public RemoteInput build(){return new RemoteInput(key);}
+    }
+}""",
+    "dev/weliquid/feature/HostDatabaseBridge.java": """package dev.weliquid.feature;
+public class HostDatabaseBridge {
+    public static boolean currentCapture(){return true;}
+    public static long captureVersion(){return 8L;}
+}""",
+    "dev/weliquid/feature/SelfProfile.java": """package dev.weliquid.feature;
+public class SelfProfile {
+    public static String account="one";
+    public static String accountFromPreferences(){return account;}
+}""",
+    "android/graphics/drawable/Icon.java": """package android.graphics.drawable;
+public class Icon {
+    public static final int TYPE_RESOURCE=2;
+    public int type=1;
+    public int getType(){return type;}
+    public static Icon createWithResource(android.content.Context c,int resource){return new Icon();}
+}""",
     "android/net/Uri.java": "package android.net; public class Uri {}",
     "android/app/Person.java": """package android.app;
 public class Person {
@@ -56,7 +114,23 @@ public class Notification implements Cloneable {
     public long when=100;
     public android.widget.RemoteViews contentView,bigContentView;
     public MessagingStyle style;
-    public android.graphics.drawable.Icon getLargeIcon() { return null; }
+    public boolean silent;
+    public Action[] actions;
+    public static class Action {
+        public PendingIntent send;public RemoteInput[] inputs;public boolean locked;
+        public RemoteInput[] getRemoteInputs(){return inputs;}
+        public static class Builder {
+            Action a=new Action();
+            public Builder(android.graphics.drawable.Icon icon,CharSequence title,PendingIntent send){a.send=send;}
+            public Builder setSemanticAction(int value){return this;}
+            public Builder setAuthenticationRequired(boolean value){a.locked=value;return this;}
+            public Builder setAllowGeneratedReplies(boolean value){return this;}
+            public Builder addRemoteInput(RemoteInput input){a.inputs=new RemoteInput[]{input};return this;}
+            public Action build(){return a;}
+        }
+    }
+    public android.graphics.drawable.Icon icon;
+    public android.graphics.drawable.Icon getLargeIcon() { return icon; }
     public Notification clone() {
         try { Notification n=(Notification)super.clone(); n.extras=new Bundle(); n.extras.values.putAll(extras.values); return n; }
         catch(CloneNotSupportedException error) { throw new AssertionError(error); }
@@ -66,6 +140,11 @@ public class Notification implements Cloneable {
         public Builder(Notification value) { n=value; }
         public static Builder recoverBuilder(android.content.Context c,Notification value) { return new Builder(value); }
         public Builder setStyle(Style value) { n.style=(MessagingStyle)value; return this; }
+        public Style getStyle(){return n.style;}
+        public Builder setContentTitle(CharSequence title){n.extras.values.put(EXTRA_TITLE,title);return this;}
+        public Builder setLargeIcon(android.graphics.drawable.Icon value){n.icon=value;return this;}
+        public Builder setOnlyAlertOnce(boolean value){n.silent=value;return this;}
+        public Builder setActions(Action... actions){n.actions=actions;return this;}
         public Notification build() {
             Bundle[] rows=new Bundle[n.style.messages.size()];
             for(int i=0;i<rows.length;i++) {
@@ -80,7 +159,10 @@ public class Notification implements Cloneable {
     public static class MessagingStyle extends Style {
         final java.util.List<Message> messages=new java.util.ArrayList<>();
         public MessagingStyle(Person user) {}
-        public MessagingStyle setGroupConversation(boolean value) { return this; }
+        boolean group;
+        public MessagingStyle setGroupConversation(boolean value) { group=value;return this; }
+        public boolean isGroupConversation(){return group;}
+        public java.util.List<Message> getHistoricMessages(){return java.util.Collections.emptyList();}
         public MessagingStyle setConversationTitle(CharSequence value) { return this; }
         public MessagingStyle addMessage(Message m) { messages.add(m); return this; }
         public MessagingStyle addMessage(CharSequence t,long time,Person p) { return addMessage(new Message(t,time,p)); }
@@ -101,6 +183,8 @@ public class Notification implements Cloneable {
 }""",
     "android/app/NotificationManager.java": """package android.app;
 public class NotificationManager {
+    public Notification posted;
+    public void notify(String tag,int id,Notification item){posted=item;}
     public android.service.notification.StatusBarNotification[] active={};
     public android.service.notification.StatusBarNotification[] getActiveNotifications() { return active; }
 }""",
@@ -207,6 +291,158 @@ public class NotificationTemplateChecks {
         var another=groupMessage("wxid_c","Alice","sixth",105);
         check(another.style.getMessages().get(5).getSenderPerson().getIcon()==null,"same nickname distinct member");
     }
+    static void groupPreviews() throws Throwable {
+        reset(); set("enabled",true);
+        set("host",NotificationTemplateChecks.class.getClassLoader());
+        XposedBridge.hooks.clear();
+        var capture=type.getDeclaredMethod("captureGroupPreview");
+        capture.setAccessible(true);capture.invoke(instance);
+        var hook=XposedBridge.hooks.values().iterator().next();
+        var source=Class.forName(type.getName()+"$Incoming").getDeclaredConstructor(String.class,String.class);
+        source.setAccessible(true);
+        ThreadLocal<Object> incoming=new ThreadLocal<>();set("incoming",incoming);
+        var actual=new android.graphics.drawable.Icon();
+        var cache=new LinkedHashMap<String,android.graphics.drawable.Icon>();
+        cache.put("wxid_a",actual);set("icons",cache);set("avatarAccount","one");
+        String room="1@chatroom",mask="成员甲[表情]",real="成员甲"+new String(Character.toChars(0x1f431));
+        var id=new com.tencent.mm.pointers.PString();
+        id.value="wxid_a";
+        var p=new XC_MethodHook.MethodHookParam();
+        p.args=new Object[]{null,0,room,"",47,context,null,id};
+        p.setResult(real+": [图片]");
+        incoming.set(source.newInstance(room,null));
+        hook.afterHookedMethod(p);
+        var first=groupMessage(null,mask,"[图片]",100);
+        incoming.remove();
+        var sender=first.style.getMessages().get(0).getSenderPerson();
+        check("wxid_a".equals(sender.getKey()) && real.contentEquals(sender.getName()),"resolved group identity and Unicode name before host substitution");
+        groupMessage("wxid_a",mask,"测试消息",101);
+        groupMessage(null,mask,"[动画表情]",102);
+        groupMessage("wxid_b","乙","second",103);
+        var rows=groupMessage("wxid_c","丙","third",104).style.getMessages();
+        check(rows.size()==5,"preserve image, text and sticker followed by two other senders");
+        for(int i=0;i<3;i++){
+            var s=rows.get(i).getSenderPerson();
+            check(real.contentEquals(s.getName()) && "wxid_a".equals(s.getKey()) && s.getIcon()==actual,
+                    "one visual group and original avatar across media "+i);
+        }
+        check("wxid_b".equals(rows.get(3).getSenderPerson().getKey()) && "wxid_c".equals(rows.get(4).getSenderPerson().getKey()),"following members distinct");
+        check("[动画表情]".contentEquals(rows.get(2).getText()),"only the nickname is restored");
+        var collision=groupMessage("wxid_d",real,"other member",105).style.getMessages();
+        check(collision.get(2).getSenderPerson().getKey()==null,"later duplicate name revokes provisional association");
+        check(collision.get(5).getSenderPerson().getIcon()==null,"same display does not steal icon");
+        reset();
+        groupMessage("wxid_a","同名","one",200);
+        groupMessage("wxid_b","同名","two",201);
+        check(groupMessage(null,"同名","[表情]",202).style.getMessages().get(2).getSenderPerson().getKey()==null,
+                "ambiguous nickname never attributed");
+        reset();
+        groupMessage("wxid_a","A","one",300);
+        check(groupMessage(null,"A","text",301).style.getMessages().get(1).getSenderPerson().getKey()==null,"unknown text not attributed");
+        groupMessage("wxid_a","A","one",302);
+        check(groupMessage(null,"A","[动画表情]",90303).style.getMessages().get(3).getSenderPerson().getKey()==null,"stale media not attributed");
+        reset();
+        groupMessage("wxid_a","A","[动画表情]",400);
+        var folded=groupMessage("wxid_a","A","[动画表情] 开心",401);
+        check(count(folded)==1 && "2 个表情 · 开心".contentEquals(folded.style.getMessages().get(0).getText()),"fold adjacent same member stickers");
+        var again=groupMessage("wxid_a","A","[动画表情] 开心",401);
+        check(count(again)==1 && again.style.getMessages().get(0).getText().toString().startsWith("2 个"),"group repost is idempotent");
+        check(count(groupMessage("wxid_b","A","[动画表情]",402))==2,"never fold different user IDs");
+        reset();set("incoming",incoming);
+        incoming.set(source.newInstance(room,"wxid_other"));hook.afterHookedMethod(p);
+        var other=groupMessage(null,mask,"demo",500).style.getMessages().get(0).getSenderPerson();
+        check("wxid_other".equals(other.getKey()) && mask.contentEquals(other.getName()),"a conflicting native preview does not replace verified metadata");
+        p.args[2]="2@chatroom";incoming.set(source.newInstance(room,null));hook.afterHookedMethod(p);
+        check(groupMessage(null,mask,"demo",501).style.getMessages().get(1).getSenderPerson().getKey()==null,"different room ignored");
+    }
+    static void failedReply()throws Exception {
+        reset();set("enabled",true);
+        var routeClass=Class.forName("dev.weliquid.feature.ReplyRoute");
+        var ctor=routeClass.getDeclaredConstructor(String.class,String.class,long.class);ctor.setAccessible(true);
+        var route=ctor.newInstance("one","1@chatroom",8L);
+        var retry=type.getDeclaredMethod("resetFailedReply",String.class,routeClass);retry.setAccessible(true);
+        var original=groupMessage("wxid_a","Alice","text",100);
+        var other=new Notification.Action();var consumed=new Notification.Action();
+        consumed.inputs=new RemoteInput[]{new RemoteInput("dev.weliquid.REPLY.text")};
+        original.actions=new Notification.Action[]{other,consumed};
+        retry.invoke(null,"token",route);
+        var posted=context.manager.posted;
+        check(posted!=null && posted.silent && posted.actions[0]==other,"failed reply silently restores only module action");
+        var action=posted.actions[1];
+        check(action!=consumed && action.locked && original.actions[1]==consumed,"fresh action remains authenticated, original untouched");
+        check("1@chatroom".equals(action.send.intent.extras.getString("dev.weliquid.REPLY.talker"))
+                && "one".equals(action.send.intent.extras.getString("dev.weliquid.REPLY.account"))
+                && "token".equals(action.send.intent.id) && "com.tencent.mm".equals(action.send.intent.pkg),
+                "retry stays bound to group, not the visual member");
+        context.manager.posted=null;
+        retry.invoke(null,"old",route);
+        check(context.manager.posted==null,"replaced post untouched");
+        retry.invoke(null,"token",ctor.newInstance("one","different",8L));
+        check(context.manager.posted==null,"unrelated recipient untouched");
+        retry.invoke(null,"token",ctor.newInstance("one","1@chatroom",7L));
+        check(context.manager.posted==null,"changed session untouched");
+        context.manager.active=new StatusBarNotification[0];retry.invoke(null,"token",route);
+        check(context.manager.posted==null,"no resurrection after dismissal");
+    }
+    static void privateAvatarAndStickers() throws Throwable {
+        reset();
+        set("enabled",true);
+        var cache=new LinkedHashMap<String,android.graphics.drawable.Icon>();
+        set("icons",cache); set("avatarAccount","one");
+        android.os.Handler.scheduled=0;
+        String[] bodies={"[动画表情]","[动画表情] 冲呀","[动画表情] 快乐","[动画表情]"};
+        Notification latest=null;
+        for(int i=0;i<bodies.length;i++){
+            Notification n=original(bodies[i],100+i);
+            n.extras.putString(Notification.EXTRA_TITLE,"联系人甲[表情]");
+            latest=convert(n,"alice");
+            active(latest,1);
+        }
+        check(android.os.Handler.scheduled>0,"cold private avatar schedules a lookup");
+        check("联系人甲".contentEquals(latest.extras.getCharSequence(Notification.EXTRA_TITLE)),"separate sticker tag from contact");
+        check(count(latest)==1 && "4 个表情 · 冲呀、快乐".contentEquals(latest.style.getMessages().get(0).getText()),
+              "private sticker burst is concise and retains captions");
+        var duplicate=original(bodies[3],103);
+        duplicate.extras.putString(Notification.EXTRA_TITLE,"联系人甲[表情]");
+        check(convert(duplicate,"alice").style.getMessages().get(0).getText().toString().startsWith("4 个"),"no double count on repost");
+        var photo=new android.graphics.drawable.Icon();cache.put("alice",photo);
+        Method refresh=type.getDeclaredMethod("refreshMemberIcons",String.class,String.class,String.class,int.class);
+        refresh.setAccessible(true);
+        refresh.invoke(instance,"one","alice","bob",0);
+        check(context.manager.posted==null,"wrong contact cannot refresh");
+        dev.weliquid.feature.SelfProfile.account="two";
+        refresh.invoke(instance,"one","alice","alice",0);
+        check(context.manager.posted==null,"account switch discards late result");
+        dev.weliquid.feature.SelfProfile.account="one";
+        refresh.invoke(instance,"one","alice","alice",0);
+        var posted=context.manager.posted;
+        check(posted!=null && posted.silent && posted.getLargeIcon()==photo,"private avatar silently refreshes collapsed view");
+        var sender=posted.style.getMessages().get(0).getSenderPerson();
+        check(sender.getIcon()==photo && sender.getName().toString().equals("联系人甲"),"expanded row receives same avatar and clean name");
+        check("alice".equals(posted.style.getMessages().get(0).getExtras().getString("dev.weliquid.REPLY.member")),
+              "private sender participates in SystemUI recycled-row updates");
+        active(posted,1);
+        var text=convert(original("hello",104),"alice");
+        check(count(text)==2 && text.getLargeIcon()==photo && text.style.getMessages().get(1).getSenderPerson().getIcon()==photo,
+              "warm contact icon and ordinary message after sticker summary");
+        active(text,1);
+        check(count(convert(original("[动画表情]",105),"alice"))==3,"ordinary text separates bursts");
+        check(convert(original("same nickname",106),"bob").getLargeIcon()==null,"contact isolation");
+        context.manager.posted=null;
+        context.manager.active=new StatusBarNotification[0];
+        refresh.invoke(instance,"one","alice","alice",0);
+        check(context.manager.posted==null,"dismissal does not recreate notification");
+        reset();
+        var nativePhoto=original("hello",110);
+        nativePhoto.icon=photo;
+        check(convert(nativePhoto,"alice").getLargeIcon()==photo,"preserve original contact bitmap");
+        var plain=original("ordinary text",111);
+        plain.extras.putString(Notification.EXTRA_TITLE,"联系人甲[表情]");
+        check("联系人甲[表情]".contentEquals(convert(plain,"alice").extras.getCharSequence(Notification.EXTRA_TITLE)),
+              "literal nickname preserved for plain messages");
+        groupMessage("wxid_a","Alice",bodies[0],201);
+        check(count(groupMessage("wxid_b","Bob",bodies[1],202))==2,"group members are not folded together");
+    }
     public static void main(String[] args)throws Throwable {
         Field field=sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); field.setAccessible(true);
         type=Class.forName("dev.weliquid.feature.NotificationReply"); instance=((sun.misc.Unsafe)field.get(null)).allocateInstance(type);
@@ -244,6 +480,9 @@ public class NotificationTemplateChecks {
             check(convert.invoke(instance,prepared,custom,"one","alice","tag",1)==prepared,"native custom view preserved "+mode);
         }
         avatarBurst();
+        privateAvatarAndStickers();
+        groupPreviews();
+        failedReply();
         System.out.println("PASS notification history and member handoff ("+checks+" assertions)");
     }
 }""",

@@ -14,6 +14,11 @@ public final class NotificationMemberChecks {
         expect(null, "1@chatroom", null, "Alice: hello");
         expect(null, "friend", "wxid_stranger", "Alice:\nhello");
         expect(null, null, null, null);
-        System.out.println("PASS notification member identity: 8 cases including nickname collision and nonfriend/media messages");
+        expect("wxid_valid", "1@chatroom", "0", "wxid_valid:\n[sticker]");
+        expect("wxid_valid", "1@chatroom", "2@chatroom", "wxid_valid:\n[picture]");
+        expect(null, "1@chatroom", "Alice Smith", "Alice Smith: hello");
+        expect(null, "1@chatroom", "null", "a: hello");
+        expect(null, "1@chatroom", null, "2@chatroom:\nhello");
+        System.out.println("PASS notification member identity: raw, media, room and nickname isolation");
     }
 }
