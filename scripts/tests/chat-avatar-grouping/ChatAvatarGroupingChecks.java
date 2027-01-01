@@ -25,6 +25,10 @@ public final class ChatAvatarGroupingChecks {
         final View bubble;
 
         Row(Context context, int position) {
+            this(context, position, new View(context));
+        }
+
+        Row(Context context, int position, View surface) {
             super(context);
             avatar = new ImageView(context) {
                 @Override public int getVisibility() { avatarReads++; return super.getVisibility(); }
@@ -42,7 +46,7 @@ public final class ChatAvatarGroupingChecks {
             slot.setId(0x7f090f43);
             body.addView(content);
             body.addView(slot);
-            bubble = new View(context);
+            bubble = surface;
             bubble.setId(0x7f090f5b);
             content.addView(bubble);
             slot.addView(avatar);
@@ -70,6 +74,10 @@ public final class ChatAvatarGroupingChecks {
     public static void main(String[] args) throws Throwable {
         ChatAvatarGrouping.init(ChatAvatarGroupingChecks.class.getClassLoader());
         sendMotion();
+        composerMorph();
+        recallBeforeReplacement();
+        recallParticles();
+        recallMedia();
         sendingMeasuresFinalGeometry();
         mediaPlaceholderAlignment();
         nativeVoiceGeometry();
@@ -403,6 +411,420 @@ public final class ChatAvatarGroupingChecks {
         ChatAvatarGrouping.refresh();
         android.animation.ValueAnimator.enabled = false;
     }
+    private static void composerMorph() throws Throwable {
+        android.animation.ValueAnimator.enabled = true;
+        FloatingChatFooterFeature.visible = true;
+        Context context = new Context();
+        ChattingRecyclerView list = new ChattingRecyclerView(context);
+        list.layout(0,0,360,740);
+        list.screenX = 10;
+        list.screenY = 40;
+        r0 adapter = new r0();
+        adapter.items.add(new e9("contact",1,1,System.currentTimeMillis(),"",""));
+        list.addView(new Row(context,0));
+        list.setAdapter(adapter);
+        draw(list);
+        Row row = new Row(context,1,new com.tencent.mm.ui.widget.MMNeat7extView(context));
+        row.layout(0,480,360,540);
+        row.bubble.layout(0,0,90,42);
+        row.bubble.screenX = 224;
+        row.bubble.screenY = 530;
+        list.addView(row);
+        adapter.items.add(new e9("contact",1,1,System.currentTimeMillis()+1,"",""));
+        adapter.y(row.holder,1,List.of());
+        draw(list);
+        var overlay = list.getOverlay();
+        check(overlay.size()==1 && row.getAnimation()==null && row.bubble.getTransitionAlpha()==0
+                && row.avatar.getTransitionAlpha()==1 && row.getAlpha()==1, "only the outgoing bubble leaves the row");
+        var clock = android.animation.ValueAnimator.last;
+        var copy = overlay.get(0);
+        check(copy.getBounds().left==59 && copy.getBounds().top==599 && copy.getBounds().right==301,
+                "origin uses window offsets and input width");
+        var canvas = new android.graphics.Canvas();
+        copy.draw(canvas);
+        check(canvas.drawnNodes.size()==1 && canvas.drawnPaths==1 && canvas.drawnNodes.get(0).name.endsWith("-text"),
+                "opening frame contains only one shell and the host's text");
+        clock.frame(.25f);
+        int left = copy.getBounds().left;
+        check(left>59 && left<213 && copy.getBounds().top<599 && copy.getBounds().width()<242,
+                "bubble moves up while narrowing");
+        adapter.y(row.holder,1,List.of("status"));
+        draw(list);
+        check(overlay.size()==1 && overlay.get(0)==copy, "status does not restart the flight");
+        row.bubble.screenY -= 40;
+        clock.frame(.99f);
+        copy.draw(canvas);
+        check(canvas.drawnNodes.size()==2 && canvas.drawnNodes.get(1).name.equals("WeLiquid-send"),
+                "final frame hands off the unmodified native bubble");
+        check(Math.abs(copy.getBounds().left-213)<=1 && Math.abs(copy.getBounds().top-449)<=1,
+                "end follows the new keyboard and tail position");
+        clock.frame(1f);
+        check(overlay.isEmpty() && row.bubble.getTransitionAlpha()==1 && !canvas.drawnNodes.get(0).hasDisplayList(),
+                "hand-off restores the destination and releases its recording");
+        ChatSendMotion.play(row,70,row.bubble);
+        ChatSendMotion.clearIfReused(row,71);
+        check(overlay.isEmpty() && row.bubble.getTransitionAlpha()==1, "recycle cancels before binding new content");
+        ChatSendMotion.play(row,72,row.bubble);
+        row.bubble.dispatchDetach();
+        check(overlay.isEmpty() && row.bubble.getTransitionAlpha()==1, "detaching also cancels");
+        row.bubble.dispatchAttach();
+        row.bubble.throwOnDraw = true;
+        ChatSendMotion.play(row,73,row.bubble);
+        check(row.getAnimation() instanceof ChatSendMotion && overlay.isEmpty() && row.bubble.getTransitionAlpha()==1,
+                "unsafe snapshot falls back without hiding native content");
+        list.dispatchDetach();
+        FloatingChatFooterFeature.visible = false;
+        android.animation.ValueAnimator.enabled = false;
+    }
+
+    private static void recallBeforeReplacement() throws Throwable {
+        android.animation.ValueAnimator.enabled=true;
+        Context context=new Context();
+        ChattingRecyclerView list=new ChattingRecyclerView(context);
+        list.layout(0,0,360,750);
+        Row row=new Row(context,0,new com.tencent.mm.ui.widget.MMNeat7extView(context));
+        row.layout(0,200,360,264);
+        row.size(46,64,0x7f090f5b);
+        list.addView(row);
+        r0 adapter=new r0();
+        e9 original=new e9("room",1,1,223,"","text");
+        e9 folded=new e9("room",1,0x11002712,223,"","<sysmsg/>");
+        adapter.items.add(original);
+        list.setAdapter(adapter);
+        adapter.y(row.holder,0,List.of());
+        draw(list);
+        var overlay=list.getOverlay();
+        com.tencent.mm.modelsimple.d1.J(null,null,original,null);
+        com.tencent.mm.modelsimple.d1.J(null,null,new e9("other",1,0x11002712,223,"",""),null);
+        com.tencent.mm.modelsimple.d1.J(null,null,new e9("room",1,0x11002712,224,"",""),null);
+        check(overlay.isEmpty(),"ignore unchanged type, other conversations and other messages");
+        row.holder.position=-1;
+        com.tencent.mm.modelsimple.d1.J(null,null,folded,null);
+        check(overlay.size()==1 && adapter.items.get(0)==original,
+                "capture while original pixels still exist, without a position or localized notice");
+        row.holder.position=0;
+        com.tencent.mm.modelsimple.d1.J(null,null,folded,null);
+        adapter.items.set(0,folded);
+        list.onMeasure(360,750);
+        adapter.y(row.holder,0,List.of());
+        check(overlay.size()==1,"notice callback and subsequent bind share a single animation");
+        android.animation.ValueAnimator.last.frame(1);
+        var action = new com.tencent.mm.ui.chatting.component.dk();
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        action.l0(original,null,false,false);
+        check(overlay.isEmpty() && row.bubble.getTransitionAlpha()==1, "request alone leaves the bubble intact");
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try { com.tencent.mm.modelsimple.d1.J(null,null,folded,null); }
+            catch(Throwable t) { throw new AssertionError(t); }
+        });
+        adapter.onViewRecycled(row.holder);
+        adapter.items.set(0,folded);
+        adapter.y(row.holder,0,List.of());
+        row.bubble.throwOnDraw=true;
+        com.tencent.mm.modelsimple.d1.J(null,null,new e9("other",1,0x11002712,223,"",""),null);
+        check(overlay.isEmpty(),"different chat cannot start the pending animation");
+        android.os.Handler.drain();
+        check(overlay.size()==1,"recycle before main-thread delivery uses the original recording");
+        android.animation.ValueAnimator.last.frame(1);
+        row.bubble.throwOnDraw=false;
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        action.l0(original,null,false,false);
+        android.os.Handler.expire();
+        check(!ChatRecallParticles.playPrepared("room",223) && overlay.isEmpty(),"unused capture expires silently");
+        action.l0(original,null,false,false);
+        list.dispatchDetach();
+        check(!ChatRecallParticles.playPrepared("room",223),"detach drops the pending recording");
+        list.dispatchAttach();
+        for(e9 notice:List.of(folded,new e9("room",1,0x10002712,223,"",""),
+                new e9("room",1,10002,223,"","<sysmsg><invokeMessage>...</invokeMessage></sysmsg>"))) {
+            adapter.items.set(0,original);
+            adapter.y(row.holder,0,List.of());
+            adapter.items.set(0,notice);
+            list.onMeasure(360,750);
+            check(overlay.size()==1,"structured replacement works without the outgoing callback");
+            android.animation.ValueAnimator.last.frame(1);
+        }
+        list.dispatchDetach();
+        android.animation.ValueAnimator.enabled=false;
+    }
+
+    private static void recallParticles() throws Throwable {
+        android.animation.ValueAnimator.enabled = true;
+        Context context = new Context();
+        ChattingRecyclerView list = new ChattingRecyclerView(context);
+        list.layout(0,0,360,760);
+        Row row = new Row(context,0);
+        row.layout(0,220,360,382);
+        row.size(148,162,0x7f090f5b);
+        row.bubble.screenX=80;
+        row.bubble.screenY=225;
+        list.addView(row);
+        r0 adapter = new r0();
+        e9 original = new e9("room",1,1,101,"","hello");
+        e9 recalled = new e9("room",1,10000,101,"","你撤回了一条消息");
+        adapter.items.add(recalled);
+        list.setAdapter(adapter);
+        var overlay = list.getOverlay();
+        adapter.y(row.holder,0,List.of());
+        draw(list);
+        check(overlay.isEmpty(),"no replay when opening a historical notice");
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        draw(list);
+        adapter.y(row.holder,0,List.of("status"));
+        check(overlay.isEmpty(),"a status update or retained message keeps the original bubble");
+        adapter.items.set(0,recalled);
+        list.onMeasure(360,760);
+        check(overlay.size()==1 && row.bubble.getTransitionAlpha()==1, "measure captures a visible recall without hiding the replacement");
+        var effect = overlay.get(0);
+        var clock = android.animation.ValueAnimator.last;
+        var canvas = new android.graphics.Canvas();
+        effect.draw(canvas);
+        check(canvas.drawnNodes.size()==1 && canvas.drawnNodes.get(0).cached, "first frame replays one cached original");
+        var source = canvas.drawnNodes.get(0);
+        var dust = android.graphics.RuntimeShader.dust;
+        check(dust!=null && dust.timing.width*dust.timing.height<=480,"shared timing texture is bounded");
+        adapter.y(row.holder,0,List.of());
+        adapter.onViewRecycled(row.holder);
+        check(overlay.size()==1 && overlay.get(0)==effect, "holder replacement does not duplicate or stop the flight");
+        canvas.drawnNodes.clear();
+        clock.frame(.09f);
+        effect.draw(canvas);
+        check(canvas.drawnNodes.size()==1 && canvas.drawnNodes.get(0)==source && source.renderEffect==null,
+                "the original stays intact through the first 130ms without a filter");
+        canvas.drawnNodes.clear();
+        clock.frame(.17f);
+        effect.draw(canvas);
+        check(canvas.drawnNodes.size()==1 && source.renderEffect!=null,
+                "the first grains separate in the original silhouette before any flight");
+        canvas.drawnNodes.clear();
+        clock.frame(.38f);
+        effect.draw(canvas);
+        int count=dust.timing.pixels.length;
+        check(count>400 && count<=480 && canvas.drawnNodes.stream().allMatch(n -> n==source),
+                "large bubbles split into bounded fragments sharing the same image");
+        check(canvas.drawnNodes.size()>count*.25f && canvas.drawnNodes.size()<count*.65f
+                && dust.floats.get("elapsed")[0]==.38f,"partial flight leaves a substantial intact region");
+        int width=dust.timing.width;
+        for(int r=0;r<dust.timing.height;r++) {
+            int left=(dust.timing.pixels[r*width]>>16)&255;
+            int right=(dust.timing.pixels[r*width+width-1]>>16)&255;
+            if(right-left<90)throw new AssertionError("wave must travel from inner edge to right avatar");
+        }
+        int distinct=0;
+        for(int pixel : dust.timing.pixels) {
+            int start=(pixel>>16)&255, life=(pixel>>8)&255;
+            if(start+life>255 || life==0)throw new AssertionError("invalid particle lifetime");
+            if(start+life<.8f*255f)distinct++;
+        }
+        check(distinct>0 && distinct<count,"grains expire independently");
+        check(clock.duration==1440,"allow time for the full bubble, breakup and drift");
+        canvas.drawnNodes.clear();
+        clock.frame(.6f);
+        effect.draw(canvas);
+        check(canvas.drawnNodes.size()>count*.5f && source.alpha==1f,"many grains remain in flight after 860ms");
+        canvas.drawnNodes.clear();
+        clock.frame(.8f);
+        effect.draw(canvas);
+        check(canvas.drawnNodes.size()<count && source.alpha==1f && dust.floats.get("elapsed")[0]==.8f
+                && dust==android.graphics.RuntimeShader.dust,"progressive fade uses the original mask, no group fade");
+        clock.frame(1f);
+        check(overlay.isEmpty() && !source.hasDisplayList(), "completion removes pixels and recording");
+        float density = row.getResources().getDisplayMetrics().density;
+        row.bubble.layout(0,0,Math.round(54*density),Math.round(42*density));
+        ChatRecallParticles.play(list,row.bubble,103);
+        var shortClock = android.animation.ValueAnimator.last;
+        canvas.drawnNodes.clear();
+        shortClock.frame(.09f);
+        overlay.get(0).draw(canvas);
+        check(canvas.drawnNodes.size()==1,"short text also starts as a complete bubble");
+        canvas.drawnNodes.clear();
+        shortClock.frame(.4f);
+        overlay.get(0).draw(canvas);
+        var shortMap=android.graphics.RuntimeShader.dust.timing;
+        check(((shortMap.pixels[0]>>16)&255)-((shortMap.pixels[shortMap.width-1]>>16)&255)>90,
+                "left-hand bubble reverses the wave");
+        check(shortMap.pixels.length==252
+                && canvas.drawnNodes.size()>70 && canvas.drawnNodes.size()<180,
+                "short text retains its 3dp grain density without releasing everything at once");
+        shortClock.frame(1);
+        android.graphics.RuntimeShader.rejectBuffer=true;
+        ChatRecallParticles.play(list,row.bubble,104);
+        android.graphics.RuntimeShader.rejectBuffer=false;
+        var fallbackClock=android.animation.ValueAnimator.last;
+        canvas.drawnNodes.clear();
+        fallbackClock.frame(.8f);
+        overlay.get(0).draw(canvas);
+        check(!canvas.drawnNodes.isEmpty() && canvas.drawnNodes.get(0).renderEffect==null
+                && canvas.drawnNodes.get(0).alpha<1f,"unsupported shaders keep motion and fading");
+        fallbackClock.frame(1);
+        check(overlay.isEmpty(),"fallback animation releases its layer");
+        for (e9 replacement : List.of(
+                new e9("other",1,10000,101,"","你撤回了一条消息"),
+                new e9("room",1,10000,102,"","你撤回了一条消息"),
+                new e9("room",1,10000,101,"","系统消息"),
+                new e9("room",1,1,101,"","你撤回了一条消息"))) {
+            adapter.items.set(0,original);
+            adapter.y(row.holder,0,List.of());
+            adapter.items.set(0,replacement);
+            adapter.y(row.holder,0,List.of());
+            check(overlay.isEmpty(),"require matching identity, system type and recall marker");
+        }
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        adapter.items.clear();
+        adapter.onViewDetachedFromWindow(row.holder);
+        check(overlay.isEmpty(),"deleting without a notice does not emit particles");
+        adapter.items.add(new e9("room",0,1,120,"","text"));
+        adapter.y(row.holder,0,List.of());
+        adapter.items.set(0,new e9("room",0,10002,120,"","<revokemsg/>"));
+        adapter.onViewDetachedFromWindow(row.holder);
+        check(overlay.size()==1,"incoming message replaced by a different holder");
+        WexStore.INSTANCE.putBool(ChatAvatarGrouping.KEY_RECALL_MOTION,false);
+        ChatAvatarGrouping.refresh();
+        check(overlay.isEmpty(),"turning effect off cancels current flight");
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        adapter.items.set(0,recalled);
+        adapter.y(row.holder,0,List.of());
+        check(overlay.isEmpty(),"disabled setting leaves recall native");
+        WexStore.INSTANCE.putBool(ChatAvatarGrouping.KEY_RECALL_MOTION,true);
+        ChatAvatarGrouping.refresh();
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        adapter.items.set(0,recalled);
+        adapter.y(row.holder,0,List.of());
+        check(overlay.size()==1,"in-place recall works without a measure pass");
+        list.setAdapter(adapter);
+        check(overlay.isEmpty(),"adapter changes do not carry fragments to another conversation");
+        adapter.items.set(0,original);
+        adapter.y(row.holder,0,List.of());
+        adapter.onViewDetachedFromWindow(row.holder);
+        check(overlay.isEmpty(),"scrolling out of view leaves the bubble intact");
+        row.holder.position=-1;
+        adapter.items.set(0,recalled);
+        list.onMeasure(360,760);
+        check(overlay.size()==1,"cached holder still identifies recall during a full refresh");
+        list.dispatchDetach();
+        check(overlay.isEmpty(),"leaving a conversation releases in-flight fragments");
+        android.animation.ValueAnimator.enabled=false;
+        ChatRecallParticles.play(list,row.bubble,8);
+        check(overlay.isEmpty(),"respect system animation preference");
+        android.animation.ValueAnimator.enabled=true;
+        list.dispatchAttach();
+        row.bubble.throwOnDraw=true;
+        ChatRecallParticles.play(list,row.bubble,9);
+        check(overlay.isEmpty() && row.bubble.getTransitionAlpha()==1, "recording failure leaves the notice untouched");
+        list.dispatchDetach();
+        android.animation.ValueAnimator.enabled=false;
+    }
+
+    private static void recallMedia() throws Throwable {
+        android.animation.ValueAnimator.enabled = true;
+        var request = new com.tencent.mm.ui.chatting.component.dk();
+        for (int kind : new int[]{3, 47}) for (boolean mvvm : new boolean[]{false, true})
+                for (boolean sent : new boolean[]{false, true}) {
+            WexStore.INSTANCE.putBool(ChatMessageCards.KEY_IMAGES, mvvm);
+            WexStore.INSTANCE.putBool(ChatMessageCards.KEY_STICKERS, mvvm);
+            ChatMessageCards.refresh();
+            Context context = new Context();
+            ChattingRecyclerView list = new ChattingRecyclerView(context);
+            list.layout(0,0,400,760);
+            Row row = new Row(context,0,new com.tencent.mm.ui.widget.MMNeat7extView(context));
+            row.layout(0,130,400,420);
+            row.size(190,280,0x7f090f5b);
+            // A text label, avatar and overlay must never stand in for missing art.
+            row.bubble.throwOnDraw = row.avatar.throwOnDraw = true;
+            ViewGroup shell;
+            ImageView pixels;
+            if (kind == 3) {
+                ViewGroup container = mvvm ? new com.tencent.mm.ui.chatting.viewitems.mvvmview.ChattingImgMvvmView(context)
+                        : new ViewGroup(context);
+                row.content.addView(container);
+                shell = new ViewGroup(context);
+                shell.setId(0x7f090f51);
+                container.addView(shell);
+                pixels = new ImageView(context);
+                pixels.setId(0x7f090f5c);
+            } else {
+                shell = mvvm ? new com.tencent.mm.pluginsdk.ui.emoji.RTChattingEmojiView(context)
+                        : sent ? new com.tencent.mm.pluginsdk.ui.emoji.RTChattingEmojiViewTo(context)
+                        : new com.tencent.mm.pluginsdk.ui.emoji.RTChattingEmojiViewFrom(context);
+                ViewGroup entry = mvvm ? new com.tencent.mm.ui.chatting.viewitems.mvvmview.ChattingEmojiMvvmView(context) : shell;
+                entry.setId(0x7f090f5c);
+                row.content.addView(entry);
+                if (mvvm) entry.addView(shell);
+                pixels = new com.tencent.mm.pluginsdk.ui.emoji.ChattingEmojiView(context);
+                pixels.setId(0x7f091c52);
+            }
+            shell.layout(0,0,192,180);
+            shell.screenX = sent ? 175 : 45;
+            shell.screenY = 170;
+            shell.throwOnDraw = true;
+            shell.addView(pixels);
+            pixels.layout(5,7,187,173);
+            pixels.screenX = shell.screenX+5;
+            pixels.screenY = shell.screenY+7;
+            shell.addView(new ImageView(context));
+            list.addView(row);
+            long id = 800+kind;
+            var original = new e9(ROOM,sent?1:0,kind | 0x10000,id,"","<media/>");
+            var recalled = new e9(ROOM,sent?1:0,10002,id,"","<revokemsg/>");
+            r0 adapter = new r0();
+            adapter.items.add(original);
+            list.setAdapter(adapter);
+            adapter.y(row.holder,0,List.of());
+            ChatMessageCards.apply(row);
+            check(ChatMessageCards.recallPixels(row,kind)==null,"no placeholder capture without artwork");
+            pixels.setImageDrawable(new android.graphics.drawable.ColorDrawable(0x8067dca9));
+            check(ChatMessageCards.recallPixels(row,kind)==pixels && ChatMessageCards.recallPixels(row,kind==3?47:3)==null,
+                    "only the original media type selects this leaf, independent of card settings");
+            pixels.setVisibility(View.INVISIBLE);
+            check(ChatMessageCards.recallPixels(row,kind)==null,"hidden media skipped");
+            pixels.setVisibility(View.VISIBLE);
+            var overlay = list.getOverlay();
+            request.l0(original,null,false,false);
+            check(overlay.isEmpty() && pixels.drawCount==(sent?1:0),"only one's own media request captures early");
+            if (sent) {
+                adapter.onViewRecycled(row.holder);
+                pixels.setImageDrawable(null);
+                pixels.throwOnDraw = true;
+                adapter.items.set(0,recalled);
+                adapter.y(row.holder,0,List.of());
+                com.tencent.mm.modelsimple.d1.J(null,null,recalled,null);
+            } else {
+                adapter.items.set(0,recalled);
+                row.holder.position = -1;
+                adapter.onViewDetachedFromWindow(row.holder);
+            }
+            check(overlay.size()==1 && pixels.drawCount==1 && shell.drawCount==0,
+                    "one recording for incoming replacement or outgoing confirmation after recycle");
+            var clock = android.animation.ValueAnimator.last;
+            var canvas = new android.graphics.Canvas();
+            overlay.get(0).draw(canvas);
+            var image = canvas.drawnNodes.get(0);
+            check(image.r==182 && image.b==166 && image.clipped==mvvm,
+                    "recording uses the actual leaf and preserves the enabled shell clip");
+            if (mvvm) check(image.outline.left==-5 && image.outline.top==-7 && image.outline.radius>0,
+                    "rounded outline translated to image coordinates");
+            var shader = android.graphics.RuntimeShader.dust;
+            check(shader.floats.get("ink")[0]<0 && shader.timing.pixels.length<=480,
+                    "media particles keep original colors and the shared budget");
+            pixels.throwOnDraw = true;
+            canvas.drawnNodes.clear();
+            clock.frame(.57f);
+            overlay.get(0).draw(canvas);
+            check(canvas.drawnNodes.size()>1 && canvas.drawnNodes.stream().allMatch(n -> n==image)
+                    && pixels.drawCount==1, "flight never samples a later animation frame or reused holder");
+            clock.frame(1);
+            check(overlay.isEmpty() && !image.hasDisplayList(),"release media after the last frame");
+            list.dispatchDetach();
+        }
+        android.animation.ValueAnimator.enabled = false;
+    }
+
     private static void tailMotion(boolean reverse, boolean motionOnly) throws Throwable {
         android.animation.ValueAnimator.enabled = true;
         Context context = new Context();
@@ -446,6 +868,12 @@ public final class ChatAvatarGroupingChecks {
             for (Row row : rows) row.holder.position += reverse ? 5 : -5;
             draw(list);
             check(adapter.itemReads == reads, "offscreen tail does not trigger history reads");
+        } else {
+            for (int i = 0; i < 20; i++) adapter.items.add(new e9("contact", 1, 1, 100 + i, "", ""));
+            for (Row row : rows) row.holder.position += 10;
+            ChatTailSpacer.directionReads = 0;
+            for (int i = 0; i < 60; i++) draw(list);
+            check(ChatTailSpacer.directionReads == 0, "skip direction lookup while scrolling through history");
         }
         list.dispatchDetach();
         android.animation.ValueAnimator.enabled = false;

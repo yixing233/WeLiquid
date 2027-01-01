@@ -78,7 +78,9 @@ public final class SettingsChanges {
 
     static boolean needsRestart(String key) {
         if (LIVE_PAGE_CARDS.contains(key)) return false;
-        if ("chat_jump_to_bottom".equals(key) || "chat_send_motion".equals(key)) return false;
+        if ("conversation_open_motion".equals(key)) return false;
+        if ("chat_jump_to_bottom".equals(key) || "chat_send_motion".equals(key)
+                || "chat_recall_motion".equals(key)) return false;
         if ("chat_swipe_quote".equals(key) || "notification_quick_reply".equals(key) || "notification_pull".equals(key)
                 || "notification_hold".equals(key) || "notification_blur".equals(key)
                 || "notification_bubbles".equals(key) || "notification_delay".equals(key)

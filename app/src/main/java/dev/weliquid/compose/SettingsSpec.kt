@@ -344,6 +344,9 @@ private fun conversationCardsPage() = SettingsPage(
             Setting.Range("conversation_cards_corner_dp", "会话卡片圆角", 0, 40, dp()),
             componentMaterialLink("conversation_cards", "会话卡片材质"),
         ), master = Setting.Flag("conversation_cards_enabled", "独立会话卡片")),
+        Section("会话转场", rows = listOf(
+            Setting.Flag("conversation_open_motion", "卡片展开与收起", "从首页会话卡片展开聊天页，返回时收回对应卡片。"),
+        )),
         Section("列表顶部", rows = listOf(
             Setting.Flag("device_card_enabled", "已登录设备卡片"),
             Setting.Flag("fold_card_enabled", "折叠置顶聊天玻璃"),
@@ -498,7 +501,8 @@ private fun messageAppearancePage() = SettingsPage(
     summary = "发送动效、连续消息、头像与消息卡片",
     sections = listOf(
         Section("动效", null, listOf(
-            Setting.Flag("chat_send_motion", "发送动效", "新发出的消息从输入栏方向轻轻浮入。"),
+            Setting.Flag("chat_send_motion", "发送动效", "发送文字时，输入框平滑收成消息气泡，其他消息轻轻浮入。"),
+            Setting.Flag("chat_recall_motion", "撤回动效", "撤回消息时，屏幕上的气泡会碎成粒子，轻轻飘散。"),
         )),
         Section("连续消息", null, listOf(
             Setting.Flag("chat_message_grouping_enabled", "连续消息分组样式", "首尾包裹，组内圆角与间距收紧"),

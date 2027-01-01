@@ -83,6 +83,8 @@ final class FloatingFooterSeparatedStyle {
 
     ChatGlassSurface glass() { return drawable.glass; }
 
+    RectF editorBounds() { return drawable.centerRect; }
+
     void beforeMeasure() {
         // The host animates the text button's width on every frame. Normalize the
         // shared slot before the row measures, so neither the editor nor emoji

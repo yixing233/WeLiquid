@@ -47,6 +47,7 @@ final class SettingsPanelModel {
         flag("tool_friend", true);
         flag("conversation_filter_enabled", false);
         flag("conversation_cards_enabled", false, FeedCards::refresh);
+        flag("conversation_open_motion", true, FeedCards::refresh);
         flag("device_card_enabled", false, FeedCards::refresh);
         flag("fold_card_enabled", false, FeedCards::refresh);
         flag("mini_search_enabled", false, FeedCards::refresh);
@@ -175,6 +176,7 @@ final class SettingsPanelModel {
         number("floating_chat_footer_more_height_dp", 220, 220, 360, FloatingChatFooterFeature::refresh);
 
         flag(ChatAvatarGrouping.KEY_SEND_MOTION, true, ChatAvatarGrouping::refresh);
+        flag(ChatAvatarGrouping.KEY_RECALL_MOTION, true, ChatAvatarGrouping::refresh);
         flag(ChatAvatarGrouping.KEY_GROUPING, true, ChatAvatarGrouping::refresh);
         flag(ChatMessageGrouping.KEY_ENABLED, true, ChatAvatarGrouping::refresh);
         number(ChatMessageGrouping.KEY_GAP, 4, 2, 12, ChatAvatarGrouping::refresh);

@@ -24,6 +24,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private static final int COMMENT_BLOCK = 0x7f093890;
     private static final int COMMENT_REPLIES = 0x7f093892;
     private static final int CHAT_LAYOUT = 0x7f090f4b;
+    private static final int CARD_SIDE_DP = 7, CARD_GAP_DP = 3;
     private static final int TASK_BAR_BOTTOM = 0x7f090470;
     private static final int MINI_SEARCH_LABEL = 0x7f090476;
     private static final int DEVICE_LIST = 0x7f0941d7;
@@ -43,7 +44,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private static final WeakHashMap<ViewGroup, WeakReference<FeedCards>> lists = new WeakHashMap<>();
     private static final int[] hostAt = new int[2], imageAt = new int[2];
     private static final WeakHashMap<View, Boolean> pinnedRows = new WeakHashMap<>();
-    private static boolean chats, posts, devices, folds, miniSearch, commentCards;
+    private static boolean chats, posts, devices, folds, miniSearch, commentCards, conversationMotion;
     private static int chatRadius, postRadius, profileLayout, revision;
     private final ViewGroup list;
     private final boolean timeline;
@@ -205,6 +206,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
 
     static void init(ClassLoader loader) throws ReflectiveOperationException {
         refresh();
+        ConversationOpenMotion.init(loader);
+        ConversationReturnMotion.init(loader);
         MomentsCommentCards.init(loader);
         ConversationListBridge.addListener((adapter, row, conversation, position, count, previous, next) -> {
             pinnedRows.put(row, ConversationGroupingFeature.pinned(conversation));
@@ -224,7 +227,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         });
         XC_MethodHook observeTouch = new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
-                if (!chats || !(param.thisObject instanceof ListView list)) return;
+                if (!(param.thisObject instanceof ListView list)
+                        || (!chats && (!conversationMotion || list != ConversationListBridge.currentList()))) return;
                 WeakReference<FeedCards> ref = lists.get(list);
                 FeedCards session = ref == null ? null : ref.get();
                 if (session != null && !session.timeline) session.touch(list, (android.view.MotionEvent) param.args[0]);
@@ -268,12 +272,19 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
 
     static void refresh() {
         chats = WexStore.INSTANCE.getBool("conversation_cards_enabled", false);
+        conversationMotion = WexStore.INSTANCE.getBool("conversation_open_motion", true);
+        chatRadius = BubbleSettings.readInt("conversation_cards_corner_dp", 16, 0, 40);
+        ConversationReturnMotion.configure(conversationMotion, chats ? CARD_SIDE_DP : 0,
+                chats ? CARD_GAP_DP : 0, chats ? chatRadius : 0);
+        ConversationListBridge.observeClicks(conversationMotion ? row ->
+                ConversationOpenMotion.prepare(row, CHAT_LAYOUT, chats ? CARD_SIDE_DP : 0,
+                        chats ? CARD_GAP_DP : 0, chats ? chatRadius : 0,
+                        ConversationReturnMotion.origin(row)) : null);
         devices = WexStore.INSTANCE.getBool("device_card_enabled", false);
         folds = WexStore.INSTANCE.getBool("fold_card_enabled", false);
         miniSearch = WexStore.INSTANCE.getBool("mini_search_enabled", false);
         posts = WexStore.INSTANCE.getBool("moments_cards_enabled", true);
         commentCards = WexStore.INSTANCE.getBool("moments_comment_cards_enabled", false);
-        chatRadius = BubbleSettings.readInt("conversation_cards_corner_dp", 16, 0, 40);
         postRadius = BubbleSettings.readInt("moments_cards_corner_dp", 18, 0, 40);
         profileLayout = BubbleSettings.readInt(MomentsHeader.KEY, 0, 0, 3);
         revision++;
@@ -368,7 +379,19 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             moved = true;
             Row row = rows.get(touchRow);
             if (row != null) row.press(false);
-        } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL
+        } else if (action == android.view.MotionEvent.ACTION_UP) {
+            // AbsListView can hold the pressed state before delivering onItemClick.
+            // Start only the visual response here. The verified click still owns navigation.
+            if (conversationMotion && !moved && host == ConversationListBridge.currentList()
+                    && event.getEventTime() - downTime < android.view.ViewConfiguration.getLongPressTimeout()
+                    && host.pointToPosition((int) event.getX(), (int) event.getY()) == touchPosition
+                    && host.getChildAt(touchPosition - host.getFirstVisiblePosition()) == touchRow
+                    && ConversationListBridge.rowIdentity(touchRow) != null) {
+                ConversationOpenMotion.preview(touchRow, CHAT_LAYOUT, chats ? CARD_SIDE_DP : 0,
+                        chats ? CARD_GAP_DP : 0, chats ? chatRadius : 0);
+            }
+            finishTouch();
+        } else if (action == android.view.MotionEvent.ACTION_CANCEL
                 || action == android.view.MotionEvent.ACTION_POINTER_DOWN) finishTouch();
     }
 
@@ -604,7 +627,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             this.special = special;
             this.view = view;
             float density = view.getResources().getDisplayMetrics().density;
-            int side = Math.round((timeline ? 8 : 7) * density), gap = Math.round((timeline ? 5 : 3) * density);
+            int side = Math.round((timeline ? 8 : CARD_SIDE_DP) * density);
+            int gap = Math.round((timeline ? 5 : CARD_GAP_DP) * density);
             if (deviceList) side = gap = 0; // Native device shells already have margins.
             float radius = (timeline ? postRadius : chatRadius) * density;
             String key = timeline ? "moments_cards" : "conversation_cards";

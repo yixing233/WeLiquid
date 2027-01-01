@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import dev.weliquid.xposed.XC_MethodHook;
 import dev.weliquid.xposed.XposedBridge;
@@ -54,6 +55,7 @@ public final class ConversationListBridge {
     private static volatile String status = "会话列表尚未解析";
     private static volatile Method emptyFooter;
     private static volatile Field actionBarField;
+    private static Consumer<View> clickObserver;
 
     private ConversationListBridge() { }
 
@@ -101,6 +103,23 @@ public final class ConversationListBridge {
     public static void removeListener(BindListener listener) { LISTENERS.remove(listener); }
     public static Object currentAdapter() { return latestAdapter.get(); }
     public static ListView currentList() { return latestList.get(); }
+    static void observeClicks(Consumer<View> observer) { clickObserver = observer; }
+    static String rowIdentity(View row) { return ROW_IDENTITIES.get(row); }
+
+    static View visibleRow(ListView list, String identity) {
+        if (identity == null || identity.isEmpty()) return null;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i);
+            if (identity.equals(ROW_IDENTITIES.get(row))) return row;
+        }
+        return null;
+    }
+
+    private static void observeClick(View row) {
+        if (clickObserver == null || !ROW_IDENTITIES.containsKey(row)) return;
+        try { clickObserver.accept(row); }
+        catch (RuntimeException error) { log("会话转场跳过 " + error.getClass().getSimpleName()); }
+    }
     static View actionBar(ListView list) {
         Field field = actionBarField;
         if (field == null || !field.getDeclaringClass().isInstance(list)) return null;
@@ -244,12 +263,16 @@ public final class ConversationListBridge {
                 if (CLICK_HOOKS.contains(click)) continue;
                 XposedBridge.hookMethod(click, new XC_MethodHook(100) {
                     @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                        if (rawMode() || ConversationGroupingFeature.isAllActive() || !(param.args[0] instanceof ListView)) return;
+                        if (rawMode() || !(param.args[0] instanceof ListView)) return;
                         ListView source = (ListView) param.args[0];
+                        View row = param.args[1] instanceof View ? (View) param.args[1] : null;
+                        if (ConversationGroupingFeature.isAllActive()) {
+                            if (!longClick && source == currentList()) observeClick(row);
+                            return;
+                        }
                         Object adapter = unwrapAdapter(source.getAdapter());
                         Binding target = binding(adapter);
                         if (target == null) return;
-                        View row = param.args[1] instanceof View ? (View) param.args[1] : null;
                         int visible = row == null ? -1 : source.getPositionForView(row) - source.getHeaderViewsCount();
                         String identity = row == null ? null : ROW_IDENTITIES.get(row);
                         Snapshot current = snapshot(adapter, target, rawCount(adapter, target));
@@ -267,6 +290,7 @@ public final class ConversationListBridge {
                         }
                         Object[] args = param.args.clone();
                         args[2] = raw + source.getHeaderViewsCount();
+                        if (!longClick) observeClick(row);
                         param.setResult(original(click, param.thisObject, args));
                     }
                 });

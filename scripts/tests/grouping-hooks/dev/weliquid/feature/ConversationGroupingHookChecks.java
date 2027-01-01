@@ -200,6 +200,8 @@ public final class ConversationGroupingHookChecks {
     }
     static void click() throws Throwable {
         Adapter adapter = setup(); Clicks clicks = new Clicks(); ListView list = list(adapter, clicks);
+        List<View> opened = new ArrayList<>();
+        ConversationListBridge.observeClicks(opened::add);
         View row = bind(adapter, list, 0); int before = builds;
         call(clicks, "onItemClick", list, row, 1, 0L);
         check(clicks.last == 2 && builds == before, "click uses cached mapping plus lightweight identity");
@@ -218,6 +220,28 @@ public final class ConversationGroupingHookChecks {
         call(adapter, "notifyDataSetChanged");
         call(clicks, "onItemClick", list, newRow, 1, 0L);
         check(clicks.calls == calls, "old bound row after generation change denies click");
+        check(opened.equals(List.of(row)), "only verified taps trigger the card transition");
+        ConversationGroupingFeature.setActive(ConversationGroupStore.ALL_ID);
+        Handler.drainForTest();
+        View allRow = bind(adapter, list, 1);
+        call(clicks, "onItemClick", list, allRow, 2, 0L);
+        check(opened.equals(List.of(row, allRow)) && clicks.last == 2, "all chats preserve native index and tapped view");
+        call(clicks, "onItemClick", list, new View(CONTEXT), 0, 0L);
+        call(list.longClick, "onItemLongClick", list, allRow, 2, 0L);
+        check(opened.size() == 2, "header and long press never animate");
+        ConversationListBridge.observeClicks(null);
+        call(clicks, "onItemClick", list, allRow, 2, 0L);
+        check(opened.size() == 2 && clicks.calls == calls + 4, "disabling motion leaves clicks intact");
+        String selected = ConversationListBridge.rowIdentity(allRow);
+        Collections.swap(adapter.rows, 0, 1);
+        call(adapter, "notifyDataSetChanged");
+        View other = bind(adapter, list, 1);
+        list.addView(other, new ViewGroup.LayoutParams(100, 40));
+        check(ConversationListBridge.visibleRow(list, selected) == null, "offscreen conversation has no return target");
+        View moved = bind(adapter, list, 0);
+        list.addView(moved, new ViewGroup.LayoutParams(100, 40));
+        check(ConversationListBridge.visibleRow(list, selected) == moved, "return follows identity after reorder");
+        check(ConversationListBridge.visibleRow(list, null) == null, "missing identity never animates a header");
         System.out.println("PASS click: identity freshness, notified stale rows, header offsets and click/long-click delegates");
     }
     static void guards() throws Throwable {

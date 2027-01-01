@@ -412,6 +412,26 @@ public final class FloatingChatFooterFeature {
         return false;
     }
 
+    // Window coordinates include the current IME and footer translations. Read only on send.
+    static float sendOrigin(View root, android.graphics.RectF out, int[] at) {
+        View footer = visibleFooter(root);
+        if (footer == null) return -1f;
+        State state = existing(footer);
+        float density = footer.getResources().getDisplayMetrics().density;
+        if (state != null && state.separated != null && footer.getBackground() == state.separated.drawable()) {
+            android.graphics.RectF pill = state.separated.editorBounds();
+            if (pill.isEmpty()) return -1f;
+            footer.getLocationInWindow(at);
+            out.set(at[0] + pill.left, at[1] + pill.top, at[0] + pill.right, at[1] + pill.bottom);
+            return Math.min(config.corner * density, pill.height() / 2f);
+        }
+        View editor = ChatFooterOverlay.input(footer);
+        if (editor == null || !editor.isShown() || editor.getWidth() <= 0 || editor.getHeight() <= 0) return -1f;
+        editor.getLocationInWindow(at);
+        out.set(at[0], at[1], at[0] + editor.getWidth(), at[1] + editor.getHeight());
+        return Math.min(16f * density, out.height() / 2f);
+    }
+
     static View visibleFooter(View root) {
         View found = null;
         for (View footer : STATES.keySet()) {

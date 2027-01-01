@@ -12,9 +12,10 @@ spec.loader.exec_module(menu)
 SOURCES = dict(menu.SOURCES)
 SOURCES["dev/weliquid/feature/ChatTailSpacer.java"] = '''package dev.weliquid.feature;
 final class ChatTailSpacer {
-    static int height;
+    static int height, directionReads;
     static int obstruction(android.view.View list) { return height; }
     static boolean reverse(android.view.View list) throws ReflectiveOperationException {
+        directionReads++;
         return ((com.tencent.mm.pluginsdk.ui.tools.ChattingRecyclerView) list).reverse;
     }
 }'''
@@ -30,7 +31,12 @@ SOURCES["android/view/ViewTreeObserver.java"] = SOURCES["android/view/ViewTreeOb
     public void globalLayout() { for (OnGlobalLayoutListener listener : globals) listener.onGlobalLayout(); }
     public interface OnPreDrawListener""")
 SOURCES["dev/weliquid/WexStore.java"] = SOURCES["dev/weliquid/WexStore.java"].replace("public class WexStore {", "public class WexStore {public final Map<String,String> strings=new HashMap<>();public String getString(String key,String fallback){return strings.getOrDefault(key,fallback);}public void putString(String key,String value){strings.put(key,value);}")
-SOURCES["android/graphics/Outline.java"] = SOURCES["android/graphics/Outline.java"].replace("public class Outline {", "public class Outline {public android.graphics.Path path;public void setPath(android.graphics.Path p){path=p;}")
+SOURCES["android/graphics/Outline.java"] = SOURCES["android/graphics/Outline.java"].replace("public class Outline {", """public class Outline {
+    public android.graphics.Path path;
+    public void setPath(android.graphics.Path p){path=p;}
+    public boolean isEmpty(){return empty;}
+    public boolean canClip(){return true;}
+    public void offset(int x,int y){left+=x;right+=x;top+=y;bottom+=y;}""")
 SOURCES["android/graphics/Path.java"] = SOURCES["android/graphics/Path.java"].replace("public class Path {", "public class Path {public float[] radii;public void addRoundRect(RectF r,float[] values,Direction d){radii=values.clone();}")
 SOURCES["android/graphics/Canvas.java"] = SOURCES["android/graphics/Canvas.java"].replace("public class Canvas {", "public class Canvas {public int drawnPaths,drawnCircles;public void drawPath(Path path,Paint paint){drawnPaths++;}")
 SOURCES["android/graphics/drawable/GradientDrawable.java"] = SOURCES["android/graphics/drawable/GradientDrawable.java"].replace("public class GradientDrawable extends Drawable {", "public class GradientDrawable extends Drawable {public void setCornerRadii(float[] radii){}")
@@ -169,7 +175,9 @@ public class r3 extends f2 {
         XposedBridge.dispatchAfter(r3.class.getMethod("y",k3.class,int.class,java.util.List.class),
                 this,new Object[]{holder,position,payload});
     }
-    public void onViewDetachedFromWindow(k3 holder){}
+    public void onViewDetachedFromWindow(k3 holder) throws Throwable {
+        XposedBridge.dispatchBefore(r3.class.getMethod("onViewDetachedFromWindow",k3.class),this,new Object[]{holder});
+    }
     public void onViewRecycled(k3 holder) throws Throwable {
         XposedBridge.dispatchBefore(r3.class.getMethod("onViewRecycled",k3.class),this,new Object[]{holder});
     }
@@ -225,6 +233,117 @@ SOURCES["com/tencent/mm/pluginsdk/ui/emoji/ChattingEmojiView.java"] = '''package
 public class ChattingEmojiView extends android.widget.ImageView {public int frames;private android.graphics.drawable.Drawable drawable;public ChattingEmojiView(android.content.Context context){super(context);}public void advance(){frames++;}public void setImageDrawable(android.graphics.drawable.Drawable value){drawable=value;}public android.graphics.drawable.Drawable getDrawable(){return drawable;}}'''
 
 
+SOURCES["android/view/View.java"] = SOURCES["android/view/View.java"].replace(
+    "public class View {", """public class View {
+    private float transitionAlpha=1f;
+    protected void onDraw(android.graphics.Canvas canvas){}
+    private final ViewOverlay overlay=new ViewOverlay();
+    public void getLocationInWindow(int[] at){getLocationOnScreen(at);}
+    public boolean getLocalVisibleRect(android.graphics.Rect rect){
+        rect.left=rect.top=0;rect.right=getWidth();rect.bottom=getHeight();
+        return isShown()&&!rect.isEmpty();
+    }
+    public boolean isHardwareAccelerated(){return true;}
+    public ViewOverlay getOverlay(){return overlay;}
+    public float getTransitionAlpha(){return transitionAlpha;}
+    public void setTransitionAlpha(float a){transitionAlpha=a;}
+""")
+SOURCES["com/tencent/mm/ui/widget/MMNeat7extView.java"] = """package com.tencent.mm.ui.widget;
+public class MMNeat7extView extends android.view.View {
+    public MMNeat7extView(android.content.Context context){super(context);}
+    @Override protected void onDraw(android.graphics.Canvas canvas){canvas.drawColor(1);}
+}
+"""
+SOURCES["android/os/Handler.java"] = SOURCES["android/os/Handler.java"].replace(
+    "public class Handler {", """public class Handler {
+    static final java.util.List<Runnable> delayed = new java.util.ArrayList<>();
+    public boolean postDelayed(Runnable task,long delay){delayed.add(task);return true;}
+    public void removeCallbacks(Runnable task){delayed.remove(task);}
+    public static void expire(){for(Runnable task:new java.util.ArrayList<>(delayed))task.run();}
+""")
+SOURCES["com/tencent/mm/ui/chatting/component/dk.java"] = """package com.tencent.mm.ui.chatting.component;
+import com.tencent.mm.storage.e9;
+import dev.weliquid.xposed.XposedBridge;
+public class dk {
+    public void l0(e9 original,String text,boolean a,boolean b) throws Throwable {
+        XposedBridge.dispatchBefore(dk.class.getDeclaredMethod("l0",e9.class,String.class,boolean.class,boolean.class),
+                this,new Object[]{original,text,a,b});
+    }
+}
+"""
+SOURCES["com/tencent/mm/modelsimple/d1.java"] = """package com.tencent.mm.modelsimple;
+import com.tencent.mm.storage.e9;
+import dev.weliquid.xposed.XposedBridge;
+public class d1 {
+    public static void J(String wording,String link,e9 replacement,String draft) throws Throwable {
+        XposedBridge.dispatchAfter(d1.class.getDeclaredMethod("J",String.class,String.class,e9.class,String.class),
+                null,new Object[]{wording,link,replacement,draft});
+    }
+}
+"""
+SOURCES["android/view/ViewOverlay.java"] = """package android.view;
+import android.graphics.drawable.Drawable;
+public class ViewOverlay extends java.util.ArrayList<Drawable> {}
+"""
+SOURCES["android/animation/Animator.java"] = "package android.animation; public class Animator {}"
+SOURCES["android/animation/AnimatorListenerAdapter.java"] = """package android.animation;
+public class AnimatorListenerAdapter {public void onAnimationEnd(Animator a){}}
+"""
+SOURCES["android/animation/ValueAnimator.java"] = SOURCES["android/animation/ValueAnimator.java"].replace(
+    "class ValueAnimator {", """class ValueAnimator extends Animator {
+    private AnimatorListenerAdapter end;
+    public void addListener(AnimatorListenerAdapter l){end=l;}
+""").replace("cancel(){running=false;}", "cancel(){if(running && end!=null)end.onAnimationEnd(this);running=false;}").replace(
+    "if(value>=1)running=false;", "if(value>=1)cancel();")
+SOURCES["android/graphics/RenderNode.java"] = SOURCES["android/graphics/RenderNode.java"].replace(
+    "public class RenderNode {", """public class RenderNode {
+    public boolean cached;
+    public Outline outline;
+    public boolean clipped;
+    public boolean setOutline(Outline value){outline=value;return true;}
+    public boolean setClipToOutline(boolean value){clipped=value;return true;}
+    public float alpha=1f;
+    public void setUseCompositingLayer(boolean enable,Paint paint){cached=enable;}
+    public void setAlpha(float a){alpha=a;}""")
+SOURCES["android/graphics/Bitmap.java"] = SOURCES["android/graphics/Bitmap.java"].replace(
+    "public class Bitmap {", """public class Bitmap {
+    public int[] pixels;
+    public static Bitmap createBitmap(int[] pixels,int w,int h,Config config){
+        Bitmap map=new Bitmap(w,h);map.pixels=pixels;return map;
+    }""")
+SOURCES["android/graphics/BitmapShader.java"] = """package android.graphics;
+public class BitmapShader extends Shader {
+    public static final int FILTER_MODE_NEAREST=1;
+    public final Bitmap map;
+    public BitmapShader(Bitmap map,TileMode x,TileMode y){this.map=map;}
+    public void setFilterMode(int mode){}
+}
+"""
+SOURCES["android/graphics/RuntimeShader.java"] = SOURCES["android/graphics/RuntimeShader.java"].replace(
+    "public class RuntimeShader {", """public class RuntimeShader {
+    public static RuntimeShader dust;
+    public static boolean rejectBuffer;
+    public Bitmap timing;
+    public void setInputBuffer(String key,BitmapShader lookup){
+        if(rejectBuffer)throw new IllegalArgumentException();
+        if(key.equals("timing")){timing=lookup.map;dust=this;}
+    }""")
+SOURCES["android/graphics/RectF.java"] = SOURCES["android/graphics/RectF.java"].replace(
+    "public class RectF {", "public class RectF {public void offset(float x,float y){set(left+x,top+y,right+x,bottom+y);}")
+SOURCES["dev/weliquid/feature/BubbleSettings.java"] = SOURCES["dev/weliquid/feature/BubbleSettings.java"].replace(
+    "class BubbleSettings {", "class BubbleSettings {static int cornerDp(){return 16;}")
+SOURCES["dev/weliquid/feature/FloatingChatFooterFeature.java"] = """package dev.weliquid.feature;
+class FloatingChatFooterFeature {
+    static boolean visible;
+    static float sendOrigin(android.view.View root, android.graphics.RectF out,int[] at){
+        if(!visible)return -1;
+        out.set(70,640,310,688);
+        return 24;
+    }
+}
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jdk", type=Path, required=True)
@@ -240,6 +359,8 @@ def main():
         sources = list((root / "src").rglob("*.java"))
         sources += [ROOT / "app/src/main/java/dev/weliquid/feature/ChatAvatarGrouping.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatSendMotion.java",
+                    ROOT / "app/src/main/java/dev/weliquid/feature/ChatSendMorph.java",
+                    ROOT / "app/src/main/java/dev/weliquid/feature/ChatRecallParticles.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageGrouping.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/HeaderButtonRipple.java",
                     ROOT / "app/src/main/java/dev/weliquid/feature/ChatMessageCards.java",

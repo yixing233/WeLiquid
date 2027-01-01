@@ -1,5 +1,7 @@
 package dev.weliquid.feature;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -20,6 +22,7 @@ import dev.weliquid.WexStore;
 final class ChatAvatarGrouping {
     static final String KEY_GROUPING = "chat_avatar_grouping_enabled";
     static final String KEY_SEND_MOTION = "chat_send_motion";
+    static final String KEY_RECALL_MOTION = "chat_recall_motion";
     static final String KEY_BOTTOM_ALIGN = "chat_avatar_bottom_align_enabled";
     // WeChat 8.0.76 chat row: bk1 is the sender avatar, br1 is the time label.
     private static final int AVATAR = 0x7f090f40;
@@ -31,6 +34,8 @@ final class ChatAvatarGrouping {
     private static final WeakHashMap<ViewGroup, WeakReference<Watch>> WATCHED = new WeakHashMap<>();
     private static boolean grouping = true;
     private static boolean sendMotion = true;
+    private static volatile boolean recallMotion = true;
+    private static final WeakHashMap<View, BoundBubble> BOUND = new WeakHashMap<>();
     private static boolean bottomAlign = true;
     private static long bindingRevision;
 
@@ -94,11 +99,13 @@ final class ChatAvatarGrouping {
         Class<?> adapter = Class.forName("androidx.recyclerview.widget.f2", false, loader);
         Class<?> message = Class.forName("com.tencent.mm.storage.e9", false, loader);
         Access access = new Access(recycler, wrapper, holder, message);
+        hookRecallNotice(loader, access);
         XC_MethodHook restoreRow = new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (wrapper.isInstance(param.thisObject)) {
                     bindingRevision++;
                     View row = (View) access.itemView.get(param.args[0]);
+                    access.checkRecall(param.thisObject, row);
                     ChatSendMotion.clearIfReused(row, 0);
                     restoreAvatar(row);
                 }
@@ -108,6 +115,8 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                access.checkRecall(param.thisObject, row);
+                BOUND.remove(row);
                 RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
                 bindingRevision++;
@@ -122,6 +131,7 @@ final class ChatAvatarGrouping {
                 // The host must measure the final grouped geometry, including a new zero-size holder.
                 int size=(Integer)access.count.invoke(param.thisObject);
                 Message current=access.at(param.thisObject,position,size);
+                if (recallMotion && current != null) BOUND.put(row, new BoundBubble(param.thisObject, position, current));
                 ChatSendMotion.clearIfReused(row, current == null ? 0 : current.id);
                 Message previous=access.at(param.thisObject,position-1,size);
                 Message next=access.at(param.thisObject,position+1,size);
@@ -138,6 +148,7 @@ final class ChatAvatarGrouping {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
                 if (!wrapper.isInstance(param.thisObject)) return;
                 View row = (View) access.itemView.get(param.args[0]);
+                BOUND.remove(row);
                 ChatSendMotion.clearIfReused(row, 0);
                 RecallBadge.clear(row);
                 ChatMessageDirection.clear(row);
@@ -149,6 +160,7 @@ final class ChatAvatarGrouping {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 if (param.hasThrowable()) return;
                 ViewGroup list = (ViewGroup) param.thisObject;
+                ChatRecallParticles.cancelFor(list);
                 bindingRevision++;
                 WeakReference<Watch> saved=WATCHED.get(list);
                 if(saved==null||saved.get()==null){
@@ -169,6 +181,97 @@ final class ChatAvatarGrouping {
         });
     }
 
+    // 8.0.76 builds the outgoing recall notice here, after the server response and
+    // before notifying storage. The recycler can discard the old holder before measure.
+    private static void hookRecallNotice(ClassLoader loader, Access access) {
+        try {
+            Method write = Class.forName("com.tencent.mm.modelsimple.d1", false, loader)
+                    .getDeclaredMethod("J", String.class, String.class, access.message, String.class);
+            if (!java.lang.reflect.Modifier.isStatic(write.getModifiers()) || write.getReturnType() != void.class) return;
+            Handler main = new Handler(Looper.getMainLooper());
+            XposedBridge.hookMethod(write, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) throws IllegalAccessException {
+                    if (!recallMotion || param.hasThrowable()) return;
+                    Object message = param.args[2];
+                    if (!access.message.isInstance(message)) return;
+                    int kind = access.type.getInt(message) & 0xffff;
+                    if (kind != 10000 && kind != 10002) return;
+                    long id = access.msgId.getLong(message);
+                    String room = (String) access.talker.get(message);
+                    if (id <= 0 || room == null || room.isEmpty()) return;
+                    // Never retain the message, its original text, or the host's XML.
+                    if (Looper.myLooper() == Looper.getMainLooper()) recallVisible(room, id, false);
+                    else main.post(() -> recallVisible(room, id, false));
+                }
+            });
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+            // Other versions still have the row replacement path.
+            return;
+        }
+        // Record the visible message before the host clears the image drawable or
+        // replaces the holder. Only a matching recall confirmation can play it.
+        try {
+            Method request = Class.forName("com.tencent.mm.ui.chatting.component.dk", false, loader)
+                    .getDeclaredMethod("l0", access.message, String.class, boolean.class, boolean.class);
+            if (request.getReturnType() != void.class) return;
+            XposedBridge.hookMethod(request, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) throws IllegalAccessException {
+                    if (!recallMotion || Looper.myLooper() != Looper.getMainLooper()) return;
+                    Object message = param.args[0];
+                    if (!access.message.isInstance(message) || access.isSend.getInt(message) != 1) return;
+                    int kind = access.type.getInt(message) & 0xffff;
+                    if (kind != 1 && !recallMedia(kind)) return;
+                    long id = access.msgId.getLong(message);
+                    String room = (String) access.talker.get(message);
+                    if (id > 0 && room != null && !room.isEmpty()) recallVisible(room, id, true);
+                }
+            });
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+            // Capture on confirmation if this host lacks the early action.
+        }
+    }
+
+    private static void recallVisible(String room, long id, boolean prepare) {
+        if (!recallMotion) return;
+        boolean played = !prepare && ChatRecallParticles.playPrepared(room, id);
+        for (var reference : WATCHED.values()) {
+            Watch watch = reference.get();
+            if (watch == null || !watch.list.isAttachedToWindow() || !watch.list.isShown()) continue;
+            try {
+                Access access = watch.access;
+                Object adapter = access.adapter.invoke(watch.list);
+                if (!access.wrapper.isInstance(adapter)) continue;
+                int size = (Integer) access.count.invoke(adapter);
+                for (int i = 0; i < watch.list.getChildCount(); i++) {
+                    View row = watch.list.getChildAt(i);
+                    BoundBubble bound = BOUND.get(row);
+                    int kind;
+                    if (bound != null) {
+                        if (!bound.matches(adapter, id, room)) continue;
+                        kind = bound.kind;
+                    } else {
+                        // The setting can become active after an existing row was bound.
+                        int position = access.position(row);
+                        if (position < 0 || position >= size) continue;
+                        Object value = access.item.invoke(adapter, position);
+                        if (!access.message.isInstance(value) || access.msgId.getLong(value) != id
+                                || !room.equals(access.talker.get(value))) continue;
+                        kind = access.type.getInt(value) & 0xffff;
+                        if (!hasSenderAvatar(kind)) continue;
+                    }
+                    if (prepare) {
+                        View bubble = recallMedia(kind) ? ChatMessageCards.recallPixels(row, kind) : sendBubble(row, kind);
+                        if (bubble != null) ChatRecallParticles.prepare(watch.list, bubble, room, id);
+                    } else {
+                        BOUND.remove(row);
+                        if (!played) disintegrate(row, id, kind);
+                    }
+                    break;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        }
+    }
+
     private static boolean needsRowLayout() {
         return grouping || bottomAlign || ChatMessageCards.enabled() || ChatMessageGrouping.enabled();
     }
@@ -177,6 +280,11 @@ final class ChatAvatarGrouping {
         bindingRevision++;
         ChatMessageGrouping.refresh();
         sendMotion = WexStore.INSTANCE.getBool(KEY_SEND_MOTION, true);
+        recallMotion = WexStore.INSTANCE.getBool(KEY_RECALL_MOTION, true);
+        if (!recallMotion) {
+            BOUND.clear();
+            ChatRecallParticles.cancelAll();
+        }
         grouping = WexStore.INSTANCE.getBool(KEY_GROUPING, true);
         bottomAlign = WexStore.INSTANCE.getBool(KEY_BOTTOM_ALIGN, true);
         for (ViewGroup list : WATCHED.keySet()) {
@@ -191,6 +299,26 @@ final class ChatAvatarGrouping {
             }
             if (!needsRowLayout()) restoreRows(list);
             else if (list.isAttachedToWindow()) list.postInvalidateOnAnimation();
+        }
+    }
+
+    // Retain identity only. A recycled row must never supply pixels for a different message.
+    private static final class BoundBubble {
+        final WeakReference<Object> adapter;
+        final int position, kind;
+        final long id;
+        final String conversation;
+
+        BoundBubble(Object adapter, int position, Message message) {
+            this.adapter = new WeakReference<>(adapter);
+            this.position = position;
+            kind = message.kind;
+            id = message.id;
+            conversation = message.conversation;
+        }
+
+        boolean matches(Object owner, long messageId, String room) {
+            return adapter.get() == owner && id == messageId && conversation.equals(room);
         }
     }
 
@@ -231,6 +359,36 @@ final class ChatAvatarGrouping {
             return false;
         }
 
+        // A type change can replace the entire holder. Inspect the old slot before the
+        // host resets the view, including full refreshes with NO_POSITION holders.
+        void checkRecall(Object adapter, View row) {
+            if (!recallMotion) return;
+            BoundBubble old = BOUND.get(row);
+            if (old == null || old.adapter.get() != adapter || !row.isShown() || !row.isAttachedToWindow()) return;
+            try {
+                if (old.position >= (Integer) count.invoke(adapter)) return;
+                Object value = item.invoke(adapter, old.position);
+                if (message.isInstance(value) && isRecall(value, type.getInt(value))
+                        && old.matches(adapter, msgId.getLong(value), (String) talker.get(value))) {
+                    BOUND.remove(row);
+                    if (!ChatRecallParticles.playPrepared(old.conversation, old.id)) disintegrate(row, old.id, old.kind);
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        }
+
+        boolean isRecall(Object value, int rawType) throws IllegalAccessException {
+            int kind = rawType & 0xffff;
+            if (kind != 10000 && kind != 10002) return false;
+            // These are the structured/folded recall replacements written by d1.J and e01.u.
+            // Only a matching, previously bound ordinary message can trigger the effect.
+            if (rawType == 0x11002712 || rawType == 0x10002712) return true;
+            String notice = (String) content.get(value);
+            return notice != null && (notice.contains("撤回了") || notice.contains("收回了")
+                    || notice.contains("<invokeMessage>") || notice.contains("type=\"invokeMessage\"")
+                    || notice.contains("revokemsg") || notice.contains("recalled a message")
+                    || notice.contains("recalled the message"));
+        }
+
         Message at(Object adapter, int index, int size) throws ReflectiveOperationException {
             if (index < 0 || index >= size) return null;
             Object value = item.invoke(adapter, index);
@@ -239,13 +397,30 @@ final class ChatAvatarGrouping {
             if (id <= 0) return null;
             int direction = isSend.getInt(value);
             String conversation = (String) talker.get(value);
-            int kind = type.getInt(value) & 0xffff;
+            int rawType = type.getInt(value);
+            int kind = rawType & 0xffff;
+            // Measurement can see the replacement before RecyclerView detaches the old row.
+            if (recallMotion && !BOUND.isEmpty() && isRecall(value, rawType)) {
+                View old = null;
+                for (var entry : BOUND.entrySet()) {
+                    if (entry.getValue().matches(adapter, id, conversation)) {
+                        old = entry.getKey();
+                        break;
+                    }
+                }
+                if (old != null) {
+                    BoundBubble before = BOUND.remove(old);
+                    if (!ChatRecallParticles.playPrepared(conversation, id)) disintegrate(old, id, before.kind);
+                }
+            }
             if (conversation == null || conversation.isEmpty() || (direction != 0 && direction != 1)
                     || !hasSenderAvatar(kind)) return null;
             String sender = direction == 1 ? "" : conversation;
             if (direction == 0 && conversation.endsWith("chatroom")) {
                 sender = groupSender(conversation, (String) from.get(value), (String) content.get(value));
-                if (sender == null) return null;
+                // A media row can lack a group sender prefix. Its room and local ID
+                // still identify the recall, but never join it to a neighbouring sender.
+                if (sender == null && !recallMedia(kind)) return null;
             }
             return new Message(conversation, sender, id, time.getLong(value), kind);
         }
@@ -288,19 +463,65 @@ final class ChatAvatarGrouping {
         final String conversation, sender;
         final long id, time;
         final boolean media;
+        final int kind;
 
         Message(String conversation, String sender, long id, long time, int kind) {
             this.conversation = conversation;
             this.sender = sender;
             this.id = id;
             this.time = time;
+            this.kind = kind;
             media = kind == 3 || kind == 43 || kind == 47 || kind == 62;
         }
 
         boolean continuesWith(Message next) {
             return next != null && time > 0 && next.time >= time && next.time - time < 5 * 60_000L
-                    && conversation.equals(next.conversation) && sender.equals(next.sender);
+                    && conversation.equals(next.conversation) && sender != null && sender.equals(next.sender);
         }
+    }
+
+    private static boolean recallMedia(int kind) { return kind == 3 || kind == 47; }
+
+    private static void disintegrate(View row, long id, int kind) {
+        try {
+            View bubble;
+            if (recallMedia(kind)) {
+                bubble = ChatMessageCards.recallPixels(row, kind);
+            } else {
+                bubble = ChatMessageCards.bubbleFor(row);
+                if (bubble == null) bubble = ChatMessageCards.nativeSurface(row);
+                if (bubble == null) bubble = sendBubble(row, 1);
+            }
+            if (bubble != null && row.getParent() instanceof View list) {
+                ChatSendMotion.clearIfReused(row, 0);
+                ChatRecallParticles.play(list, bubble, id);
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private static View sendBubble(View row, int kind) {
+        if (kind != 1 && kind != 49) return null;
+        View text = findTextBubble(row, 0);
+        if (text != null || kind != 1) return text;
+        for (int id : BUBBLE_IDS) {
+            View bubble = row.findViewById(id);
+            if (bubble != null && bubble.isShown() && bubble.getWidth() > 0 && bubble.getHeight() > 0) return bubble;
+        }
+        return null;
+    }
+
+    private static View findTextBubble(View view, int depth) {
+        if (depth > 10 || view.getId() == AVATAR_SLOT || view.getId() == AVATAR || view.getId() == TIME_LABEL
+                || view.getVisibility() != View.VISIBLE) return null;
+        if (view.getClass().getName().equals("com.tencent.mm.ui.widget.MMNeat7extView")
+                && view.getWidth() > 0 && view.getHeight() > 0) return view;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = findTextBubble(group.getChildAt(i), depth + 1);
+                if (child != null) return child;
+            }
+        }
+        return null;
     }
 
     private static void setHidden(View avatar, boolean hide) {
@@ -538,7 +759,11 @@ final class ChatAvatarGrouping {
             for (int i = 0; i < list.getChildCount(); i++) {
                 View row = list.getChildAt(i);
                 int position = access.position(row);
-                if (position < 0 || position >= size) restoreAvatar(row);
+                if (position < 0 || position >= size) {
+                    // A full adapter refresh invalidates positions before the old rows are scrapped.
+                    access.checkRecall(adapter, row);
+                    restoreAvatar(row);
+                }
                 else visibleRows.put(position, row);
             }
             int lastPosition = -2;
@@ -572,6 +797,13 @@ final class ChatAvatarGrouping {
         // Observe the adapter tail only after the host has settled its row geometry.
         // A status rebind or a page of older history must never replay a send.
         private void animateAppends(Object adapter, int size, boolean rowsIndexed) throws ReflectiveOperationException {
+            // During history scrolling neither end can contain a send candidate.
+            if (rowsIndexed && adapter == observedAdapter && (visibleRows.size() == 0 ||
+                    (visibleRows.keyAt(0) >= ChatSendMotion.TAIL_WINDOW &&
+                     visibleRows.keyAt(visibleRows.size() - 1) < size - ChatSendMotion.TAIL_WINDOW))) {
+                pendingSend = null;
+                return;
+            }
             boolean reverse;
             try {
                 reverse = ChatTailSpacer.reverse(list);
@@ -612,9 +844,9 @@ final class ChatAvatarGrouping {
                 }
                 if (message.id <= newestId) continue;
                 newestId = message.id;
-                if (initial || !message.sender.isEmpty() || message.time < openedAt || Math.abs(now - message.time) > 3500) continue;
+                if (initial || !"".equals(message.sender) || message.time < openedAt || Math.abs(now - message.time) > 3500) continue;
                 if (row.isShown()) {
-                    ChatSendMotion motion = ChatSendMotion.play(row, message.id);
+                    ChatSendMotion motion = ChatSendMotion.play(row, message.id, sendBubble(row, message.kind));
                     if (position == tail) pendingSend = motion;
                 }
             }

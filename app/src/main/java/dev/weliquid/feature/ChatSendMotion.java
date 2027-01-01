@@ -13,6 +13,7 @@ final class ChatSendMotion extends Animation {
     private final View row;
     private final float anchorX, lift, shrink;
     private int checks = 3;
+    private ChatSendMorph morph;
 
     private ChatSendMotion(View row, long messageId) {
         this.messageId = messageId;
@@ -25,10 +26,11 @@ final class ChatSendMotion extends Animation {
         setInterpolator(new LinearInterpolator());
     }
 
-    static ChatSendMotion play(View row, long id) {
+    static ChatSendMotion play(View row, long id, View bubble) {
         if (row.getHeight() <= 0 || row.getAnimation() != null || !ValueAnimator.areAnimatorsEnabled()) return null;
         ChatSendMotion motion = new ChatSendMotion(row, id);
-        row.startAnimation(motion);
+        if (bubble != null) motion.morph = ChatSendMorph.start(row, id, bubble);
+        if (motion.morph == null) row.startAnimation(motion);
         return motion;
     }
 
@@ -42,7 +44,8 @@ final class ChatSendMotion extends Animation {
 
     // The first append can precede the layout that moves the tail decoration.
     boolean checkTail(View list) {
-        if (row.getParent() != list || row.getAnimation() != this || list.getHeight() <= 0) return false;
+        if (row.getParent() != list || list.getHeight() <= 0) return false;
+        if (morph == null ? row.getAnimation() != this : !morph.active()) return false;
         int overlap = -clearance();
         if (overlap > 0 && !list.isLayoutRequested() && list.canScrollVertically(1)) {
             list.scrollBy(0, overlap);
@@ -52,6 +55,7 @@ final class ChatSendMotion extends Animation {
     }
 
     static void clearIfReused(View row, long id) {
+        ChatSendMorph.clearIfReused(row, id);
         if (row.getAnimation() instanceof ChatSendMotion motion && motion.messageId != id) row.clearAnimation();
     }
 

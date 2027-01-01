@@ -10,6 +10,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.widget.ImageView;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -172,6 +173,25 @@ final class ChatMessageCards {
     static View nativeSurface(View row) {
         View voice=findVoice(row);
         return voice!=null?voice:findSticker(row);
+    }
+
+    // Draw the leaf, not the holder's display list: RecyclerView can reuse its
+    // children before the first animation frame. This also excludes progress,
+    // press feedback and the avatar, even when card styling is disabled.
+    static ImageView recallPixels(View row, int kind) {
+        View pixels;
+        if (kind == 47) {
+            View sticker = findSticker(row);
+            if (sticker == null) return null;
+            pixels = sticker.findViewById(STICKER_PIXELS);
+        } else if (kind == 3) {
+            // Both vy/xh and ChattingImgMvvmView place the thumbnail in bkg.
+            pixels = row.findViewById(IMAGE_ENTRY);
+            if (!(pixels instanceof ImageView) || !(pixels.getParent() instanceof ViewGroup shell)
+                    || shell.getId() != MESSAGE_SHELL) return null;
+        } else return null;
+        if (!(pixels instanceof ImageView image) || image.getDrawable() == null || !visibleIn(image, row)) return null;
+        return image;
     }
 
     static ViewGroup nativeBody(View row) {

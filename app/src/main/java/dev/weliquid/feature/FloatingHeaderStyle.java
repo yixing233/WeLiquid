@@ -278,6 +278,9 @@ final class FloatingHeaderStyle {
             View windowRoot = root.getRootView();
             for (View current = root; current != null && current != windowRoot && current != stopAt && clips.size() < 64;
                     current = current.getParent() instanceof View ? (View) current.getParent() : null) {
+                // The full chat pane owns the expanding card mask. Clearing it on pre-draw
+                // would expose the wallpaper and input bar outside the moving card.
+                if ("com.tencent.mm.ui.tools.TestTimeForChatting".equals(current.getClass().getName())) break;
                 if (!(current instanceof ViewGroup)) continue;
                 ViewGroup group = (ViewGroup) current;
                 boolean known = false;

@@ -723,7 +723,11 @@ public final class ChatHeaderToolbarChecks {
             androidx.appcompat.widget.Toolbar toolbar=new androidx.appcompat.widget.Toolbar(activity);
             RelativeLayout parts=new RelativeLayout(activity);
             toolbar.addView(parts,new ViewGroup.LayoutParams(600,60));header.addView(toolbar,new ViewGroup.LayoutParams(600,60));
-            ViewGroup tall=new ViewGroup(activity);tall.setClipToOutline(true);decor.addView(tall,new ViewGroup.LayoutParams(600,121));tall.addView(header,new ViewGroup.LayoutParams(600,60));
+            ViewGroup pane = new com.tencent.mm.ui.tools.TestTimeForChatting(activity);
+            decor.addView(pane, new ViewGroup.LayoutParams(600, 1200));
+            pane.layout(0, 0, 600, 1200);
+            pane.setClipToOutline(true);
+            ViewGroup tall=new ViewGroup(activity);tall.setClipToOutline(true);pane.addView(tall,new ViewGroup.LayoutParams(600,121));tall.addView(header,new ViewGroup.LayoutParams(600,60));
             View left=new View(activity),right=new View(activity);TextView title=new TextView(activity);
             RelativeLayout.LayoutParams titleParams=new RelativeLayout.LayoutParams(-2,60);titleParams.addRule(RelativeLayout.CENTER_IN_PARENT);
             RelativeLayout.LayoutParams rightParams=new RelativeLayout.LayoutParams(44,60);rightParams.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
@@ -733,14 +737,18 @@ public final class ChatHeaderToolbarChecks {
             FloatingHeaderStyle.CardState integrated=FloatingHeaderStyle.applyCard(header,null,24,4);
             FloatingHeaderStyle.SeparatedState state=FloatingHeaderStyle.applySeparated(header,null,24,8,4,null);
             check(state!=null&&!tall.getClipChildren()&&!tall.getClipToOutline(),"height121 ancestor does not clip shadow at top3 or to outline");
+            check(pane.getClipToOutline() && pane.getClipChildren(),
+                    "separated header preserves the conversation transition mask");
             check(decor.getClipToOutline() && decor.getClipChildren() && decor.getClipToPadding(),
                     "separated header preserves the window's rounded clipping");
             decor.setClipToOutline(false);
+            pane.setClipToOutline(false);
             FloatingHeaderStyle.restoreSeparated(state);FloatingHeaderStyle.restore(integrated);
+            check(!pane.getClipToOutline(), "header release leaves the finished transition mask alone");
             check(!decor.getClipToOutline(), "release preserves a later system window clipping change");
             check(header.getBackground()==null&&header.getOutlineProvider()==null&&tall.getClipChildren()&&tall.getClipToOutline(),
                     "integrated to separated to disable restores original visuals and tall-ancestor clip");
-            decor.removeView(tall);decor.detach();
+            decor.removeView(pane);decor.detach();
         }
 
         // ── Home-bar material: the integrated card swaps only its fill; the elevation
