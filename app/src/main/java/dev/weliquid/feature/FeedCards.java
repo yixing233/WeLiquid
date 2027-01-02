@@ -36,7 +36,6 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private static final int POST_CONTENT = 0x7f0902d1;
     private static final int POST_ACTIONS = 0x7f0902e7;
     private static final int POST_MENU = 0x7f0902e9;
-    private static final int POST_MORE = 0x7f090342;
     private static final int POST_LIKE = 0x7f09031c;
     private static final int ALT_COMMENT_BLOCK = 0x7f090328;
     private static final int ALT_COMMENT_REPLIES = 0x7f0902f1;
@@ -67,6 +66,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     private final ArrayList<MessageMenuCard.Saved> searchInk = new ArrayList<>();
     private Row device;
     private View embeddedChat, chatImage;
+    private View foldedToolbar;
+    private int foldedOriginalTop, foldedWrittenTop = -1;
     private View decorBar;
     private float savedBarAlpha;
 
@@ -92,6 +93,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         }
     }
     private final GestureStrip listStrip = new GestureStrip(), chatStrip = new GestureStrip();
+    private final GestureStrip foldedStatus = new GestureStrip();
     private final ViewTreeObserver.OnGlobalLayoutListener findChat = this::locateChat;
 
     private void locateChat() {
@@ -130,7 +132,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         }
     }
 
-    private static final class GestureStrip extends ColorDrawable {
+    static final class GestureStrip extends ColorDrawable {
         private View page, source;
         GestureStrip() { super(0); }
 
@@ -140,6 +142,28 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         }
 
         void update(View host, View image, int height) {
+            update(host, image, height, false);
+        }
+
+        void updateChatGap(View layout) {
+            android.view.WindowInsets insets = layout.getRootWindowInsets();
+            int height = insets == null ? 0 : insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+            if (height <= 0 || layout.getPaddingBottom() != height
+                    || insets.isVisible(android.view.WindowInsets.Type.ime())
+                    || insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom > 0) {
+                clear();
+                return;
+            }
+            View image = layout == page && source != null && source.isAttachedToWindow()
+                    ? source : backgroundIn(layout, 0);
+            if (image == null || image.getHeight() + height != layout.getHeight()) {
+                clear();
+                return;
+            }
+            update(layout, image, height);
+        }
+
+        void update(View host, View image, int height, boolean top) {
             if (height <= 0 || host == null || image == null || !host.isAttachedToWindow()
                     || !image.isShown() || image.getWidth() < host.getWidth() || host.getHeight() <= height
                     || host.getHeight() != host.getRootView().getHeight()) {
@@ -152,7 +176,8 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 source = image;
                 page.getOverlay().add(this);
             }
-            setBounds(0, host.getHeight() - height, host.getWidth(), host.getHeight());
+            if (top) setBounds(0, 0, host.getWidth(), height);
+            else setBounds(0, host.getHeight() - height, host.getWidth(), host.getHeight());
         }
 
         @Override public void draw(Canvas canvas) {
@@ -163,7 +188,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
                 source.getLocationInWindow(imageAt);
                 page.getLocationInWindow(hostAt);
                 int gap = hostAt[1] + page.getHeight() - imageAt[1] - source.getHeight();
-                if (gap > 0 && gap <= getBounds().height()) canvas.translate(0, gap);
+                if (getBounds().top > 0 && gap > 0 && gap <= getBounds().height()) canvas.translate(0, gap);
                 drawWallpaper(canvas, page, source, false);
             } finally { canvas.restoreToCount(save); }
         }
@@ -189,6 +214,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
             if (searchBox != null && searchBox.getBackground() == searchFill) searchBox.setBackground(originalSearch);
             searchFill = null;
             searchBox = box;
+            if (box != null) MiniSearchPage.registerEntry(box);
             originalSearch = null;
         }
         if (box != null && (searchFill == null || box.getBackground() != searchFill)) {
@@ -318,6 +344,11 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
+        if (folded) {
+            restoreFoldedInset();
+            foldedStatus.clear();
+            foldedToolbar = null;
+        }
         if (compactHeader != null) compactHeader.restore();
         compactHeader = null;
         if (folded && tree != null && tree.isAlive()) tree.removeOnGlobalLayoutListener(findChat);
@@ -473,9 +504,56 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
         applied = -1;
     }
 
+    private void restoreFoldedInset() {
+        if (foldedWrittenTop >= 0 && list.getPaddingTop() == foldedWrittenTop) {
+            list.setPadding(list.getPaddingLeft(), foldedOriginalTop, list.getPaddingRight(), list.getPaddingBottom());
+        }
+        foldedWrittenTop = -1;
+    }
+
+    // The list and the embedded chat share a window. Recompute overlap from the
+    // actual bar after the chat gives up edge-to-edge, never from the last added inset.
+    private boolean syncFoldedHeader(boolean shown, View image) {
+        View decor = list.getRootView();
+        if (!shown || !chats || embeddedChat != null && embeddedChat.isShown() && embeddedChat.getAlpha() > 0
+                && embeddedChat.getGlobalVisibleRect(chatBounds)) {
+            foldedStatus.clear();
+            if (!chats) restoreFoldedInset();
+            return false;
+        }
+        android.view.WindowInsets insets = decor.getRootWindowInsets();
+        int status = insets == null ? 0 : insets.getInsets(android.view.WindowInsets.Type.statusBars()).top;
+        boolean transparent = image != null && (HomeWallpaperFeature.OVERLAY_TAG.equals(image.getTag())
+                || GlobalBackgroundFeature.transparentStatusBar());
+        foldedStatus.update(decor, image, transparent ? status : 0, true);
+        if (transparent) {
+            android.app.Activity owner = ChatToolbarLifecycle.findActivity(list.getContext());
+            if (owner != null && owner.getWindow() != null && owner.getWindow().getStatusBarColor() != 0)
+                owner.getWindow().setStatusBarColor(0);
+        }
+        if (foldedToolbar == null || !foldedToolbar.isAttachedToWindow() || !foldedToolbar.isShown()) {
+            foldedToolbar = NativeTopBarCards.findTopBar(decor);
+        }
+        if (foldedToolbar == null || foldedToolbar.getHeight() == 0) return false;
+        list.getLocationInWindow(hostAt);
+        foldedToolbar.getLocationInWindow(imageAt);
+        int overlap = imageAt[1] + foldedToolbar.getHeight() - hostAt[1];
+        if (overlap > status + 120 * list.getResources().getDisplayMetrics().density) return false;
+        int current = list.getPaddingTop();
+        if (current != foldedWrittenTop) foldedOriginalTop = current;
+        int target = Math.max(foldedOriginalTop, overlap);
+        if (current == target) return false;
+        foldedWrittenTop = target;
+        list.setPadding(list.getPaddingLeft(), target, list.getPaddingRight(), list.getPaddingBottom());
+        return true;
+    }
+
+    private final android.graphics.Rect chatBounds = new android.graphics.Rect();
+
     @Override public boolean onPreDraw() {
         boolean shown = list.isShown();
         View image = shown || folded ? wallpaper(list) : null;
+        if (folded && syncFoldedHeader(shown, image)) return false;
         if (timeline && shown) {
             if (compactHeader == null) compactHeader = new MomentsHeader(list);
             if (compactHeader.update(image != null && !HomeWallpaperFeature.OVERLAY_TAG.equals(image.getTag()), profileLayout)) return false;
@@ -613,7 +691,7 @@ final class FeedCards implements ViewTreeObserver.OnPreDrawListener, View.OnAtta
 
         private void styleActions() {
             if (actions == null) {
-                View target = view.findViewById(POST_MORE);
+                View target = view.findViewById(MomentsActions.MORE);
                 if (target instanceof android.widget.ImageView button) actions = new MomentsActions.Button(button, dark);
             }
             if (actions != null) actions.apply();

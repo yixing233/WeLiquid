@@ -103,7 +103,7 @@ final class SwipeQuote extends XC_MethodHook {
             x = e.getX(); y = e.getY(); down = e.getDownTime();
             if (x < 22*density || x > root.getWidth()-22*density) return;
             ViewGroup list = ChatAvatarGrouping.listAt(root, (int)x, (int)y, bounds);
-            if (list == null) return;
+            if (list == null || ChatMediaOverlay.covers(list, (int)x, (int)y, bounds)) return;
             View found = null;
             for (int i = list.getChildCount() - 1; i >= 0; i--) {
                 View child = list.getChildAt(i);
@@ -120,6 +120,13 @@ final class SwipeQuote extends XC_MethodHook {
         }
         if (e.getDownTime() != down) return;
         View v = target.get();
+        if (v != null && (v.getRootView() != activity.getWindow().peekDecorView() || !v.hasWindowFocus()
+                || (!dragging && action == MotionEvent.ACTION_UP))) {
+            target.clear();
+            dragging = false;
+            resetVisual();
+            return;
+        }
         if (dragging) p.setResult(true);
         if (action == MotionEvent.ACTION_CANCEL || e.getPointerCount() != 1 || v == null
                 || !v.isShown() || !v.isAttachedToWindow() || !isInside(v, row.get())) {
@@ -133,6 +140,11 @@ final class SwipeQuote extends XC_MethodHook {
                 target.clear(); return;
             }
             if (action != MotionEvent.ACTION_MOVE || dx <= slop || dx < 2*dy) return;
+            View host = row.get();
+            if (host == null || !(host.getParent() instanceof View list) || ChatMediaOverlay.covers(list, (int)x, (int)y, bounds)) {
+                target.clear();
+                return;
+            }
             dragging = true;
             p.setResult(true);
             MotionEvent cancel = MotionEvent.obtain(e);
@@ -233,7 +245,8 @@ final class SwipeQuote extends XC_MethodHook {
         if (quote != null) {
             Runnable invoke = () -> {
                 if (settle != rebound || !enabled || !quote.isShown() || !quote.isAttachedToWindow()
-                        || !isInside(quote, host) || !ChatMessageDirection.bound(host)) return;
+                        || !quote.hasWindowFocus() || !isInside(quote, host) || !ChatMessageDirection.bound(host)
+                        || !(host.getParent() instanceof View list) || ChatMediaOverlay.covers(list, (int)x, (int)y, bounds)) return;
                 quoteRoot = quote.getRootView();
                 opening = true;
                 try { quote.performLongClick(); } finally { opening = false; quoteRoot = null; }
@@ -351,12 +364,13 @@ final class SwipeQuote extends XC_MethodHook {
         window.addOnAttachStateChangeListener(restore);
         window.postDelayed(restore, 450);
         content.post(() -> {
-            if (!enabled || sequence != request || !popup.isShowing() || popup.getContentView() != content
+            if (!enabled || sequence != request || root == null || !root.isAttachedToWindow() || ChatMediaOverlay.visible(root)
+                    || !popup.isShowing() || popup.getContentView() != content
                     || !isInside(button, content) || !button.isEnabled()) {
                 restore.run();
                 return;
             }
-            boolean animate = root != null && !from.isEmpty() && ValueAnimator.areAnimatorsEnabled();
+            boolean animate = !from.isEmpty() && ValueAnimator.areAnimatorsEnabled();
             FloatingChatFooterFeature.beforeQuote(root);
             if (button.performClick()) {
                 if (animate) awaitQuote(root, from, request);
@@ -379,7 +393,7 @@ final class SwipeQuote extends XC_MethodHook {
                 root.removeCallbacks(this);
             }
             @Override public boolean onPreDraw() {
-                if (!enabled || request != sequence || !root.isAttachedToWindow()) { run(); return true; }
+                if (!enabled || request != sequence || !root.isAttachedToWindow() || ChatMediaOverlay.visible(root)) { run(); return true; }
                 View row = ChatFooterOverlay.quote(root);
                 View content = row == null ? null : row.findViewById(QUOTE_CONTENT);
                 if (content == null || content.getWidth() <= 0 || content.getHeight() <= 0 || !content.isShown()) return true;

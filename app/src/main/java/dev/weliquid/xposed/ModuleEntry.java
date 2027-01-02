@@ -24,7 +24,8 @@ public final class ModuleEntry extends XposedModule {
     @Override
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
         XposedBridge.attach(this);
-        if ("com.android.systemui".equals(Application.getProcessName())) return;
+        String process = Application.getProcessName();
+        if ("com.android.systemui".equals(process) || ResolverGlass.isResolverProcess(process)) return;
         try {
             Object hookEntry = Class.forName(HOOK_ENTRY, true, ModuleEntry.class.getClassLoader())
                     .getDeclaredConstructor().newInstance();
@@ -44,6 +45,10 @@ public final class ModuleEntry extends XposedModule {
     public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
         try {
             String packageName = (String) read(param, "getPackageName");
+            if (ResolverGlass.PACKAGE.equals(packageName) && Boolean.TRUE.equals(read(param, "isFirstPackage"))) {
+                ResolverGlass.install();
+                return;
+            }
             if ("com.android.systemui".equals(packageName) && packageName.equals(Application.getProcessName())
                     && Boolean.TRUE.equals(read(param, "isFirstPackage"))) {
                 ShadeGestures.install((ClassLoader) read(param, "getClassLoader"));

@@ -45,8 +45,9 @@ public class View implements ViewParent {
 "dev/weliquid/xposed/XposedBridge.java": '''package dev.weliquid.xposed;import java.util.*;public final class XposedBridge {private static final Map<String,List<XC_MethodHook>> hooks=new HashMap<>();public static void hookAllConstructors(Class<?> c,XC_MethodHook h){hooks.computeIfAbsent("construct",k->new ArrayList<>()).add(h);}public static void log(String s){}public static void hookAllMethods(Class<?> c,String n,XC_MethodHook h){hooks.computeIfAbsent(c.getName()+"#"+n,k->new ArrayList<>()).add(h);}public static void callExact(Class<?> c,String n,Object target,Object... args){dispatch(c.getName()+"#"+n,target,args);}public static void call(String n,Object target,Object... args){if(n.equals("construct")){dispatch(n,target,args);return;}for(Class<?> c=target.getClass();c!=null;c=c.getSuperclass())dispatch(c.getName()+"#"+n,target,args);}private static void dispatch(String key,Object target,Object[] args){XC_MethodHook.MethodHookParam p=new XC_MethodHook.MethodHookParam();p.thisObject=target;p.args=args;try{for(XC_MethodHook h:hooks.getOrDefault(key,List.of()))h.beforeHookedMethod(p);for(XC_MethodHook h:hooks.getOrDefault(key,List.of()))h.afterHookedMethod(p);}catch(Throwable e){throw new AssertionError(e);}}}''',
 "dev/weliquid/WexStore.java": "package dev.weliquid;public class WexStore {public static final WexStore INSTANCE=new WexStore();public boolean enabled=true;public boolean getBool(String key,boolean fallback){return enabled;}}",
 "dev/weliquid/feature/SettingsTheme.java": "package dev.weliquid.feature;public class SettingsTheme {public static boolean isDark(android.content.Context c){return c.dark;}}",
-"dev/weliquid/feature/GlobalBackgroundFeature.java": "package dev.weliquid.feature;public class GlobalBackgroundFeature {public static final java.util.Set<String> BLACKLISTED_ACTIVITIES=new java.util.HashSet<>();}",
-"dev/weliquid/feature/HomeWallpaperFeature.java": "package dev.weliquid.feature;public class HomeWallpaperFeature {static boolean isFolded(android.app.Activity a){return false;}static void sync(android.app.Activity a){}}",
+"dev/weliquid/feature/GlobalBackgroundFeature.java": "package dev.weliquid.feature;public class GlobalBackgroundFeature {public static final java.util.Set<String> BLACKLISTED_ACTIVITIES=new java.util.HashSet<>();static boolean isEnabled(){return false;}static boolean transparentStatusBar(){return false;}}",
+"dev/weliquid/feature/WallpaperUnderlay.java": "package dev.weliquid.feature;class WallpaperUnderlay {static WallpaperUnderlay active;static WallpaperUnderlay find(android.view.View view){return active;}}",
+"dev/weliquid/feature/HomeWallpaperFeature.java": "package dev.weliquid.feature;public class HomeWallpaperFeature {static boolean folded;static boolean isEnabled(){return folded;}static boolean isFolded(android.app.Activity a){return folded;}static void sync(android.app.Activity a){}}",
 "com/tencent/mm/ui/LauncherUI.java": """package com.tencent.mm.ui;public class LauncherUI extends android.app.Activity {public boolean gateAvailable,chatForeground;public final HomeUI home=new HomeUI(this);public boolean e7(){if(!gateAvailable)throw new UnsupportedOperationException(\"unknown host ABI\");return chatForeground;}public HomeUI getHomeUI(){return home;}public void onResume(){}public void onWindowFocusChanged(boolean value){}public void onSettle(boolean open,int position,boolean settle){}public void closeChat(){chatForeground=false;}}""",
 "com/tencent/mm/plugin/brandservice/ui/flutter/BizMyWorksFlutterViewActivity.java": "package com.tencent.mm.plugin.brandservice.ui.flutter;public class BizMyWorksFlutterViewActivity extends android.app.Activity {}",
 "com/tencent/mm/plugin/sns/ui/SnsCommentDetailUI.java": "package com.tencent.mm.plugin.sns.ui;public class SnsCommentDetailUI extends android.app.Activity {}",
@@ -76,6 +77,13 @@ def main():
     classes.mkdir()
     empty.mkdir()
     sources = dict(SOURCES)
+    sources["dev/weliquid/feature/HomeTopBarCards.java"] = """package dev.weliquid.feature;
+class HomeTopBarCards {
+    static boolean overlay;
+    static boolean resumeStatusStrip(android.app.Activity a, android.view.Window w) {
+        return overlay && Boolean.FALSE.equals(SystemBarsCoordinator.chatForeground(a));
+    }
+}"""
     if args.missing_getter:
         sources["com/tencent/mm/ui/widget/EdgeToEdgeWrapperLayout.java"] = sources["com/tencent/mm/ui/widget/EdgeToEdgeWrapperLayout.java"].replace('public int getNavigationBarBackgroundColor(){if(throwGetter)throw new IllegalStateException("getter");return color;}', '')
     for name, content in sources.items():

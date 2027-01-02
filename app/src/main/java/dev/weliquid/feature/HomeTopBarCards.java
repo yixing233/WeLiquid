@@ -76,6 +76,7 @@ final class HomeTopBarCards {
     private static final String PROFILE_TAG = "w\u0435\u0445_top_profile";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Activity, Session> SESSIONS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, ToolbarAttach> PENDING = new WeakHashMap<>();
     private static final WeakHashMap<View, int[]> LIFTED_TOP = new WeakHashMap<>();
     private static final WeakHashMap<View, int[]> PADDED_TOP = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> OWNED_OVERLAYS = new WeakHashMap<>();
@@ -181,15 +182,15 @@ final class HomeTopBarCards {
                     if (param.hasThrowable() || !(param.thisObject instanceof Activity)) return;
                     Activity activity = (Activity) param.thisObject;
                     // One store read per home resume: a notification cold start may read before storage mounts.
-                    if (LAUNCHER.equals(activity.getClass().getName())) {
+                    if (LAUNCHER.equals(activity.getClass().getName()) && !PENDING.containsKey(activity)) {
                         Session existing = SESSIONS.get(activity);
                         if (existing != null && existing.alive() && enabled) {
                             existing.onHostResume();
                         }
-                        MAIN.post(() -> {
-                            try { readConfig(); attach(activity, 0); }
-                            catch (Throwable error) { log("首页接入失败 " + error.getClass().getSimpleName()); }
-                        });
+                        ToolbarAttach pending = new ToolbarAttach(activity);
+                        PENDING.put(activity, pending);
+                        activity.getWindow().getDecorView().getViewTreeObserver().addOnPreDrawListener(pending);
+                        MAIN.post(pending);
                     }
                 } catch (Throwable error) { log("首页恢复监听失败 " + error.getClass().getSimpleName()); }
             }
@@ -205,6 +206,8 @@ final class HomeTopBarCards {
         XposedBridge.hookAllMethods(Activity.class, "onDestroy", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 try {
+                    ToolbarAttach pending = PENDING.get(param.thisObject);
+                    if (pending != null) pending.cancel();
                     Session session = SESSIONS.remove(param.thisObject);
                     if (session != null) session.dispose();
                 } catch (Throwable ignored) { }
@@ -220,6 +223,16 @@ final class HomeTopBarCards {
                 for (Session session : new ArrayList<>(SESSIONS.values())) session.sync();
             } catch (Throwable ignored) { }
         });
+    }
+
+    static boolean resumeStatusStrip(Activity activity, Window window) {
+        if (!enabled || !overlayContent || activity == null || activity.getWindow() != window) return false;
+        Session session = SESSIONS.get(activity);
+        if (session == null || !session.alive() || session.windowHeader == null
+                || !Boolean.FALSE.equals(SystemBarsCoordinator.chatForeground(activity))) return false;
+        session.nextScan = 0L;
+        session.holdStatusStrip(window);
+        return true;
     }
 
     private static boolean isMainThread() { return Looper.myLooper() == Looper.getMainLooper(); }
@@ -271,19 +284,23 @@ final class HomeTopBarCards {
     }
 
     private static void installOverlayGuard() {
-        // WeChat can repaint the action bar after pre-draw when leaving Me.
+        // HomeUI can repaint its own toolbar and container after pre-draw during chat exit.
         try {
             Method background = View.class.getDeclaredMethod("setBackgroundDrawable", Drawable.class);
             XposedBridge.hookMethod(background, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) {
                     View toolbar = activeToolbar;
-                    if (!enabled || !overlayContent || toolbar == null || toolbar.getParent() != param.thisObject
+                    if (!enabled || !overlayContent || toolbar == null
+                            || (toolbar != param.thisObject && toolbar.getParent() != param.thisObject)
                             || !(param.args[0] instanceof android.graphics.drawable.ColorDrawable fill)
                             || !isMainThread()) return;
                     for (Session session : SESSIONS.values()) {
                         if (session.toolbarRef.get() != toolbar || session.cards == null || !session.cards.transparent) continue;
-                        Activity activity = session.activityRef.get();
-                        if (activity == null || ChatWindowInsetsCoordinator.isTopOwned(activity.getWindow())) return;
+                        if (param.thisObject == toolbar) {
+                            session.cards.wrap(fill);
+                            param.args[0] = session.cards;
+                            return;
+                        }
                         session.clearedBar = new WeakReference<>((View) param.thisObject);
                         session.barBackground = fill;
                         param.args[0] = null;
@@ -454,22 +471,57 @@ final class HomeTopBarCards {
         glassBlur = ChatGlassSurface.blurRadiusDp("home_top", glassMode);
     }
 
-    private static void attach(Activity activity, int attempt) {
-        if (activity.isFinishing() || activity.isDestroyed() || activity.getWindow() == null) return;
-        Session session = SESSIONS.get(activity);
-        if (session != null && session.alive()) { session.sync(); return; }
-        if (!enabled) return;
-        View toolbar = findToolbar(activity.getWindow().getDecorView());
-        if (toolbar == null) {
-            // The action bar may be inflated after the first resume frame.
-            if (attempt < 8) MAIN.postDelayed(() -> attach(activity, attempt + 1), 150L);
-            else log("未找到首页 Toolbar，保持原样");
-            return;
+    private static final class ToolbarAttach implements Runnable, ViewTreeObserver.OnPreDrawListener {
+        final WeakReference<Activity> owner;
+        int attempts;
+
+        ToolbarAttach(Activity activity) { owner = new WeakReference<>(activity); }
+
+        void cancel() {
+            MAIN.removeCallbacks(this);
+            Activity activity = owner.get();
+            if (activity == null || PENDING.get(activity) != this) return;
+            PENDING.remove(activity);
+            Window window = activity.getWindow();
+            if (window != null) window.getDecorView().getViewTreeObserver().removeOnPreDrawListener(this);
         }
-        if (session != null) session.dispose();
-        session = new Session(activity, toolbar);
-        SESSIONS.put(activity, session);
-        session.sync();
+
+        @Override public void run() { attach(); }
+
+        @Override public boolean onPreDraw() { return !attach(); }
+
+        private boolean attach() {
+            Activity activity = owner.get();
+            if (activity == null || PENDING.get(activity) != this) return false;
+            try {
+                if (attempts++ == 0) readConfig();
+                if (!enabled || activity.isFinishing() || activity.isDestroyed() || activity.getWindow() == null) {
+                    cancel();
+                    return false;
+                }
+                Session session = SESSIONS.get(activity);
+                if (session != null && session.alive()) {
+                    cancel();
+                    session.sync();
+                    return false;
+                }
+                View toolbar = findToolbar(activity.getWindow().getDecorView());
+                if (toolbar == null || !toolbar.isAttachedToWindow()) {
+                    if (attempts >= 60) cancel();
+                    return false;
+                }
+                cancel();
+                if (session != null) session.dispose();
+                session = new Session(activity, toolbar);
+                SESSIONS.put(activity, session);
+                session.sync();
+                return true;
+            } catch (Throwable error) {
+                cancel();
+                log("首页接入失败 " + error.getClass().getSimpleName());
+                return false;
+            }
+        }
     }
 
     private static View findToolbar(View root) {
@@ -681,14 +733,12 @@ final class HomeTopBarCards {
             View bar = toolbar.getParent() instanceof View ? (View) toolbar.getParent() : null;
             if (bar == null) return false;
 
-            // The host can repaint this while "Me" is showing, before the next toolbar has any
-            // content. Keep the two native backgrounds transparent independently of the scan.
-            Drawable background = bar.getBackground();
-            if (background != null) {
-                clearedBar = new WeakReference<>(bar); barBackground = background;
-                bar.setBackground(null);
+            clearHomeBar(bar);
+            View chat = chatting == null ? null : chatting.get();
+            if (shown && activity.getWindow() != null && (chat == null || !chat.isShown()
+                    || Boolean.FALSE.equals(SystemBarsCoordinator.chatForeground(activity)))) {
+                holdStatusStrip(activity.getWindow());
             }
-            holdStatusStrip();
 
             View page = alignedPage(pager);
             if (page == null) {
@@ -795,6 +845,13 @@ final class HomeTopBarCards {
                 boolean titleMutated = syncTitle(toolbar);
                 if (overlayContent) enforceReplicas();
                 if (chatOwnsTop) {
+                    // The outgoing chat may still own insets while the home bar slides into view.
+                    // Keep home-only surfaces clear without changing the chat's layout.
+                    if (overlayContent && windowHeader != null && toolbar.getParent() instanceof View bar) {
+                        clearHomeBar(bar);
+                        if (toolbar.isShown() && a.getWindow().getStatusBarColor() != Color.TRANSPARENT)
+                            resumeStatusStrip(a, a.getWindow());
+                    }
                     cards.showPreview(toolbar, false);
                     preDrawSkips = 0;
                     return true;
@@ -891,27 +948,25 @@ final class HomeTopBarCards {
             lastToolbarY = at[1];
         }
 
-        /**
-         * HomeUI repaints the window status bar (tab switch, pull-down page, action bar colour)
-         * with an opaque colour, so the list running under the cards stopped at the status bar as
-         * a solid strip. While the home pages are shown it stays transparent; a chat opened inside
-         * LauncherUI keeps whatever its own page sets.
-         */
-        private void holdStatusStrip() {
-            Activity activity = activityRef.get();
-            if (activity == null || activity.getWindow() == null || windowHeader == null
-                    || ChatWindowInsetsCoordinator.isTopOwned(activity.getWindow())) return;
-            View chat = chatting == null ? null : chatting.get();
-            if (chat != null && chat.isShown()) return;
-            android.view.Window window = activity.getWindow();
-            int color = window.getStatusBarColor();
-            if (color != Color.TRANSPARENT) {
-                statusColor = color; statusOwned = true;
-                window.setStatusBarColor(Color.TRANSPARENT);
+        // The home container and its masks belong to the list even during a chat slide.
+        private void clearHomeBar(View bar) {
+            Drawable fill = bar.getBackground();
+            if (fill != null) {
+                clearedBar = new WeakReference<>(bar);
+                barBackground = fill;
+                bar.setBackground(null);
             }
             for (java.util.Map.Entry<View, Drawable> entry : masks.entrySet()) {
                 View mask = entry.getKey(); Drawable background = mask.getBackground();
                 if (background != null) { entry.setValue(background); mask.setBackground(null); }
+            }
+        }
+
+        private void holdStatusStrip(Window window) {
+            int color = window.getStatusBarColor();
+            if (color != Color.TRANSPARENT) {
+                statusColor = color; statusOwned = true;
+                window.setStatusBarColor(Color.TRANSPARENT);
             }
         }
 
@@ -984,7 +1039,12 @@ final class HomeTopBarCards {
             trackWindowHeader(windowHeader);
             if (first) eager = 6; // the content moves up only on the next layout
             // Only with the bar at rest: during a pull it slides down and the strip is not its own.
-            if (bar.getTranslationY() == 0f && barTop > 0) findStatusMasks(content, bar, barTop);
+            if (bar.getTranslationY() == 0f) {
+                // Some layouts include the status inset inside the bar container.
+                View toolbar = toolbarRef.get();
+                int strip = barTop == 0 && toolbar != null ? toolbar.getTop() : barTop;
+                if (strip > 0) findStatusMasks(content, bar, strip);
+            }
 
             boolean report = !dumped && eager == 0;
             StringBuilder covered = report ? new StringBuilder() : null;

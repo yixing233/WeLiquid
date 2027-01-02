@@ -56,6 +56,12 @@ public final class NativeTopBarCards {
 
     private NativeTopBarCards() { }
 
+    static float buttonDiameter(View toolbar, float density) {
+        return Math.max(0f, Math.min(48f * density, toolbar.getHeight() - 8f * density));
+    }
+
+    static float buttonInset(float density) { return 10f * density; }
+
     static void init() { init(false); }
 
     /** MiniQB is hosted in :tools. Do not bootstrap other features in that process. */
@@ -194,7 +200,13 @@ public final class NativeTopBarCards {
     private static boolean eligible(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
                 || !"com.tencent.mm".equals(activity.getPackageName())) return false;
-        if (isFilePreview(activity.getClass().getName())) return true;
+        // The picker switches between the grid and full-screen selection during send.
+        // Promoting its bar changes the grid inset and exposes the window below it.
+        switch (activity.getClass().getName()) {
+            case "com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI",
+                    "com.tencent.mm.plugin.gallery.ui.ImagePreviewUI" -> { return false; }
+        }
+        if (isFilePreview(activity.getClass().getName()) || SecondaryWallpaper.isChatHistory(activity.getClass().getName())) return true;
         for (Class<?> type = activity.getClass(); type != null && type != Activity.class; type = type.getSuperclass()) {
             String name = type.getName();
             if (name.equals("com.tencent.mm.ui.LauncherUI") || name.contains(".chatting.")
@@ -244,8 +256,46 @@ public final class NativeTopBarCards {
 
     private static boolean isContactProfile(String page) {
         return page.equals("com.tencent.mm.plugin.profile.ui.ContactInfoUI")
+                || page.equals("com.tencent.mm.plugin.profile.ui.ContactMoreInfoUI")
+                || page.equals("com.tencent.mm.plugin.profile.ui.ContactMoreInfoUIWxContact")
                 || page.equals("com.tencent.mm.plugin.profile.ui.ProfileSettingUI")
-                || page.equals("com.tencent.mm.plugin.profile.ui.PermissionSettingUI");
+                || page.equals("com.tencent.mm.plugin.profile.ui.PermissionSettingUI")
+                || page.equals("com.tencent.mm.plugin.profile.ui.PermissionSettingUI2");
+    }
+
+    private static boolean isChatInfo(String page) {
+        return page.equals("com.tencent.mm.ui.SingleChatInfoUI")
+                || page.equals("com.tencent.mm.chatroom.ui.ChatroomInfoUI");
+    }
+
+    private static final String FACING_GROUP = "com.tencent.mm.plugin.pwdgroup.ui.FacingCreateChatRoomAllInOneUI";
+
+    private static boolean fixedWallpaperBar(String page) {
+        return switch (page) {
+            case ADD_FRIENDS, FACING_GROUP, "com.tencent.mm.ui.mvvm.MvvmContactListUI",
+                    "com.tencent.mm.ui.contact.GroupCardSelectUI",
+                    "com.tencent.mm.ui.AlbumUI",
+                    "com.tencent.mm.plugin.fts.ui.FTSMainUI",
+                    "com.tencent.mm.plugin.setting.ui.setting.SettingsUI",
+                    "com.tencent.mm.plugin.setting.ui.setting_new.SettingsNewUI",
+                    "com.tencent.mm.plugin.setting.ui.setting_new.SearchSettingsUI",
+                    "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI",
+                    "com.tencent.mm.ui.brandservice.BrandServiceTimelineUI",
+                    "com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI",
+                    "com.tencent.mm.plugin.sns.ui.SnsMsgUIWithRelevance",
+                    "com.tencent.mm.plugin.sns.ui.SnsMsgUIWithAll", "com.tencent.mm.plugin.sns.ui.SnsMsgUI",
+                    "com.tencent.mm.ui.contact.ChatroomContactUI",
+                    "com.tencent.mm.ui.contact.OpenIMAddressUI",
+                    "com.tencent.mm.ui.contact.OnlyChatContactMgrUI",
+                    "com.tencent.mm.plugin.label.ui.ContactLabelManagerUI",
+                    "com.tencent.mm.plugin.brandservice.ui.BrandServiceIndexUI",
+                    "com.tencent.mm.plugin.brandservice.ui.EnterpriseBizContactListUI",
+                    "com.tencent.mm.plugin.subapp.ui.friend.FMessageConversationUI",
+                    "com.tencent.mm.ui.chatting.AppAttachNewDownloadUI",
+                    "com.tencent.mm.plugin.mall.ui.MallIndexUIv2", "com.tencent.mm.plugin.mall.ui.MallIndexUI",
+                    "com.tencent.mm.plugin.fav.ui.FavoriteIndexUI" -> true;
+            default -> isChatInfo(page) || isContactProfile(page) || SecondaryWallpaper.isChatHistory(page);
+        };
     }
 
     private static final class Watcher implements ViewTreeObserver.OnPreDrawListener {
@@ -253,8 +303,10 @@ public final class NativeTopBarCards {
         final View scopeRoot;
         final AttachmentPageStyle attachment;
         final boolean litePreview;
+        final boolean watchWindow;
         final String page;
         final MediaPreviewStyle media;
+        final IconScan scan = new IconScan();
         View toolbar;
         ViewTreeObserver observer;
         Dressing dressing;
@@ -265,6 +317,7 @@ public final class NativeTopBarCards {
             this.scopeRoot = scopeRoot;
             this.page = page;
             this.litePreview = litePreview;
+            watchWindow = isChatInfo(page) || (scopeRoot != null && fixedWallpaperBar(page));
             View root = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
             attachment = litePreview || page.equals("com.tencent.mm.ui.chatting.AppAttachNewDownloadUI")
                     ? new AttachmentPageStyle(root, litePreview) : null;
@@ -277,8 +330,8 @@ public final class NativeTopBarCards {
                     || activity.isFinishing() || activity.isDestroyed()
                     || activity.getWindow() == null) return;
             View decor = scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView();
-            if (scopeRoot != null && ADD_FRIENDS.equals(page)) {
-                // VAS can resume before layout. Observe the attached window so the first
+            if (watchWindow) {
+                // Chat info and VAS can resume before layout. Observe the window so the first
                 // measured frame gets the glass bar without waiting for the 150ms retry.
                 if (observer == null || !observer.isAlive()) {
                     observer = activity.getWindow().getDecorView().getViewTreeObserver();
@@ -290,12 +343,8 @@ public final class NativeTopBarCards {
             if (litePreview) return; // Flutter owns the actions. There is no Android Toolbar to discover.
             if (media != null && attempt == 0) media.setEnabled(enabled());
             if (media != null && media.bound()) return;
-            toolbar = findTopBar(decor);
-            if (isFilePreview(page) && (toolbar == null || iconTargets(toolbar).isEmpty())) {
-                View custom = findPreviewBar(decor);
-                if (custom != null || toolbar == null || attempt < 10) toolbar = custom;
-            }
-            if ((HomeWallpaperFeature.isFolded(activity) || isContactProfile(page))
+            toolbar = findBar(decor, attempt);
+            if ((HomeWallpaperFeature.isFolded(activity) || fixedWallpaperBar(page))
                     && scopeRoot == null && (toolbar == null || !toolbar.isAttachedToWindow())
                     && attempt == 0) {
                 // These bars can attach after onPostResume. Don't show native chrome for the 150ms retry interval.
@@ -303,7 +352,7 @@ public final class NativeTopBarCards {
                     @Override public boolean onPreDraw() {
                         decor.getViewTreeObserver().removeOnPreDrawListener(this);
                         if (WATCHERS.get(activity) != Watcher.this) return true;
-                        toolbar = findTopBar(decor);
+                        toolbar = findBar(decor, 0);
                         if (toolbar == null || !toolbar.isAttachedToWindow()) { discover(1); return true; }
                         ensureObserver();
                         return Watcher.this.onPreDraw();
@@ -326,6 +375,15 @@ public final class NativeTopBarCards {
             }
         }
 
+        private View findBar(View root, int attempt) {
+            View bar = findTopBar(root);
+            if (isFilePreview(page) && (bar == null || iconTargets(bar).isEmpty())) {
+                View preview = findPreviewBar(root);
+                if (preview != null || attempt < 10) return preview;
+            }
+            return bar;
+        }
+
         void pauseBackdrop() {
             if (dressing != null) dressing.pauseBackdrop();
         }
@@ -335,17 +393,21 @@ public final class NativeTopBarCards {
         }
 
         @Override public boolean onPreDraw() {
-            if (scopeRoot != null && ADD_FRIENDS.equals(page) && (toolbar == null || !toolbar.isAttachedToWindow())) {
+            // Android merges a detached decor's observer into the window on attach.
+            if (watchWindow && observer != null && !observer.isAlive())
+                observer = activity.getWindow().getDecorView().getViewTreeObserver();
+            if (watchWindow && (toolbar == null || !toolbar.isAttachedToWindow())) {
                 if (toolbar != null) clearDressing();
-                toolbar = findTopBar(scopeRoot);
-                if (toolbar == null) return true;
+                toolbar = findBar(scopeRoot != null ? scopeRoot : activity.getWindow().getDecorView(), 0);
+                if (toolbar == null || !toolbar.isAttachedToWindow()) return true;
             }
             if (!toolbar.isAttachedToWindow()) {
                 dispose();
                 MAIN.post(() -> discover(0));
                 return true;
             }
-            if (!enabled()) {
+            if (!enabled() || (fixedWallpaperBar(page) && !page.equals("com.tencent.mm.ui.chatting.AppAttachNewDownloadUI")
+                    && FeedCards.wallpaper(toolbar) == null)) {
                 clearDressing();
                 preDrawSkips = 0;
                 return true;
@@ -355,8 +417,9 @@ public final class NativeTopBarCards {
                 return true;
             }
             try {
-                List<View> icons = iconTargets(toolbar);
-                if (icons.isEmpty()) {
+                List<View> icons = iconTargets(toolbar, scan);
+                // The chat-info back icon may bind a frame later than the white bar.
+                if (icons.isEmpty() && !isChatInfo(page)) {
                     clearDressing();
                     preDrawSkips = 0;
                 } else {
@@ -372,6 +435,8 @@ public final class NativeTopBarCards {
             } catch (Throwable ignored) {
                 if (scopeRoot == null) release(activity);
                 else clearDressing();
+            } finally {
+                scan.clear();
             }
             return true;
         }
@@ -482,14 +547,38 @@ public final class NativeTopBarCards {
     }
 
     /** Prefer the visible image center over the size of its native click target. */
+    private static final class IconScan {
+        final int[] origin = new int[2], at = new int[2];
+        final ArrayDeque<View> queue = new ArrayDeque<>();
+        final ArrayList<View> owners = new ArrayList<>();
+        final ArrayList<View> icons = new ArrayList<>();
+        final Comparator<View> byCenter = Comparator.comparingInt(view -> {
+            view.getLocationInWindow(at);
+            return at[0] + view.getWidth() / 2;
+        });
+        int backId;
+
+        void clear() {
+            queue.clear();
+            owners.clear();
+            icons.clear();
+        }
+    }
+
     static List<View> iconTargets(View toolbar) {
+        return iconTargets(toolbar, new IconScan());
+    }
+
+    private static List<View> iconTargets(View toolbar, IconScan scan) {
         if (!visible(toolbar) || !(toolbar instanceof ViewGroup)) return List.of();
-        int[] origin = new int[2], at = new int[2];
+        int[] origin = scan.origin, at = scan.at;
         toolbar.getLocationInWindow(origin);
         float w = toolbar.getWidth();
 
-        int backId = toolbar.getResources().getIdentifier("actionbar_up_indicator", "id", "com.tencent.mm");
-        View back = backId == 0 ? null : toolbar.findViewById(backId);
+        if (scan.backId == 0) {
+            scan.backId = toolbar.getResources().getIdentifier("actionbar_up_indicator", "id", "com.tencent.mm");
+        }
+        View back = scan.backId == 0 ? null : toolbar.findViewById(scan.backId);
         if (back != null) {
             if (!visible(back)) {
                 back = null;
@@ -512,7 +601,7 @@ public final class NativeTopBarCards {
                     && back.getWidth() < w * 0.3f) {
                 left = back;
             } else {
-                ArrayDeque<View> backQueue = new ArrayDeque<>();
+                ArrayDeque<View> backQueue = scan.queue;
                 backQueue.add(back);
                 for (int count = 0; !backQueue.isEmpty() && count < 64; count++) {
                     View child = backQueue.removeFirst();
@@ -530,15 +619,15 @@ public final class NativeTopBarCards {
                         for (int i = 0; i < group.getChildCount(); i++) backQueue.addLast(group.getChildAt(i));
                     }
                 }
+                backQueue.clear();
             }
         }
 
         float fallbackLeftX = Float.MAX_VALUE;
-        List<View> owners = new ArrayList<>();
-        List<View> ownerIcons = new ArrayList<>();
-        List<Integer> ownerAreas = new ArrayList<>();
+        List<View> owners = scan.owners;
+        List<View> icons = scan.icons;
 
-        ArrayDeque<View> queue = new ArrayDeque<>();
+        ArrayDeque<View> queue = scan.queue;
         queue.add(toolbar);
         for (int count = 0; !queue.isEmpty() && count < 128; count++) {
             View child = queue.removeFirst();
@@ -546,29 +635,22 @@ public final class NativeTopBarCards {
             if (child instanceof EditText) return List.of();
             if (child instanceof ImageView && ((ImageView) child).getDrawable() != null
                     && child.getWidth() < w * 0.3f) {
-                if (back == null) {
-                    child.getLocationInWindow(at);
-                    float x = at[0] - origin[0] + child.getWidth() / 2f;
-                    View owner = actionOwner(child, toolbar);
-                    if (x <= w * 0.22f && owner != null && x < fallbackLeftX) {
-                        fallbackLeftX = x;
-                        left = child;
-                    }
-                }
                 if (back == null || !contains(back, child)) {
                     child.getLocationInWindow(at);
                     float x = at[0] - origin[0] + child.getWidth() / 2f;
                     View owner = actionOwner(child, toolbar);
-                    if (x >= w * 0.58f && owner != null) {
-                        int area = child.getWidth() * child.getHeight();
+                    if (back == null && x <= w * 0.22f && owner != null && x < fallbackLeftX) {
+                        fallbackLeftX = x;
+                        left = child;
+                    } else if (x >= w * 0.58f && owner != null) {
                         int idx = owners.indexOf(owner);
                         if (idx < 0) {
                             owners.add(owner);
-                            ownerIcons.add(child);
-                            ownerAreas.add(area);
-                        } else if (area > ownerAreas.get(idx)) {
-                            ownerIcons.set(idx, child);
-                            ownerAreas.set(idx, area);
+                            icons.add(child);
+                        } else {
+                            View previous = icons.get(idx);
+                            if (child.getWidth() * child.getHeight() > previous.getWidth() * previous.getHeight())
+                                icons.set(idx, child);
                         }
                     }
                 }
@@ -579,13 +661,8 @@ public final class NativeTopBarCards {
             }
         }
         if (left == null) return List.of();
-        List<View> icons = new ArrayList<>(ownerIcons.size() + 1);
-        icons.add(left);
-        icons.addAll(ownerIcons);
-        icons.sort(Comparator.comparingInt(view -> {
-            view.getLocationInWindow(at);
-            return at[0] + view.getWidth() / 2;
-        }));
+        icons.add(0, left);
+        if (icons.size() > 1) icons.sort(scan.byCenter);
         return icons;
     }
 
@@ -866,6 +943,7 @@ public final class NativeTopBarCards {
 
     static final class IconShift {
         final View icon;
+        MomentsTopBarCards.Icon contrast;
         float originalTx, appliedTx, originalTy, appliedTy;
         final List<ClipState> clips = new ArrayList<>();
 
@@ -926,6 +1004,7 @@ public final class NativeTopBarCards {
         }
 
         void restore() {
+            if (contrast != null) contrast.restore();
             if (Math.abs(icon.getTranslationX() - appliedTx) < 0.1f) icon.setTranslationX(originalTx);
             if (Math.abs(icon.getTranslationY() - appliedTy) < 0.1f) icon.setTranslationY(originalTy);
             for (ClipState state : clips) state.restore();
@@ -937,7 +1016,7 @@ public final class NativeTopBarCards {
         final Activity activity;
         final View toolbar, decorView, scopeRoot;
         final boolean fullscreenGallery, filePreview;
-        final boolean contactPicker, addFriends;
+        final boolean fixedBar, personalMoments, chatInfo, facingGroup;
         View container, content, overlayLayout, barBranch;
         ViewGroup sharedParent;
         final ProgressiveTopBlur band = new ProgressiveTopBlur();
@@ -990,13 +1069,13 @@ public final class NativeTopBarCards {
             this.scopeRoot = scopeRoot;
             this.decorView = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
             filePreview = isFilePreview(page);
-            contactPicker = page.equals("com.tencent.mm.ui.mvvm.MvvmContactListUI");
-            addFriends = page.equals(ADD_FRIENDS);
-            fullscreenGallery = page.equals("com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI")
-                    || CHAT_MEDIA.equals(page) || page.equals("com.tencent.mm.ui.media.MediaGalleryContainerUI")
+            fixedBar = fixedWallpaperBar(page);
+            facingGroup = FACING_GROUP.equals(page);
+            chatInfo = isChatInfo(page);
+            personalMoments = page.equals("com.tencent.mm.plugin.sns.ui.SnsUserUI");
+            fullscreenGallery = CHAT_MEDIA.equals(page) || page.equals("com.tencent.mm.ui.media.MediaGalleryContainerUI")
                     || page.equals("com.tencent.mm.plugin.fav.ui.FavImgGalleryUI")
                     || page.equals("com.tencent.mm.plugin.fav.ui.gallery.FavMediaGalleryUI")
-                    || page.equals("com.tencent.mm.plugin.gallery.ui.ImagePreviewUI")
                     || page.equals("com.tencent.mm.plugin.subapp.ui.gallery.GestureGalleryUI")
                     || page.equals("com.tencent.mm.plugin.sns.ui.SnsGalleryUI");
             resolveHierarchy(hintContent);
@@ -1793,7 +1872,7 @@ public final class NativeTopBarCards {
             content.getLocationInWindow(at);
             if (at[1] <= 0 && activity.getWindow() != null) {
                 int curStatus = activity.getWindow().getStatusBarColor();
-                if (curStatus != Color.TRANSPARENT) {
+                if (curStatus != Color.TRANSPARENT && !(chatInfo && scopeRoot != null)) {
                     statusColor = curStatus;
                     statusOwned = true;
                     activity.getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -1863,8 +1942,11 @@ public final class NativeTopBarCards {
 
             ViewGroup scroller = null;
             boolean wantPromoted = false;
-            View fixedWallpaper = contactPicker || addFriends ? FeedCards.wallpaper(toolbar) : null;
-            if (fixedWallpaper == null && overlayEnabled() && content != null && canPromoteOverlay()
+            View fixedWallpaper = fixedBar ? FeedCards.wallpaper(toolbar) : null;
+            // The personal timeline already scrolls under the toolbar. Its native fill changes
+            // on scroll, which must not move the cover or re-pad the list.
+            boolean coverUnderBar = personalMoments && content != null && contentCoversToolbar(content, toolbar);
+            if (!coverUnderBar && fixedWallpaper == null && overlayEnabled() && content != null && canPromoteOverlay()
                     && !hasUnsupportedSurface(content) && isPromotionColorAllowed()) {
                 scroller = promoted ? resolveScroller(density) : findPrimaryScroller(content, toolbar, density);
                 if (scroller != null && (!nativeOverlay
@@ -1968,7 +2050,7 @@ public final class NativeTopBarCards {
                 nextOverlay = covers;
             } else {
                 if (promoted) releasePromoted();
-                nextOverlay = nativeOverlay;
+                nextOverlay = nativeOverlay || coverUnderBar;
             }
 
             if (!layoutMutated || (diagCount == 0 && (nextOverlay || promoted))) {
@@ -1978,7 +2060,7 @@ public final class NativeTopBarCards {
 
             toolbar.getLocationInWindow(origin);
             int newTop = -origin[1];
-            boolean nextFixedGradient = filePreview && !nextOverlay && previewGradient();
+            boolean nextFixedGradient = fixedWallpaper == null && filePreview && !nextOverlay && previewGradient();
             if (nextFixedGradient && scopeRoot != null) {
                 scopeRoot.getLocationInWindow(at);
                 newTop = Math.max(newTop, at[1] - origin[1]);
@@ -1988,6 +2070,7 @@ public final class NativeTopBarCards {
                 // Sample the wallpaper directly so the back lens works above the list bounds.
                 nextOverlay = true;
                 clearBarChrome();
+                if (chatInfo) applyOverlayWindowAndMasks();
                 glass.backdrop(fixedWallpaper, fixedWallpaper);
                 bandBackdrop.stop();
                 band.release();
@@ -2028,8 +2111,8 @@ public final class NativeTopBarCards {
 
             float centerY = toolbar.getPaddingTop()
                     + (toolbar.getHeight() - toolbar.getPaddingTop() - toolbar.getPaddingBottom()) / 2f;
-            float diameter = Math.max(0f, Math.min(48f * density, toolbar.getHeight() - 8f * density));
-            float edge = 10f * density;
+            float diameter = buttonDiameter(toolbar, density);
+            float edge = buttonInset(density);
             float gap = 4f * density;
             int n = icons.size();
             if (centers.length < n) centers = new float[n];
@@ -2095,6 +2178,10 @@ public final class NativeTopBarCards {
                         shifts.put(icon, shift);
                     }
                     shift.align(toolbar, cx[i], centerY, origin, at);
+                    if ((personalMoments || facingGroup) && icon instanceof ImageView image) {
+                        if (shift.contrast == null) shift.contrast = new MomentsTopBarCards.Icon(image, false);
+                        shift.contrast.apply(darkPress ? 0xfffafafa : 0xff202124);
+                    }
                     View bound = press.bind(toolbar, icon, bounds, r, darkPress, this::invalidateSelf);
                     if (bound != null) livePress.add(bound);
                 }
@@ -2122,7 +2209,7 @@ public final class NativeTopBarCards {
         }
 
         private boolean showOverlayGradient() {
-            return progressiveEnabled() && FeedCards.wallpaper(toolbar) == null;
+            return progressiveEnabled() && (personalMoments || FeedCards.wallpaper(toolbar) == null);
         }
 
         private void pauseBackdrop() {
@@ -2211,7 +2298,7 @@ public final class NativeTopBarCards {
                 float density = density();
                 if (overlay) {
                     boolean dark = overlayIsDark();
-                    int material = ChatGlassSurface.mode("native_top");
+                    int material = facingGroup ? ChatGlassSurface.LIQUID : ChatGlassSurface.mode("native_top");
                     int blur = ChatGlassSurface.blurRadiusDp("native_top", material);
                     if (showOverlayGradient()) {
                         ViewBackdropSampler bandSampler = material != ChatGlassSurface.PLAIN
@@ -2222,6 +2309,8 @@ public final class NativeTopBarCards {
                                 toolbar.getWidth(), top, bottom, density, dark, 1f);
                     }
                     int fill = dark ? 0xFF282828 : 0xFFF7F7F7;
+                    if ((personalMoments || facingGroup) && material != ChatGlassSurface.PLAIN)
+                        fill = dark ? 0x86212830 : 0x88ffffff;
                     strokePaint.setColor(dark ? 0x26FFFFFF : 0xB8FFFFFF);
                     float halfStroke = strokePaint.getStrokeWidth() / 2f;
                     for (int i = 0; i < buttons.size(); i++) {

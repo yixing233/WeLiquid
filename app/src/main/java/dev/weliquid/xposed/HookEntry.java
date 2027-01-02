@@ -105,8 +105,13 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
                         protected void afterHookedMethod(MethodHookParam param) {
                             Context attached = (!param.hasThrowable() && param.thisObject instanceof Context)
                                     ? (Context) param.thisObject : null;
+                            boolean toolsProcess = (TARGET_PACKAGE + ":tools").equals(lpparam.processName);
+                            if (attached != null && (toolsProcess || TARGET_PACKAGE.equals(lpparam.processName))) {
+                                try { dev.weliquid.feature.MiniSearchPage.init(toolsProcess); }
+                                catch (Throwable error) { XposedBridge.log(error); }
+                            }
                             if (lpparam.processName != null && !TARGET_PACKAGE.equals(lpparam.processName)) {
-                                if (attached != null && (TARGET_PACKAGE + ":tools").equals(lpparam.processName)) {
+                                if (attached != null && toolsProcess) {
                                     try { NativeTopBarCards.initReader(); }
                                     catch (Throwable error) { XposedBridge.log(error); }
                                 }
@@ -198,6 +203,7 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
         initFeature("TopBarScanFeature", () -> TopBarScanFeature.INSTANCE.init(lpparam));
         initFeature("BubbleFeature", () -> BubbleFeature.INSTANCE.init(lpparam));
         initFeature("ChatToolbarFeature", () -> ChatToolbarFeature.INSTANCE.init(lpparam));
+        initFeature("FriendAddedTime", () -> dev.weliquid.feature.FriendAddedTime.init(lpparam.classLoader));
         initFeature("ConversationFilterFeature", () -> ConversationFilterFeature.INSTANCE.init(lpparam));
         initFeature("TabBackgroundFeature", () -> TabBackgroundFeature.INSTANCE.init(lpparam));
     }

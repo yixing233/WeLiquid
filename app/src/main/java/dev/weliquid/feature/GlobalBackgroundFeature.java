@@ -317,7 +317,6 @@ public final class GlobalBackgroundFeature {
         set.add(host + "plugin.lite.ui.WxaLiteAppLiteUI");
         set.add(host + "ui.chatting.gallery.ImageGalleryUI");
         set.add(host + "ui.chatting.gallery.ImageGalleryGridUI");
-        set.add(host + "ui.chatting.gallery.MediaHistoryGalleryUI");
         set.add(host + "plugin.subapp.ui.gallery.GestureGalleryUI");
         set.add(host + "plugin.gallery.picker.view.ImageCropUI");
         set.add(host + "plugin.sns.ui.SnsBrowseUI");
@@ -327,6 +326,8 @@ public final class GlobalBackgroundFeature {
         set.add(host + "plugin.finder.ui.FinderShareFeedRelUI");
         set.add(host + "plugin.gallery.ui.ImagePreviewUI");
         set.add(host + "plugin.gallery.ui.AlbumPreviewUI");
+        // Translucent handoff between the picker and chat while the images are queued.
+        set.add(host + "ui.chatting.SendImgProxyUI");
         set.add(host + "plugin.luckymoney.ui.LuckyMoneyBeforeDetailUI");
         set.add(host + "plugin.location_soso.SoSoProxyUI");
         set.add(host + "plugin.finder.feed.ui.FinderProfileTimeLineUI");

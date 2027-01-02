@@ -222,7 +222,7 @@ final class SystemBarsCoordinator {
 
     /** Verified 8.0.76 public gate: LauncherUI.e7 -> NewChattingTabUI.k -> chat foreground.
      * Never infer foreground from a cached fragment, hidden title, or attached chat shell. */
-    private static Boolean chatForeground(Activity activity) {
+    static Boolean chatForeground(Activity activity) {
         java.lang.reflect.Method method = FOREGROUND.get(activity.getClass());
         if (method == null) return null;
         try { return (Boolean) method.invoke(activity); }
@@ -527,13 +527,15 @@ final class SystemBarsCoordinator {
         state.momentsDetail = "com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI".equals(activity.getClass().getName());
         state.works = "com.tencent.mm.plugin.brandservice.ui.flutter.BizMyWorksFlutterViewActivity".equals(activity.getClass().getName());
         if (state.works) state.surface = SettingsTheme.isDark(activity) ? 0xFF191919 : 0xFFF7F7F7;
-        if ((state.works || ChatWindowInsetsCoordinator.isBottomOwned(window)) && state.observer == null) {
+        if ((state.works || state.momentsDetail || ChatWindowInsetsCoordinator.isBottomOwned(window)) && state.observer == null) {
             final WeakReference<Window> owner = new WeakReference<>(window);
             state.observer = () -> {
                 Window current = owner.get();
                 if (current != null) {
                     WindowState value = WINDOWS.get(current);
-                    if (value != null && (value.works || ChatWindowInsetsCoordinator.isBottomOwned(current))) applyNavigationBar(current, value);
+                    if (value != null && (value.works || ChatWindowInsetsCoordinator.isBottomOwned(current)
+                            || value.momentsDetail && value.wallpaper != (WallpaperUnderlay.find(current.getDecorView()) != null)))
+                        applyNavigationBar(current, value);
                 }
                 return true;
             };
@@ -553,7 +555,9 @@ final class SystemBarsCoordinator {
         // The Moments detail list ends above the navigation inset, exposing the black window backing.
         // Works is Flutter: its surface ends at the safe area. Continue the page
         // surface under the system handle instead of exposing the black backing.
-        boolean fillStrip = state.works || state.momentsDetail || (buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window));
+        state.wallpaper = state.momentsDetail && WallpaperUnderlay.find(decor) != null;
+        boolean fillStrip = state.works || state.momentsDetail && !state.wallpaper
+                || buttons && !ChatWindowInsetsCoordinator.shouldExposeBottom(window);
         int color = fillStrip ? state.surface : Color.TRANSPARENT;
         if (state.applied) {
             if (window.getNavigationBarColor() != state.lastNavigation) state.navigation = window.getNavigationBarColor();
@@ -683,7 +687,7 @@ final class SystemBarsCoordinator {
         final ArrayDeque<View> wrapperQueue = new ArrayDeque<>();
         final WeakHashMap<View, WrapperState> wrapperColors = new WeakHashMap<>();
         int navigation, divider, appearance, surface;
-        boolean contrast, applied, momentsDetail, works;
+        boolean contrast, applied, momentsDetail, wallpaper, works;
         int lastNavigation, lastAppearance;
         boolean lastContrast;
         android.view.ViewTreeObserver tree;

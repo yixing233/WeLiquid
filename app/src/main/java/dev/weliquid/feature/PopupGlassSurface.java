@@ -80,6 +80,10 @@ class PopupGlassSurface extends Drawable {
 
     Rect surfaceBounds() { return getBounds(); }
 
+    boolean sourceAvailable(View root, View view) {
+        return root.isAttachedToWindow() && root.isShown() && root.getRootView() != view.getRootView();
+    }
+
     @Override public void draw(Canvas canvas) {
         if (disposed) return;
         View view = owner.get(), root = source.get();
@@ -90,9 +94,8 @@ class PopupGlassSurface extends Drawable {
         visible.set(b);
         if (b.isEmpty()) return;
         boolean canSample = needsBackdrop() && canvas.isHardwareAccelerated()
-                && root != null && root.isAttachedToWindow() && root.isShown()
-                && root.getRootView() != view.getRootView();
-        if (canSample && dirty) {
+                && root != null && sourceAvailable(root, view);
+        if (canSample && (dirty || ready && !backdrop.hasDisplayList())) {
             dirty = false; ready = false;
             LiquidGlassSettings settings = GlassMaterialSettings.optics(component);
             float reach = mode == ChatGlassSurface.LIQUID && settings.edgeWidth > 0f

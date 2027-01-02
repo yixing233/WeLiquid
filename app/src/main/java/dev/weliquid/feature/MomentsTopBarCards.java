@@ -425,7 +425,7 @@ final class MomentsTopBarCards {
         void restore() { if (children) view.setClipChildren(true); if (padding) view.setClipToPadding(true); }
     }
 
-    private static final class Icon {
+    static final class Icon {
         final ImageView view;
         final boolean camera;
         ColorFilter original, owned;

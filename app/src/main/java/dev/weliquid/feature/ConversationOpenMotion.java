@@ -2,6 +2,7 @@ package dev.weliquid.feature;
 
 import android.animation.ValueAnimator;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
@@ -35,7 +36,7 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
     private static final int HOME_CONTAINER = 0x7f093c61, HOME_PREVIEW = 0x7f095262;
     static final PathInterpolator EASE_IN_OUT = new PathInterpolator(.42f, 0f, .58f, 1f);
     static final int CLOSE_MS = 295;
-    private static final int OPEN_MS = 360;
+    static final int OPEN_MS = 360;
     private static WeakReference<ConversationOpenMotion> pending = new WeakReference<>(null);
 
     private final View root;
@@ -49,7 +50,7 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
     private Card card;
     private Runnable pendingBack;
     private WeakReference<View> previewRow;
-    private String previewIdentity;
+    private String rowIdentity;
     private long previewFrameTime;
     private float previewTime;
     private final Rect previewFrame = new Rect();
@@ -89,6 +90,49 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         if (previous != null) previous.run();
     }
 
+    record ActivityLaunch(String identity, Rect bounds, float radius, float time,
+                          WeakReference<View> row, int side, int gap, Card preview) {
+        void releasePreview(View window) {
+            if (preview == null) return;
+            if (window != null) window.getOverlay().remove(preview);
+            preview.release();
+        }
+
+        Card captureRow() {
+            View source = row.get();
+            return source != null && source.isAttachedToWindow() && identity.equals(ConversationListBridge.rowIdentity(source))
+                    ? Card.capture(source, side, gap) : null;
+        }
+
+        Card material() {
+            View source = row.get();
+            if (source == null) return null;
+            Card card = new Card(source);
+            card.recordFill(source, side, gap);
+            return card;
+        }
+    }
+
+    static ActivityLaunch takeActivityLaunch(View window) {
+        ConversationOpenMotion next = pending.get();
+        if (next == null || next.root != window || next.rowIdentity == null || next.rowIdentity.isEmpty()) return null;
+        // Just like replace(), continue the press from its original row and clock.
+        // Restarting at zero with the already expanded rectangle changes the zoom.
+        Rect bounds = new Rect(next.from);
+        var end = ConversationReturnMotion.notification(window, next.rowIdentity).destination(window, window);
+        if (end.row() != null) {
+            int height = end.row().getHeight() - 2 * end.gap();
+            int top = Math.round(bounds.exactCenterY() - height * .5f);
+            bounds.set(end.row().getLeft() + end.side(), top, end.row().getRight() - end.side(), top + height);
+        }
+        ActivityLaunch launch = new ActivityLaunch(next.rowIdentity, bounds, next.radius,
+                next.previewTime, new WeakReference<>(end.row()), next.side, next.gap, next.card);
+        next.root.removeCallbacks(next.previewTick);
+        next.card = null;
+        next.run();
+        return launch;
+    }
+
     static boolean interruptPending(View window, Runnable close) {
         ConversationOpenMotion next = pending.get();
         if (next == null || next.previewRow != null || next.root != window || !window.hasWindowFocus()) return false;
@@ -102,10 +146,9 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
     static void prepare(View row, int chatId, int sideDp, int gapDp, int radiusDp, ConversationReturnMotion origin) {
         ConversationOpenMotion next = pending.get();
         if (next != null && next.previewRow != null && next.previewRow.get() == row
-                && next.root == row.getRootView() && next.previewIdentity != null
-                && next.previewIdentity.equals(ConversationListBridge.rowIdentity(row))) {
+                && next.root == row.getRootView() && next.rowIdentity != null
+                && next.rowIdentity.equals(ConversationListBridge.rowIdentity(row))) {
             next.previewRow = null;
-            next.previewIdentity = null;
             next.origin = origin;
             next.root.removeCallbacks(next);
             next.root.postDelayed(next, 3500);
@@ -139,11 +182,11 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         next.origin = origin;
         next.side = side;
         next.gap = gap;
+        next.rowIdentity = ConversationListBridge.rowIdentity(row);
         next.card = Card.capture(row, side, gap);
         if (preview) {
             if (next.card == null) return;
             next.previewRow = new WeakReference<>(row);
-            next.previewIdentity = ConversationListBridge.rowIdentity(row);
         }
         pending = new WeakReference<>(next);
         next.tree.addOnPreDrawListener(next);
@@ -203,6 +246,14 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         float zoom = hasCard ? Math.max(0f, 1f - time / .60f) : 0f;
         return Math.max(frame.height() / (float) h,
                 frame.width() / (float) w * (1f - .48f * zoom * zoom));
+    }
+
+    static void transformPage(Matrix matrix, Rect frame, int width, int height, float time, Card card) {
+        float scale = pageScale(frame, width, height, time, card != null);
+        float left = width * (1f - scale) * .5f;
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(left, frame.top);
+        if (card != null) card.update(frame, left, width * scale, time);
     }
 
     private ConversationOpenMotion(View root, int chatId, Rect bounds, float radius) {
@@ -305,9 +356,29 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         private float previewCorner;
         private float opacity = 1f, zoom = 1f, pageLeft, pageRight;
 
-        private Card(View source, int side, int gap) {
+        // The stopped LauncherUI may have discarded its glass display lists.
+        // Use the actual pixels of the pressed row, including its wallpaper tint.
+        static Card fromLauncher(Bitmap home, Rect bounds, int width, int height, View window, Card material) {
+            Rect pixels = new Rect(Math.round(bounds.left * home.getWidth() / (float) width),
+                    Math.round(bounds.top * home.getHeight() / (float) height),
+                    Math.round(bounds.right * home.getWidth() / (float) width),
+                    Math.round(bounds.bottom * home.getHeight() / (float) height));
+            if (!pixels.intersect(0, 0, home.getWidth(), home.getHeight())) return null;
+            Card card = material != null ? material : new Card(window);
+            card.row.setPosition(0, 0, bounds.width(), bounds.height());
+            RecordingCanvas canvas = card.row.beginRecording();
+            try { canvas.drawBitmap(home, pixels, new Rect(0, 0, bounds.width(), bounds.height()), null); }
+            finally { card.row.endRecording(); }
+            return card;
+        }
+
+        private Card(View source) {
             int night = source.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
             surface = night == Configuration.UI_MODE_NIGHT_YES ? 0x232426 : 0xffffff;
+        }
+
+        private Card(View source, int side, int gap) {
+            this(source);
             int width = source.getWidth() - 2 * side, height = source.getHeight() - 2 * gap;
             row.setPosition(0, 0, width, height);
             RecordingCanvas canvas = row.beginRecording(width, height);
@@ -315,12 +386,17 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
                 canvas.translate(-side, -gap);
                 source.draw(canvas);
             } finally { row.endRecording(); }
+            recordFill(source, side, gap);
+        }
+
+        private void recordFill(View source, int side, int gap) {
+            int width = source.getWidth() - 2 * side, height = source.getHeight() - 2 * gap;
             // Extend the material without stretching the avatar, unread badge or pinned marker.
             Drawable background = source.getBackground();
-            if (background != null) {
+            if (background != null && width > 0 && height > 0) {
                 int band = Math.max(1, height / 3);
                 fill.setPosition(0, 0, width, band);
-                canvas = fill.beginRecording(width, band);
+                RecordingCanvas canvas = fill.beginRecording(width, band);
                 try {
                     canvas.translate(-side, -gap - (height - band) * .5f);
                     background.draw(canvas);
@@ -401,9 +477,12 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         private final View target, pane;
         private final View home, preview;
         private final boolean returning, interactive;
+        private final NotificationReturnMotion window;
+        private final Transformation windowFrame;
         private final Matrix pageMatrix = new Matrix();
         private boolean restored;
         private int lastOffset = -1;
+        private float folderAlpha = -1f;
         private final ViewOutlineProvider saved;
         private final boolean clipped;
         private final Rect savedBounds;
@@ -427,15 +506,22 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         };
 
         Transition(View target, View pane, Animation slide, Rect from, float radius, boolean returning) {
+            this(target, pane, slide, from, radius, returning, null);
+        }
+
+        Transition(View target, View pane, Animation slide, Rect from, float radius, boolean returning,
+                   NotificationReturnMotion window) {
             super(false);
             if (slide != null) addAnimation(slide);
+            this.window = window;
+            windowFrame = window == null ? null : new Transformation();
             this.returning = returning;
-            interactive = slide == null;
+            interactive = slide == null && window == null;
             this.target = target;
             this.pane = pane;
             this.from = from;
             this.radius = radius;
-            nativeDuration = interactive ? 0 : slide.computeDurationHint();
+            nativeDuration = slide == null ? 0 : slide.computeDurationHint();
             duration = Math.max(1L, Math.round((returning ? CLOSE_MS : OPEN_MS) * ValueAnimator.getDurationScale()));
             // LauncherUI can translate either the home page or its cached image.
             // Scope the compensation to these two siblings of the embedded chat.
@@ -457,6 +543,7 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             tree = target.getViewTreeObserver();
             tree.addOnPreDrawListener(this);
             target.addOnAttachStateChangeListener(this);
+            if (window != null) return;
             pane.setOutlineProvider(mask);
             pane.setClipToOutline(true);
             pane.setClipBounds(frame);
@@ -488,10 +575,21 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             } catch (ReflectiveOperationException | RuntimeException ignored) { }
         }
 
+        void startWindow(Card source, float startTime) {
+            initialTime = lastTime = startTime;
+            if (source != null) showCard(source);
+            onPreDraw();
+        }
+
         void showCard(Card source) {
+            setCard(source);
+            if (!returning) render(EASE_IN_OUT.getInterpolation(initialTime), pageMatrix);
+        }
+
+        private void setCard(Card source) {
+            removeCard();
             card = source;
             card.setBounds(0, 0, target.getWidth(), target.getHeight());
-            if (!returning) render(EASE_IN_OUT.getInterpolation(initialTime), pageMatrix);
         }
 
         private void removeCard() {
@@ -502,8 +600,12 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         }
 
         boolean reverse(Runnable close) {
-            if (returning || restored || target.getAnimation() != this || !pane.isShown()) return false;
+            if (returning || restored || (window == null && target.getAnimation() != this) || !pane.isShown()) return false;
             if (closeAfterReverse != null) return true;
+            if (window != null) {
+                Card destination = window.returnCard();
+                if (destination != null) setCard(destination);
+            }
             // Use the last drawn frame, even if input arrived during a long UI-thread stall.
             reverseFrom = EASE_IN_OUT.getInterpolation(lastTime);
             reverseDuration = Math.max(1L, Math.round(duration * .5f * lastTime));
@@ -524,11 +626,12 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             // Finish WeChat's entry callbacks in order so the home list and gestures unlock.
             // The visual transform travels backwards independently of this native clock.
             float nativeTime = (lastTime - initialTime + (1f - lastTime) * fraction) / (1f - initialTime);
-            super.getTransformation(first + (fraction >= 1f ? nativeDuration : (long) (nativeTime * nativeDuration)), out);
+            if (window == null) super.getTransformation(first + (fraction >= 1f ? nativeDuration : (long) (nativeTime * nativeDuration)), out);
             out.clear();
             float remaining = 1f - fraction;
             render(reverseFrom * remaining * remaining, out.getMatrix());
             if (fraction < 1f) return true;
+            if (window != null) return false;
             // Keep the last frame clipped until the host has hidden the embedded fragment.
             // Never run fragment transactions inside dispatchDraw.
             closePosted = true;
@@ -558,7 +661,7 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             float time = initialTime + (elapsed - entryDelay) / (float) duration;
             // Keep WeChat's listener callbacks in sync without modifying its cached slide.
             float nativeTime = (time - initialTime) / (1f - initialTime);
-            boolean more = super.getTransformation(first + (time >= 1f ? nativeDuration
+            boolean more = window != null ? time < 1f : super.getTransformation(first + (time >= 1f ? nativeDuration
                     : (long) (nativeTime * nativeDuration)), out);
             out.clear();
             if (!more || time >= 1f) {
@@ -578,6 +681,10 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             return true;
         }
 
+        void fadeFolderOnSwipe() {
+            folderAlpha = pane.getAlpha();
+        }
+
         boolean followSwipe() {
             if (restored) return false;
             int offset = target.getLeft();
@@ -589,7 +696,9 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             }
             if (offset != lastOffset) {
                 lastOffset = offset;
-                shrink(EASE_IN_OUT.getInterpolation(Math.min(1f, offset / (float) target.getWidth())), offset);
+                float progress = EASE_IN_OUT.getInterpolation(Math.min(1f, offset / (float) target.getWidth()));
+                shrink(progress, offset);
+                if (folderAlpha >= 0) pane.setAlpha(folderAlpha * NotificationReturnMotion.folderOpacity(1f - progress));
             }
             return true;
         }
@@ -613,21 +722,21 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
             frameAt(frame, from, w, h, time);
             corner = cornerAt(radius, w, time);
             // Constrain the entire pane, including the live page behind its overlay.
-            pane.setClipBounds(frame);
-            pane.invalidateOutline();
+            if (window == null) {
+                pane.setClipBounds(frame);
+                pane.invalidateOutline();
+            }
             // Scale the real conversation inside the expanding card. Once they meet,
             // the same transform carries both all the way to the window edges.
-            float scale = pageScale(frame, w, h, time, card != null);
-            float left = w * (1f - scale) * .5f;
-            matrix.setScale(scale, scale);
-            matrix.postTranslate(left, frame.top);
+            transformPage(matrix, frame, w, h, time, time < .60f ? card : null);
+            if (window != null) window.clipWindow(frame, corner);
             if (card != null) {
+                if (window != null) card.previewCorner = corner;
                 // The fully covered row is still needed for interrupting Back, but
                 // does not need to participate in the rest of the page's draws.
                 if (time >= .60f) {
                     if (card.getCallback() != null) pane.getOverlay().remove(card);
                 } else {
-                    card.update(frame, left, w * scale, time);
                     if (card.getCallback() == null) pane.getOverlay().add(card);
                 }
             }
@@ -636,7 +745,8 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
         void restore() {
             if (restored) return;
             restored = true;
-            if (returning) target.setAnimationMatrix(null);
+            if (folderAlpha >= 0) pane.setAlpha(folderAlpha);
+            if (returning || window != null) target.setAnimationMatrix(null);
             if (restoreShadow != null) restoreShadow.run();
             removeCard();
             if (tree.isAlive()) tree.removeOnPreDrawListener(this);
@@ -650,7 +760,15 @@ final class ConversationOpenMotion implements ViewTreeObserver.OnPreDrawListener
 
         @Override public boolean onPreDraw() {
             // View.clearAnimation() and replacement can detach without calling cancel().
-            if (interactive) followSwipe();
+            if (window != null) {
+                long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                if (restored || !target.isShown() || !getTransformation(now, windowFrame)) {
+                    window.run();
+                } else {
+                    if (!returning) target.setAnimationMatrix(windowFrame.getMatrix());
+                    pane.postInvalidateOnAnimation();
+                }
+            } else if (interactive) followSwipe();
             else if ((returning ? pane : target).getAnimation() != this || !target.isShown()) restore();
             else {
                 pinBackground(home);

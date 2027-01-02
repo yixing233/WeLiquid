@@ -38,6 +38,18 @@ final class HostProfileBridge {
 final class SelfProfile {
     public static void initialize(Context context) { BootstrapDoubles.call("profile", context); }
 }
+final class ContactActions {
+    static void remark(ClassLoader loader) { BootstrapDoubles.call("remark", loader); }
+    static void search(ClassLoader loader) { BootstrapDoubles.call("contacts-search", loader); }
+}
+final class ChatAlbumSheet {
+    static void init(ClassLoader loader) { BootstrapDoubles.call("chat-album", loader); }
+}
+final class MomentsLikes {
+    static void init(Context context, ClassLoader loader, boolean confetti) {
+        BootstrapDoubles.call("moments-likes", context, loader, confetti);
+    }
+}
 final class SystemBarsCoordinator {
     public static void init() { BootstrapDoubles.call("system-bars"); }
 }

@@ -2,6 +2,8 @@ package dev.weliquid.feature;
 
 import android.content.Context;
 
+import dev.weliquid.WexStore;
+import dev.weliquid.xposed.XC_MethodHook;
 import dev.weliquid.xposed.XposedBridge;
 import dev.weliquid.xposed.callbacks.XC_LoadPackage;
 
@@ -36,6 +38,13 @@ public final class FeatureBootstrap {
         start("本人资料", new Initializer() {
             @Override public void run() { SelfProfile.initialize(context); }
         });
+        ClassLoader loader = selectedHostLoader(lpparam);
+        optional("contacts_search_only", "通讯录独立搜索", () -> ContactActions.search(loader));
+        optional("profile_quick_remark", "个人主页快速备注", () -> ContactActions.remark(loader));
+        optional("chat_album_sheet", "聊天窗半屏相册", () -> ChatAlbumSheet.init(loader));
+        optional("moments_direct_album", "发朋友圈直接进相册", () -> directAlbum(loader));
+        optional("moments_like_egg", "朋友圈点赞彩蛋",
+                () -> MomentsLikes.init(context, loader, WexStore.INSTANCE.getBool("moments_like_confetti", false)));
         start("系统栏适配", new Initializer() {
             @Override public void run() { SystemBarsCoordinator.init(); }
         });
@@ -128,6 +137,21 @@ public final class FeatureBootstrap {
         start("删除确认与朋友圈玻璃", InteractionGlass::init);
         start("发现页卡片", new Initializer() {
             @Override public void run() { DiscoverPageCards.init(); }
+        });
+    }
+
+    private static void optional(String key, String name, Initializer initializer) {
+        if (WexStore.INSTANCE.getBool(key, false)) start(name, initializer);
+    }
+
+    private static void directAlbum(ClassLoader loader) throws ReflectiveOperationException {
+        // Both timeline implementations check this key before opening the camera menu.
+        var read = Class.forName("ih.a", false, loader).getDeclaredMethod("e", String.class, boolean.class);
+        if (read.getReturnType() != boolean.class) return;
+        XposedBridge.hookMethod(read, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) {
+                if ("clicfg_sns_cancel_camera_sheet".equals(param.args[0])) param.setResult(true);
+            }
         });
     }
 

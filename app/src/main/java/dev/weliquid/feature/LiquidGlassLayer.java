@@ -275,6 +275,7 @@ final class LiquidGlassLayer {
                 || effectRadius != radius || effectBlur != blur || effectLiquid != liquid || effectDensity != density
                 || (liquid && !settings.sameOptics(effectSettings));
         boolean changed = revision != sourceRevision || offsetX != x || offsetY != y || opticsChanged
+                || effectValid && !node.hasDisplayList()
                 || originChanged || recordedRegion.right != region.right || recordedRegion.bottom != region.bottom;
         if (sampled && (changed || !effectValid)) {
             // A failed unchanged input uses a neutral surface until its source or geometry changes.

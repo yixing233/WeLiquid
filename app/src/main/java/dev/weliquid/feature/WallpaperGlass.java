@@ -125,12 +125,13 @@ final class WallpaperGlass extends Drawable {
     private long materialRevision = -1;
     private long drawnRevision = -1;
     private int x, y, mode, tint;
+    private LiquidGlassSettings optics;
     private float blur;
     private boolean textureReady;
 
     private boolean hasTexture() {
         return source != null && source.filtered.texture(blur,
-                mode == ChatGlassSurface.LIQUID ? GlassMaterialSettings.optics(key).saturation : 1f) != null;
+                mode == ChatGlassSurface.LIQUID ? optics.saturation : 1f) != null;
     }
 
     static boolean available(View view) {
@@ -179,6 +180,7 @@ final class WallpaperGlass extends Drawable {
         if (materialRevision != GlassMaterialSettings.revision()) {
             materialRevision = GlassMaterialSettings.revision();
             mode = forceLiquid ? ChatGlassSurface.LIQUID : ChatGlassSurface.mode(key);
+            optics = GlassMaterialSettings.optics(key);
             blur = ChatGlassSurface.blurRadiusDp(key, mode) * density;
             tint = LiquidGlassLayer.tintAlpha(ChatGlassSurface.opacity(key), mode == ChatGlassSurface.LIQUID, blur);
         }
@@ -210,7 +212,6 @@ final class WallpaperGlass extends Drawable {
         try {
             if (clip != null) canvas.clipPath(clip);
             boolean liquid = mode == ChatGlassSurface.LIQUID;
-            LiquidGlassSettings optics = GlassMaterialSettings.optics(key);
             textureReady = hasTexture();
             boolean sampled = layer.drawRecordedBackground(canvas, source.node, source.revision, x, y, rect,
                     visible, radius, blur, liquid, dark ? 0xff1d1e22 : 0xffffffff, density, tint, optics);

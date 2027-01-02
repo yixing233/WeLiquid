@@ -74,6 +74,11 @@ public final class DiscoverPageCards {
         OPEN_IM("contact_openim_cards_enabled"),
         ONLY_CHAT("only_chat_cards_enabled"),
         SERVICES("me_services_cards_enabled"),
+        FAVORITES("me_favorites_cards_enabled"),
+        ALBUM("me_album_cards_enabled"),
+        PERSONAL_MOMENTS("moments_personal_cards_enabled"),
+        SETTINGS_SEARCH("settings_search_glass_enabled"),
+        INTERACTIONS("moments_interaction_cards_enabled"),
         ADD_FRIEND("add_friend_cards_enabled"),
         PROFILE("contact_profile_cards_enabled"),
         FRIEND_SETTINGS("friend_settings_cards_enabled"),
@@ -92,9 +97,12 @@ public final class DiscoverPageCards {
         return switch (page) {
             case "com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI",
                  "com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsByOtherWayUI" -> PageCard.ADD_FRIEND;
-            case "com.tencent.mm.plugin.profile.ui.ContactInfoUI" -> PageCard.PROFILE;
+            case "com.tencent.mm.plugin.profile.ui.ContactInfoUI",
+                 "com.tencent.mm.plugin.profile.ui.ContactMoreInfoUIWxContact",
+                 "com.tencent.mm.plugin.profile.ui.ContactMoreInfoUI" -> PageCard.PROFILE;
             case "com.tencent.mm.plugin.profile.ui.ProfileSettingUI" -> PageCard.FRIEND_SETTINGS;
-            case "com.tencent.mm.plugin.profile.ui.PermissionSettingUI" -> PageCard.PERMISSIONS;
+            case "com.tencent.mm.plugin.profile.ui.PermissionSettingUI",
+                 "com.tencent.mm.plugin.profile.ui.PermissionSettingUI2" -> PageCard.PERMISSIONS;
             case "com.tencent.mm.ui.SingleChatInfoUI" -> PageCard.CHAT_INFO;
             case "com.tencent.mm.chatroom.ui.ChatroomInfoUI" -> PageCard.ROOM_INFO;
             default -> null;
@@ -420,8 +428,10 @@ public final class DiscoverPageCards {
             NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view, pageType.getName());
             return;
         }
-        if ("com.tencent.mm.plugin.subapp.ui.pluginapp.AddMoreFriendsUI".equals(pageType.getName())) {
-            SecondaryWallpaper.attachEmbedded(view);
+        PageCard card = preferenceCard(pageType.getName());
+        if (card == PageCard.ADD_FRIEND || card == PageCard.PROFILE || card == PageCard.FRIEND_SETTINGS
+                || card == PageCard.PERMISSIONS || card == PageCard.CHAT_INFO || card == PageCard.ROOM_INFO) {
+            if (card == PageCard.ADD_FRIEND || card == PageCard.PERMISSIONS) SecondaryWallpaper.attachEmbedded(view, card);
             NativeTopBarCards.syncEmbedded(fragment, (Activity) rawActivity, view, pageType.getName());
         }
         Session session = EMBEDDED.get(fragment);
@@ -438,7 +448,9 @@ public final class DiscoverPageCards {
             return false;
         }
         if (isMMPreference && Arrays.asList(UTILITY_PREFERENCES).contains(className)) return true;
-        if ("com.tencent.mm.plugin.profile.ui.PermissionSettingUI".equals(className)) return true;
+        if (preferenceCard(className) == PageCard.PERMISSIONS
+                || "com.tencent.mm.plugin.profile.ui.ContactMoreInfoUI".equals(className)
+                || "com.tencent.mm.plugin.profile.ui.ContactMoreInfoUIWxContact".equals(className)) return true;
         if (className.startsWith("com.tencent.mm.plugin.setting.ui.setting.permission.Setting")
                 && className.endsWith("PermissionUI")) return true;
         if ("com.tencent.mm.plugin.setting.ui.setting.SettingsAboutCamera".equals(className)
@@ -641,6 +653,8 @@ public final class DiscoverPageCards {
 
     private static boolean hasSettingsEntries(ViewGroup column) {
         if (containsEditText(column)) return false;
+        // Selecting Chats Only hides the second permission group.
+        if (column.findViewById(0x7f09664a) != null && column.findViewById(0x7f094cf7) != null) return true;
         float density = column.getResources().getDisplayMetrics().density;
         int entries = 0;
         for (int i = 0; i < column.getChildCount(); i++) {
@@ -652,7 +666,7 @@ public final class DiscoverPageCards {
 
     /** Excludes standalone descriptions/links, hero images and titles from static settings lists. */
     private static boolean settingsColumnEntry(View child, float density) {
-        return child instanceof ViewGroup && child.getVisibility() == View.VISIBLE
+        return child instanceof ViewGroup && child.getId() != 0x7f0948c4 && child.getVisibility() == View.VISIBLE
                 && viewHeight(child) >= Math.round(36f * density)
                 && !containsEditText(child) && inspectRowContent(child)[0]
                 && (hasClickableTarget(child) || hasInteractiveControl(child));
@@ -963,6 +977,14 @@ public final class DiscoverPageCards {
                 styleFooterContainer(child);
                 continue;
             }
+            if (kind == KIND_SEARCH && !wallpaper && child.findViewById(SETTINGS_SEARCH_ID) == null) {
+                restoreChildBindings(child);
+                continue;
+            }
+            if (kind == KIND_SEARCH && child.findViewById(SETTINGS_SEARCH_ID) != null) {
+                styleSettingsSearchHeader(child, density, dark, wallpaper, rowInsetH);
+                continue;
+            }
             if (kind == KIND_SEARCH || kind == KIND_MEDIA_FOOTER || kind == KIND_HERO) {
                 SavedContainerState container = ensureSavedContainer(child);
                 clearBackgroundToTransparent(child);
@@ -1025,7 +1047,7 @@ public final class DiscoverPageCards {
         SavedContainerState saved = ensureSavedContainer(group);
         // Native separator Views keep their physical height. A continuous group fill prevents
         // those slots showing the page canvas as full-width seams between our inset dividers.
-        int fillColor = dark ? 0xFF1D1E22 : Color.WHITE;
+        int fillColor = wallpaper ? Color.TRANSPARENT : dark ? 0xFF1D1E22 : Color.WHITE;
         float fillRadius = CARD_RADIUS_DP * density;
         if (saved.groupFill == null) saved.groupFill = new GradientDrawable();
         if (saved.groupColor != fillColor || saved.groupRadius != fillRadius) {
@@ -1169,6 +1191,8 @@ public final class DiscoverPageCards {
         if (child == null || child.getVisibility() == View.GONE) {
             return KIND_EMPTY;
         }
+        if (isContactHeader(child)) return KIND_PROFILE;
+        if (child.findViewById(SETTINGS_SEARCH_ID) != null) return KIND_SEARCH;
         int special = settingsPreferenceKind(adapter, pos);
         if (special != KIND_UNKNOWN) return special;
         if (containsEditText(child)) {
@@ -2063,10 +2087,19 @@ public final class DiscoverPageCards {
     }
 
     private static void styleSettingsSearchHeader(View header, float density, boolean dark, boolean wallpaper, int inset) {
-        SavedContainerState saved = ensureSavedContainer(header);
-        clearBackgroundToTransparent(header);
-        if (!(header instanceof ViewGroup)) return;
         View search = header.findViewById(SETTINGS_SEARCH_ID);
+        if (!wallpaper && search != null && SAVED_ROWS.containsKey(search)) restoreChildBindings(header);
+        if (header == search) {
+            if (wallpaper) styleItemRow(search, POS_SOLO, density, dark, true, 0, SETTINGS_DIVIDER_START_DP);
+            return;
+        }
+        SavedContainerState saved = ensureSavedContainer(header);
+        if (wallpaper) clearBackgroundToTransparent(header);
+        if (!(header instanceof ViewGroup)) return;
+        if (wallpaper && search != null) {
+            saved.addSubView(search);
+            styleItemRow(search, POS_SOLO, density, dark, wallpaper, 0, SETTINGS_DIVIDER_START_DP);
+        }
         ViewGroup group = (ViewGroup) header;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
@@ -2305,6 +2338,11 @@ public final class DiscoverPageCards {
         return !visibleInHeader(header, header.findViewById(PROFILE_STATUS_STRIP_ID));
     }
 
+    private static boolean isContactHeader(View row) {
+        return row.getId() == CONTACT_PROFILE_HEADER_ID || (row.findViewById(CONTACT_PROFILE_DETAILS_ID) != null
+                && row.findViewById(0x7f0915a6) != null);
+    }
+
     private static void styleProfileHeader(ListView list, View header, float density, boolean dark, boolean wallpaper) {
         SavedListState state = SAVED_LISTS.get(list);
         boolean published = hasProfileStatus(list, header, state != null && state.profileStatus);
@@ -2324,7 +2362,7 @@ public final class DiscoverPageCards {
             PROFILE_HEADERS.put(header, saved);
         }
         if (header.getBackground() != saved.written) saved.original = header.getBackground();
-        boolean contact = header.getId() == CONTACT_PROFILE_HEADER_ID;
+        boolean contact = isContactHeader(header);
         View avatar = header.findViewById(contact ? 0x7f0915a6 : 0x7f0906e8);
         int top = 0;
         if (avatar != null && avatar.getHeight() > 0) {
@@ -2338,8 +2376,10 @@ public final class DiscoverPageCards {
         int canvas = wallpaper ? Color.TRANSPARENT : (dark ? 0xFF0F1012 : 0xFFF2F3F5);
         if (saved.written == null || saved.top != top || saved.bottom != bottom || saved.inset != inset || saved.color != color || saved.canvas != canvas) {
             GradientDrawable fill = new GradientDrawable();fill.setColor(color);fill.setCornerRadius(CARD_RADIUS_DP * density);
-            Drawable panel = wallpaper && WallpaperGlass.available(header)
-                    ? new WallpaperGlass(header, "page_cards", CARD_RADIUS_DP * density, dark) : fill;
+            if (saved.glass != null) saved.glass.release();
+            saved.glass = wallpaper && WallpaperGlass.available(header)
+                    ? new WallpaperGlass(header, "page_cards", CARD_RADIUS_DP * density, dark) : null;
+            Drawable panel = saved.glass != null ? saved.glass : fill;
             saved.written = new LayerDrawable(new Drawable[]{new ColorDrawable(canvas),new InsetDrawable(panel,inset,top,inset,bottom)});
             saved.top=top;saved.bottom=bottom;saved.inset=inset;saved.color=color;saved.canvas=canvas;
         }
@@ -2380,6 +2420,7 @@ public final class DiscoverPageCards {
     }
 
     private static final class ProfileHeaderState {
+        WallpaperGlass glass;
         final WeakHashMap<View,PageChrome> backplates = new WeakHashMap<>();
         final WeakHashMap<View,ProfilePadding> paddings = new WeakHashMap<>();
         Drawable original, written;
@@ -2390,6 +2431,7 @@ public final class DiscoverPageCards {
             return value;
         }
         void restore(View view) {
+            if (glass != null) glass.release();
             if (view.getBackground() == written) setBackgroundKeepingPadding(view, original);
             for (java.util.Map.Entry<View,PageChrome> entry : backplates.entrySet()) entry.getValue().restore(entry.getKey());
             for(java.util.Map.Entry<View,ProfilePadding> entry:paddings.entrySet()) entry.getValue().restore(entry.getKey());
@@ -2614,7 +2656,7 @@ public final class DiscoverPageCards {
         }
 
         int minH = Math.round(ROW_MIN_HEIGHT_DP * density);
-        if (row.getId() != CONTACT_SEARCH_ID && row.getMinimumHeight() < minH) {
+        if (row.getId() != CONTACT_SEARCH_ID && row.getId() != SETTINGS_SEARCH_ID && row.getMinimumHeight() < minH) {
             row.setMinimumHeight(minH);
         }
 
@@ -3094,7 +3136,7 @@ public final class DiscoverPageCards {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    private static final class PageChrome {
+    static final class PageChrome {
         Drawable original;
         ColorDrawable fill;
         int appliedColor;

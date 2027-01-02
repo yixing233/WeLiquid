@@ -103,14 +103,16 @@ final class ShadeGestures extends XC_MethodHook {
     }
 
     private void installFullReplyTemplates(ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> injector = loader.loadClass("com.android.systemui.statusbar.notification.row.NotificationRowContentBinderInjectorImpl");
-        Method oneLine = injector.getDeclaredMethod("useOneLine", android.content.Context.class,
-                android.content.Context.class, android.app.Notification.class);
-        XposedBridge.hookMethod(oneLine, new XC_MethodHook() {
-            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (hasReply((android.app.Notification)p.args[2])) p.setResult(false);
-            }
-        });
+        try {
+            Class<?> injector = loader.loadClass("com.android.systemui.statusbar.notification.row.NotificationRowContentBinderInjectorImpl");
+            Method oneLine = injector.getDeclaredMethod("useOneLine", android.content.Context.class,
+                    android.content.Context.class, android.app.Notification.class);
+            XposedBridge.hookMethod(oneLine, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (hasReply((android.app.Notification)p.args[2])) p.setResult(false);
+                }
+            });
+        } catch (ReflectiveOperationException unavailable) { /* The framework template is independent of MIUI. */ }
         // SystemUI recovers the builder from the posted notification. Track only
         // our reply builders, without retaining the notification or private fields.
         var replies = java.util.Collections.synchronizedMap(
@@ -585,13 +587,25 @@ final class ShadeGestures extends XC_MethodHook {
                         || !"com.tencent.mm".equals(n.getPackageName())
                         || n.getNotification().extras.getString(TOKEN) == null) return;
                 replyRows.add(card);
-                decorate(card, ReplyMotion.surface(card), messageColor(card));
+                int surface = ReplyMotion.surface(card);
+                Integer foreground = messageColor(card);
+                decorate(card, surface, foreground);
                 ReplyTextColors colors = new ReplyTextColors(card, () -> {
                     try { return (boolean)isPinned.invoke(card); }
                     catch (ReflectiveOperationException | RuntimeException unavailable) { return false; }
                 });
-                if (hasReply(n.getNotification()) && !n.getNotification().extras.getBoolean(android.app.Notification.EXTRA_IS_GROUP_CONVERSATION))
-                    colors.align = alignRow;
+                if (hasReply(n.getNotification())) {
+                    if (!n.getNotification().extras.getBoolean(android.app.Notification.EXTRA_IS_GROUP_CONVERSATION))
+                        colors.align = alignRow;
+                    // SystemUI can replace an action background after binding the heads-up template.
+                    colors.checkButton = label -> {
+                        if (!isReply(label)) return;
+                        if (label.getBackgroundTintList() != null) label.setBackgroundTintList(null);
+                        if (label.getBackground() instanceof android.graphics.drawable.RippleDrawable ripple
+                                && ripple.getNumberOfLayers() > 0 && ripple.getDrawable(0) instanceof ReplyMotion.Capsule) return;
+                        decorate(label, surface, foreground);
+                    };
+                }
                 textColors.put(card, new java.lang.ref.WeakReference<>(colors));
             }
         };
@@ -616,7 +630,8 @@ final class ShadeGestures extends XC_MethodHook {
     private void decorate(View view, int surface, Integer foreground) {
         if (isReply(view) && view instanceof android.widget.TextView label) {
             float d = label.getResources().getDisplayMetrics().density;
-            var capsule = new ReplyMotion.Capsule(d, 4, 9, surface, 56, 30);
+            float width = label.getPaint().measureText(label.getText().toString());
+            var capsule = ReplyMotion.Capsule.button(d, surface, width, label.getLineHeight());
             int l = label.getPaddingLeft(), t = label.getPaddingTop(), r = label.getPaddingRight(), b = label.getPaddingBottom();
             if (foreground != null) label.setTextColor(foreground);
             label.setBackgroundTintList(null);

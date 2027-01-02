@@ -23,7 +23,7 @@ import android.widget.TextView;
 import java.util.regex.Pattern;
 
 /** File receipts have a native summary. LiteApp previews paint their own Flutter actions. */
-final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListener {
+final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnPreDrawListener {
     private final View scope;
     private final boolean litePreview;
     private ViewTreeObserver observer;
@@ -35,6 +35,8 @@ final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListen
     private final Surface surface = new Surface();
     private final PackageAction packageAction = new PackageAction();
     private final FileIcon.Binding fileIcon = new FileIcon.Binding();
+    private static final int[] ACTION_IDS = {0x7f091a70, 0x7f091a74, 0x7f091a88, 0x7f091a89};
+    private final GlassAction[] actions = new GlassAction[ACTION_IDS.length];
 
     AttachmentPageStyle(View scope, boolean litePreview) {
         this.scope = scope;
@@ -55,7 +57,10 @@ final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListen
 
     void setEnabled(boolean enabled) {
         if (!enabled) {
-            if (observer != null && observer.isAlive()) observer.removeOnGlobalLayoutListener(this);
+            if (observer != null && observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(this);
+                observer.removeOnPreDrawListener(this);
+            }
             observer = null;
             restore();
             return;
@@ -63,8 +68,30 @@ final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListen
         if (observer == null || !observer.isAlive()) {
             observer = scope.getViewTreeObserver();
             observer.addOnGlobalLayoutListener(this);
+            if (!litePreview) {
+                observer.addOnPreDrawListener(this);
+                scope.invalidate();
+            }
         }
         onGlobalLayout();
+    }
+
+    @Override public boolean onPreDraw() {
+        // A completed download can switch WeButton state after the last layout.
+        if (observer == null || !scope.isShown()) return true;
+        if (body == null || !body.isShown() || !body.isAttachedToWindow()) {
+            onGlobalLayout();
+            if (body != null) return true;
+        }
+        if (observer != null) syncActions(SettingsTheme.isDark(scope.getContext()));
+        return true;
+    }
+
+    private void syncActions(boolean dark) {
+        for (int i = 0; i < actions.length; i++) {
+            View button = (body == null ? scope : body).findViewById(ACTION_IDS[i]);
+            actions[i] = GlassAction.sync(actions[i], button instanceof TextView ? button : null, dark);
+        }
     }
 
     @Override public void onGlobalLayout() {
@@ -101,6 +128,7 @@ final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListen
             fileIcon.syncReceipt((ImageView) summary.getChildAt(0), filename == null ? null : filename.toString());
             syncNameBackground(summary.getBackground() == surface ? name : null, d);
             packageAction.sync((ViewGroup) body, name);
+            syncActions(dark);
             if (body.getPaddingBottom() != writtenBottom) originalBottom = body.getPaddingBottom();
             View root = body.getRootView();
             WindowInsets insets = root.getRootWindowInsets();
@@ -167,6 +195,10 @@ final class AttachmentPageStyle implements ViewTreeObserver.OnGlobalLayoutListen
     }
 
     private void restore() {
+        for (int i = 0; i < actions.length; i++) {
+            if (actions[i] != null) actions[i].restore();
+            actions[i] = null;
+        }
         fileIcon.restore();
         syncNameBackground(null, 0f);
         packageAction.restore();

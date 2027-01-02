@@ -14,7 +14,6 @@ import java.util.WeakHashMap;
 /** Negative Z keeps wallpaper behind the host without shifting native child indices. */
 final class WallpaperUnderlay extends ImageView implements View.OnAttachStateChangeListener,
         ViewTreeObserver.OnPreDrawListener {
-    private static final int NATIVE_TABS = 0x7f093c64;
     private static final int LOADING_PANEL = 0x7f094168;
     private static final int PAGE_FILL = 0x7f0953fe;
     private static final int CONVERSATION_EMPTY_FOOTER = 2131300414;
@@ -54,8 +53,6 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
     private Drawable lastPicture;
     private int lastAlpha, lastWidth, lastHeight;
     private boolean pictureChanged;
-    private int startupFrames;
-    private boolean homeReady;
     private final WeakHashMap<View, Integer> loadingPasses = new WeakHashMap<>();
     private boolean settlingPage;
     private final WeakHashMap<View, int[]> offsets = new WeakHashMap<>();
@@ -83,8 +80,12 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
         }
     }
 
+    private final FacingGroupGlass facingGroup;
+
     WallpaperUnderlay(Context context) {
         super(context);
+        facingGroup = context.getClass().getName().equals("com.tencent.mm.plugin.pwdgroup.ui.FacingCreateChatRoomAllInOneUI")
+                ? new FacingGroupGlass() : null;
         setBackground(new ColorDrawable(SettingsTheme.isDark(context) ? 0xff191919 : 0xffededed));
         addOnAttachStateChangeListener(this);
     }
@@ -100,6 +101,7 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
         if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
         active.remove(this);
         tree = null;
+        if (facingGroup != null) facingGroup.restore();
         restoreUnused(true);
     }
 
@@ -123,21 +125,11 @@ final class WallpaperUnderlay extends ImageView implements View.OnAttachStateCha
             getLocationInWindow(imageAt);
             for (int i = 0; i < host.getChildCount(); i++) visit(host.getChildAt(i));
         }
-        restoreUnused(false);
-        // On cold launch the native tab strip may draw before posted resume work
-        // attaches the floating controls. Allow up to three layout passes to settle.
-        View pager = homePager == null ? null : homePager.get();
-        if (!homeReady && pager != null && pager.isShown() && HomeWallpaperFeature.OVERLAY_TAG.equals(getTag())) {
-            NavigationBarFeature.Config config = NavigationBarFeature.config();
-            View nativeTabs = getRootView().findViewById(NATIVE_TABS);
-            if (config.enabled && config.floating && nativeTabs != null && nativeTabs.isShown()
-                    && startupFrames < 3) {
-                startupFrames++;
-                postInvalidateOnAnimation();
-                return false;
-            }
-            homeReady = true;
+        if (facingGroup != null) {
+            if (isShown() && getDrawable() != null) facingGroup.sync(getRootView());
+            else facingGroup.restore();
         }
+        restoreUnused(false);
         if (settlingPage) postInvalidateOnAnimation();
         return !settlingPage;
     }

@@ -15,6 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FEATURE = ROOT / "app/src/main/java/dev/weliquid/feature"
 SOURCES = dict(runpy.run_path(str(ROOT / "scripts/tests/chat-footer-checks.py"))["SOURCES"])
+SOURCES["dev/weliquid/feature/HomeWallpaperFeature.java"] = "package dev.weliquid.feature; class HomeWallpaperFeature {static boolean isFolded(android.app.Activity a){return false;}}"
 
 # Expand only this test's temporary Android doubles, never shared fixtures.
 SOURCES["android/content/res/Resources.java"] = '''package android.content.res; public class Resources {private final android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();private final Configuration config=new Configuration();public android.util.DisplayMetrics getDisplayMetrics(){return metrics;}public Configuration getConfiguration(){return config;}}'''
@@ -152,6 +153,13 @@ final class FloatingHeaderParts {
  static int applies;static final class State {}
  static State apply(android.view.View header,State state,boolean separated){applies++;return state==null?new State():state;}
  static void restore(State state){}
+}'''
+SOURCES["dev/weliquid/feature/FeedCards.java"] = '''package dev.weliquid.feature;
+final class FeedCards {
+    static final class GestureStrip {
+        void updateChatGap(android.view.View layout) {}
+        void clear() {}
+    }
 }'''
 SOURCES["dev/weliquid/feature/FloatingHeaderStyle.java"] = '''package dev.weliquid.feature;
 import android.view.View;import android.graphics.drawable.Drawable;

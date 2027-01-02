@@ -21,11 +21,14 @@ def settings_catalog_checks(spec):
 
     overview = spec.split("private fun settingsGroups(", 1)[1].split("internal fun SettingsState.pageOf", 1)[0]
     for name, keys in {
-        "messageActions": ("chat_swipe_quote", "chat_jump_to_bottom", "message_keep_recalled"),
+        "messageActions": ("chat_swipe_quote", "chat_jump_to_bottom", "message_keep_recalled",
+                           "chat_album_sheet"),
+        "contacts": ("contacts_search_only", "profile_quick_remark"),
         "notificationReplies": ("notification_quick_reply", "notification_delay", "notification_bubbles",
                                 "notification_bubble_keep", "sampleMessage"),
         "messageAppearance": ("chat_message_grouping_enabled", "chat_avatar_grouping_enabled", "chat_message_voice_enabled"),
-        "moments": ("top_moments_cards", "moments_cards_enabled"),
+        "moments": ("top_moments_cards", "moments_cards_enabled", "moments_direct_album",
+                    "moments_like_egg", "moments_like_confetti"),
         "conversationCards": ("conversation_cards_enabled", "device_card_enabled", "fold_card_enabled"),
         "menu": ("delete_card_enabled", "chat_message_menu_glass_enabled", "forward_sheet_enabled", "sheet_glass_enabled"),
     }.items():
@@ -167,7 +170,7 @@ def static_checks():
         assert legacy not in manifest, "standard 入口不再声明 legacy 元数据: " + legacy
     assert not (ROOT / "app/src/main/assets/xposed_init").exists(), "legacy assets/xposed_init 应已删除"
     assert read("app/src/main/resources/META-INF/xposed/java_init.list").split() == ["dev.weliquid.xposed.ModuleEntry"]
-    assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm", "com.android.systemui"]
+    assert read("app/src/main/resources/META-INF/xposed/scope.list").split() == ["com.tencent.mm", "com.android.systemui", "com.android.intentresolver"]
     assert "staticScope=true" in read("app/src/main/resources/META-INF/xposed/module.prop").split()
     hook_entry = read("app/src/main/java/dev/weliquid/xposed/HookEntry.java")
     assert "de.robv.android.xposed" not in hook_entry

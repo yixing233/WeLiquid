@@ -145,17 +145,27 @@ public final class MomentsTopBarChecks {
         Activity unrelated = new Activity(); XposedBridge.invoke(unrelated, "onResume", new Class<?>[0]); Handler.drain();
         check(unrelated.getWindow().getDecorView().getViewTreeObserver().listeners.isEmpty(), "other activities are untouched");
         nativeBarsOpaque();
+        personalMomentsBar();
         fileReceiptAndArchive();
         previewBars();
         packageReceiptAction();
         nativeBarsOverlay(new Activity(), false);
-        nativeBarsOverlay(new com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI(), true);
+        nativeBarsOverlay(new com.tencent.mm.plugin.subapp.ui.gallery.GestureGalleryUI(), true);
+        var picker = new com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI();
+        ViewGroup pickerRoot = (ViewGroup) picker.getWindow().getDecorView();
+        Toolbar pickerBar = new Toolbar(picker);
+        pickerRoot.addView(pickerBar);
+        pickerRoot.attach();
+        XposedBridge.invoke(picker, "onPostResume", new Class<?>[0]);
+        check(pickerBar.getViewTreeObserver().listeners.isEmpty(), "photo picker keeps native layout during selection");
         nativeBarsPromotedOverlay();
         nativeBarsSafeFallbacks();
         nativeBarsFrostedAndChromePromotion();
         nativeBarsEmbeddedCustomBarPromotion();
         permissionToolbarDiscovery();
         embeddedFriendsToolbar();
+        chatInfoFirstFrame(new com.tencent.mm.ui.SingleChatInfoUI());
+        chatInfoFirstFrame(new com.tencent.mm.chatroom.ui.ChatroomInfoUI());
         vasActivityNestedToolbar();
         nativeBarsTransientHidePreservesCards();
         nativeBarsEdgeToEdgeStatusBarExtension();
@@ -168,6 +178,37 @@ public final class MomentsTopBarChecks {
         notificationChatGuards();
         nativeBarsTopAnchoringAndGuards();
         System.out.println("PASS: Moments, standard, and home top bars, geometry, icon centering and restore ("+assertions+" assertions; host doubles, no GPU claim)");
+    }
+
+    private static void personalMomentsBar() {
+        Activity activity = new com.tencent.mm.plugin.sns.ui.SnsUserUI();
+        activity.getResources().getDisplayMetrics().density = 3f;
+        ViewGroup root = (ViewGroup)activity.getWindow().getDecorView();
+        ViewGroup content = new ViewGroup(activity); content.setId(android.R.id.content);
+        android.widget.ListView posts = new android.widget.ListView(activity); content.addView(posts);
+        ActionBarContainer container = new ActionBarContainer(activity);
+        Toolbar toolbar = new Toolbar(activity); container.addView(toolbar);
+        WeImageView back = new WeImageView(activity), camera = new WeImageView(activity);
+        back.setImageDrawable(new ColorDrawable(-1)); camera.setImageDrawable(new ColorDrawable(-1));
+        back.setClickable(true); camera.setClickable(true); toolbar.addView(back); toolbar.addView(camera);
+        root.addView(content); root.addView(container);
+        root.layout(0,0,1200,2670); content.layout(0,0,1200,2670); posts.layout(0,0,1200,2670);
+        container.layout(0,0,1200,278); toolbar.layout(0,134,1200,278);
+        back.layout(0,0,144,144); camera.layout(1056,0,1200,144); root.attach();
+        NativeTopBarCards.Dressing dressing = new NativeTopBarCards.Dressing(activity, toolbar, content);
+        dressing.update(java.util.List.of(back,camera));
+        check(dressing.overlay && !dressing.promoted && posts.getPaddingTop() == 0,
+                "personal cover stays under toolbar without list promotion");
+        container.setBackground(new ColorDrawable(-1));
+        toolbar.setBackground(new ColorDrawable(-1));
+        dressing.update(java.util.List.of(back,camera));
+        check(dressing.overlay && !dressing.promoted && posts.getPaddingTop() == 0 && content.getTop() == 0,
+                "native white fill on scroll never shifts personal cover");
+        check(back.getIconColor() == 0xff202124 && camera.getIconColor() == 0xff202124,
+                "personal topbar native icons contrast with light glass");
+        dressing.dispose();
+        check(back.getIconColor() == -1 && camera.getIconColor() == -1,
+                "personal topbar restores original native icon colors");
     }
 
     private static void fileReceiptAndArchive() throws Throwable {
@@ -195,6 +236,13 @@ public final class MomentsTopBarChecks {
         info.layout(0,0,400,600); icon.layout(168,80,232,144);
         name.layout(24,168,376,222); size.layout(80,240,320,268);
         root.insets = new android.view.WindowInsets(); root.insets.nav = 24; root.attach();
+        FeedCards.image = new ImageView(a);
+        bar.setBackground(new ColorDrawable(-1));
+        XposedBridge.invoke(a,"onPostResume",new Class<?>[0]);
+        NativeTopBarCards.Dressing receipt = (NativeTopBarCards.Dressing) bar.getBackground();
+        check(receipt.overlay && !receipt.fixedGradient && !receipt.promoted && body.getTop() == 92,
+                "wallpaper replaces the white receipt toolbar immediately without moving content");
+        FeedCards.image = null;
         XposedBridge.invoke(a,"onPostResume",new Class<?>[0]);
         check(bar.getBackground() instanceof NativeTopBarCards.Dressing
                 && ((NativeTopBarCards.Dressing)bar.getBackground()).buttons.size()==2,
@@ -378,10 +426,15 @@ public final class MomentsTopBarChecks {
         blocked.setText("此文件已被用户投诉并核实存在安全风险，无法接收。"); blocked.setVisibility(View.GONE);
         browser.setText("用QQ浏览器打开"); browser.setVisibility(View.GONE);
         other.setText("用其他应用打开"); other.setVisibility(View.GONE);
+        other.setId(0x7f091a89);
         root.layout(0,0,400,900); column.layout(0,80,400,900); root.attach();
         AttachmentPageStyle style = new AttachmentPageStyle(root,false);
         style.setEnabled(true);
         Drawable apkIcon = icon.getDrawable();
+        other.setVisibility(View.VISIBLE);
+        style.onPreDraw();
+        check(GlassAction.lastShown == other, "late open-with action binds before paint without scroll or layout");
+        other.setVisibility(View.GONE);
         check(apkIcon instanceof FileIcon && ((FileIcon)apkIcon).data==FileIconData.APK,
                 "numeric APK suffix gets an Android mark");
         style.onGlobalLayout();
@@ -944,6 +997,49 @@ public final class MomentsTopBarChecks {
         XposedBridge.invoke(activity,"onDestroy",new Class<?>[0]);
         check(toolbar.getBackground()==null && title.getBackground()==titleBg && scroll.getPaddingTop()==0
                         && scroll.getClipToPadding(),"permission toolbar teardown restores native background and scroll insets");
+    }
+
+    private static void chatInfoFirstFrame(Activity activity) throws Throwable {
+        ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
+        ActionBarOverlayLayout overlay = new ActionBarOverlayLayout(activity);
+        ViewGroup content = new ViewGroup(activity);
+        content.setId(android.R.id.content);
+        ActionBarContainer bar = new ActionBarContainer(activity);
+        Toolbar toolbar = new Toolbar(activity);
+        View mask = new View(activity);
+        Drawable white = new ColorDrawable(-1);
+        toolbar.setBackground(white);
+        bar.setBackground(new ColorDrawable(-1));
+        mask.setBackground(new ColorDrawable(-1));
+        activity.getWindow().setStatusBarColor(-1);
+        decor.addView(overlay); overlay.addView(content); content.addView(mask);
+        overlay.addView(bar); bar.addView(toolbar);
+        FeedCards.image = new ImageView(activity);
+        XposedBridge.invoke(activity, "onPostResume", new Class<?>[0]);
+        decor.layout(0,0,400,900); overlay.layout(0,0,400,900); content.layout(0,0,400,900);
+        bar.layout(0,24,400,72); toolbar.layout(0,0,400,48); mask.layout(0,0,400,24);
+        decor.attach();
+        var observer = decor.getViewTreeObserver().listeners.get(0);
+        observer.onPreDraw();
+        check(toolbar.getBackground() instanceof NativeTopBarCards.Dressing dressing && dressing.overlay
+                        && bar.getBackground() == null && mask.getBackground() == null
+                        && activity.getWindow().getStatusBarColor() == 0,
+                "chat info clears bar and status on first layout before the back icon binds");
+        ImageView back = new ImageView(activity);
+        back.setClickable(true); back.setImageDrawable(new ColorDrawable(-1));
+        toolbar.addView(back); back.layout(0,0,44,48);
+        bar.setBackground(new ColorDrawable(-1));
+        observer.onPreDraw();
+        check(bar.getBackground() == null && ((NativeTopBarCards.Dressing)toolbar.getBackground()).buttons.size() == 1,
+                "chat info clears host repaint while binding the native back button");
+        FeedCards.image = null;
+        observer.onPreDraw();
+        check(toolbar.getBackground() == white && mask.getBackground() != null && bar.getBackground() != null,
+                "removing wallpaper while the page is open restores toolbar, mask and container");
+        XposedBridge.invoke(activity, "onDestroy", new Class<?>[0]);
+        check(toolbar.getBackground() == white && mask.getBackground() != null && bar.getBackground() != null
+                        && decor.getViewTreeObserver().listeners.isEmpty(), "chat info restores native layers and detaches");
+        FeedCards.image = null;
     }
 
     private static void embeddedFriendsToolbar() throws Throwable {
@@ -2126,7 +2222,7 @@ public final class MomentsTopBarChecks {
             XposedBridge.invoke(setAct, "onDestroy", new Class<?>[0]);
 
             // B) MallIndexUIv2: MMWeUIBounceView -> [dummy NestedScrollView, FrameLayout -> RelativeLayout -> ListView]
-            Activity mallAct = new Activity();
+            Activity mallAct = new com.tencent.mm.plugin.mall.ui.MallIndexUIv2();
             mallAct.getResources().getDisplayMetrics().density = 3f;
             ViewGroup mallDecor = (ViewGroup) mallAct.getWindow().getDecorView();
             ActionBarOverlayLayout mallOv = new ActionBarOverlayLayout(mallAct);
@@ -2153,6 +2249,7 @@ public final class MomentsTopBarChecks {
             Toolbar mallToolbar = new Toolbar(mallAct);
             mallBar.setBackground(new ColorDrawable(0xFFEDEDED));
             mallToolbar.setBackground(new ColorDrawable(0xFFEDEDED));
+            Drawable nativeMallBar = mallBar.getBackground(), nativeMallToolbar = mallToolbar.getBackground();
             ViewGroup mallBack = new ViewGroup(mallAct); mallBack.setId(700); mallBack.setClickable(true);
             ImageView mallLeft = new ImageView(mallAct); mallLeft.setImageDrawable(new ColorDrawable(-1));
             mallBack.addView(mallLeft);
@@ -2180,6 +2277,13 @@ public final class MomentsTopBarChecks {
             mallOv.setOverlayMode(false);
             mallDecor.attach();
 
+            FeedCards.image = new ImageView(mallAct);
+            XposedBridge.invoke(mallAct, "onPostResume", new Class<?>[0]);
+            NativeTopBarCards.Dressing services = (NativeTopBarCards.Dressing) mallToolbar.getBackground();
+            check(services.overlay && !services.promoted && mallBar.getBackground() == null
+                            && mallLv.getPaddingTop() == 0,
+                    "services clears native chrome on the first wallpaper frame without shifting the list");
+            FeedCards.image = null;
             XposedBridge.invoke(mallAct, "onPostResume", new Class<?>[0]);
             mallContent.layout(0, 0, 1200, 2670);
             mallFrosted.layout(0, 0, 1200, 2670);
@@ -2196,14 +2300,11 @@ public final class MomentsTopBarChecks {
             mallLeft.layout(36, 36, 108, 108);
             android.view.ViewTreeObserver.OnPreDrawListener mallListener =
                     mallToolbar.getViewTreeObserver().listeners.get(0);
-            check(!mallListener.onPreDraw(), "MallIndexUIv2 frame 2 pads ListView instead of dummy NestedScrollView");
-            check(mallDummyScroll.getPaddingTop() == 0 && mallLv.getPaddingTop() == 278,
-                    "MallIndexUIv2 leaves NestedScrollView backdrop at pt=0 and pads ListView to 278");
-            mallLv.layout(0, 0, 1200, 2670);
-            mallRow.layout(0, 0, 1200, 160);
-            check(!mallListener.onPreDraw() && mallRow.getTop() == 278,
-                    "MallIndexUIv2 frame 3 anchors row 0 to y=278 after mListPadding.top updates");
-            check(mallListener.onPreDraw(), "MallIndexUIv2 frame 4 settles");
+            check(mallListener.onPreDraw() && mallToolbar.getBackground() == nativeMallToolbar
+                            && mallBar.getBackground() == nativeMallBar,
+                    "services restores both native header fills when wallpaper is removed");
+            check(mallDummyScroll.getPaddingTop() == 0 && mallLv.getPaddingTop() == 0 && mallRow.getTop() == 0,
+                    "services preserves both scroll insets and row positions without wallpaper");
             XposedBridge.invoke(mallAct, "onDestroy", new Class<?>[0]);
 
             // C) Static page inside MMWeUIBounceView (only dummy NestedScrollView + static FrameLayout): not promoted.
@@ -2343,6 +2444,10 @@ public final class MomentsTopBarChecks {
         toolbar.layout(0, 134, 1200, 278);
         text1.layout(200, 36, 400, 108);
         directTitle.layout(200, 36, 400, 108);
+        View homeMask = new View(activity);
+        content.addView(homeMask);
+        homeMask.setBackground(new ColorDrawable(-1));
+        homeMask.layout(0, 0, 1200, 134);
         homeRow.layout(0, 0, 1200, 144);
         searchAction.layout(912, 0, 1056, 144);
         profile.layout(0, 12, 300, 132);
@@ -2373,6 +2478,23 @@ public final class MomentsTopBarChecks {
         //    both synchronous host writebacks and direct pre-draw drift are suppressed without flashing "微信".
         ChatWindowInsetsCoordinator.topOwned = true;
         try {
+            SystemBarsCoordinator.foreground = true;
+            activity.getWindow().setStatusBarColor(0xff102030);
+            bar.setBackground(new ColorDrawable(-1));
+            homeMask.setBackground(new ColorDrawable(-1));
+            listener.onPreDraw();
+            check(bar.getBackground() == null && homeMask.getBackground() == null
+                            && activity.getWindow().getStatusBarColor() == 0xff102030,
+                    "home container stays clear while active chat controls the shared status bar");
+            SystemBarsCoordinator.foreground = false;
+            activity.getWindow().setStatusBarColor(-1);
+            XposedBridge.invoke(bar, "setBackgroundDrawable", new Class<?>[]{Drawable.class}, new ColorDrawable(-1));
+            XposedBridge.invoke(toolbar, "setBackgroundDrawable", new Class<?>[]{Drawable.class}, new ColorDrawable(-1));
+            check(bar.getBackground() == null && toolbar.getBackground() instanceof HomeTopBarCards.Cards,
+                    "late home toolbar and container repaints cannot cover the returning list");
+            listener.onPreDraw();
+            check(activity.getWindow().getStatusBarColor() == 0, "verified home takes over before chat inset release");
+            SystemBarsCoordinator.foreground = null;
             XposedBridge.invoke(text1, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
             XposedBridge.invoke(directTitle, "setVisibility", new Class<?>[]{int.class}, View.VISIBLE);
             XposedBridge.invoke(replicaBar, "setAlpha", new Class<?>[]{float.class}, 1f);

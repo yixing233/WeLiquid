@@ -164,8 +164,14 @@ final class ChatWindowInsetsCoordinator {
         int statusMask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
         int currentStatus = controller == null ? 0 : controller.getSystemBarsAppearance() & statusMask;
         int restoredStatus = currentStatus == state.lastAppearance ? state.appearance & statusMask : currentStatus;
+        Activity activity = state.activity.get();
+        boolean folded = HomeWallpaperFeature.isFolded(activity);
         if (releaseTop) {
-            if (window.getStatusBarColor() == Color.TRANSPARENT) window.setStatusBarColor(state.statusColor);
+            // A deferred release can run after LauncherUI has already drawn its transparent header.
+            if (!(folded && (HomeWallpaperFeature.isEnabled() || GlobalBackgroundFeature.isEnabled()
+                    && GlobalBackgroundFeature.transparentStatusBar()))
+                    && !HomeTopBarCards.resumeStatusStrip(activity, window) && window.getStatusBarColor() == Color.TRANSPARENT)
+                window.setStatusBarColor(state.statusColor);
             View decor = window.getDecorView();
             int flags = decor.getSystemUiVisibility();
             int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
@@ -179,8 +185,6 @@ final class ChatWindowInsetsCoordinator {
                 controller.setSystemBarsAppearance(restoredAppearance, mask);
             }
         }
-        Activity activity = state.activity.get();
-        boolean folded = HomeWallpaperFeature.isFolded(activity);
         if (releaseBottom && !folded) SystemBarsCoordinator.restore(window);
         if (releaseLayout) {
             View decor = window.getDecorView();

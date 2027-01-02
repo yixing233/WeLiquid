@@ -17,6 +17,7 @@ final class ReplyTextColors implements ViewTreeObserver.OnPreDrawListener, View.
     private ViewTreeObserver observer;
     private ColorStateList applied;
     java.util.function.Consumer<View> align;
+    java.util.function.Consumer<TextView> checkButton;
     boolean layoutPending = true;
 
     ReplyTextColors(View card, BooleanSupplier floating) {
@@ -27,27 +28,28 @@ final class ReplyTextColors implements ViewTreeObserver.OnPreDrawListener, View.
     }
 
     @Override public boolean onPreDraw() {
-        if (layoutPending && align != null) {
-            layoutPending = false;
-            align.accept(card);
-        }
+        boolean layout = layoutPending;
+        layoutPending = false;
+        if (layout && align != null) align.accept(card);
         Integer color = foreground;
-        if (color == null || !floating.getAsBoolean()) {
+        boolean pinned = floating.getAsBoolean();
+        if (color == null || !pinned) {
             restore();
-            return true;
+            if (checkButton != null && (layout || pinned)) update(card, false);
+        } else {
+            if (applied == null || applied.getDefaultColor() != color) applied = ColorStateList.valueOf(color);
+            update(card, true);
         }
-        if (applied == null || applied.getDefaultColor() != color) applied = ColorStateList.valueOf(color);
-        tint(card);
         return true;
     }
 
-    private void tint(View view) {
+    private void update(View view, boolean tint) {
         if (view instanceof TextView text) {
-            Saved state = saved.computeIfAbsent(text, Saved::new);
-            state.apply(text, applied);
+            if (checkButton != null) checkButton.accept(text);
+            if (tint) saved.computeIfAbsent(text, Saved::new).apply(text, applied);
         }
         if (view instanceof ViewGroup group) {
-            for (int i = 0; i < group.getChildCount(); i++) tint(group.getChildAt(i));
+            for (int i = 0; i < group.getChildCount(); i++) update(group.getChildAt(i), tint);
         }
     }
 

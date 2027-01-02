@@ -2,6 +2,14 @@
 from notification_template_checks import ROOT, SOURCES, main
 
 SOURCES.update({
+    "android/widget/RemoteViews.java": """package android.widget;
+public class RemoteViews {
+    public CharSequence text;
+    public RemoteViews() {}
+    public RemoteViews(android.app.Notification.MessagingStyle style) {
+        if (style.getMessages().size() == 1) text=style.getMessages().get(0).getText();
+    }
+}""",
     "com/tencent/mm/pointers/PString.java": "package com.tencent.mm.pointers; public class PString { public String value; }",
     "com/tencent/mm/pointers/PInt.java": "package com.tencent.mm.pointers; public class PInt {}",
     "qm/a0.java": """package qm;
@@ -14,6 +22,7 @@ public class a0 {
 public class Bundle {
     public final java.util.Map<String,Object> values = new java.util.HashMap<>();
     public boolean containsKey(String key) { return values.containsKey(key); }
+    public void remove(String key) { values.remove(key); }
     public String getString(String key) { return (String)values.get(key); }
     public Bundle getBundle(String key) { return (Bundle)values.get(key); }
     public void putAll(Bundle other) { values.putAll(other.values); }
@@ -82,8 +91,20 @@ public class SelfProfile {
     public static String account="one";
     public static String accountFromPreferences(){return account;}
 }""",
+    "android/graphics/Bitmap.java": """package android.graphics;
+public class Bitmap {
+    public enum Config { ARGB_8888 }
+    public boolean recycled;
+    public boolean isRecycled(){return recycled;}
+    public int getWidth(){return 96;}
+    public int getHeight(){return 96;}
+    public static Bitmap createScaledBitmap(Bitmap input,int width,int height,boolean filter){return input;}
+    public Bitmap copy(Config config,boolean mutable){return new Bitmap();}
+}""",
     "android/graphics/drawable/Icon.java": """package android.graphics.drawable;
 public class Icon {
+    public android.graphics.Bitmap bitmap;
+    public static Icon createWithBitmap(android.graphics.Bitmap value){Icon i=new Icon(); i.bitmap=value; return i;}
     public static final int TYPE_RESOURCE=2;
     public int type=1;
     public int getType(){return type;}
@@ -112,7 +133,7 @@ public class Notification implements Cloneable {
     public static final String EXTRA_MESSAGES="android.messages", EXTRA_TEXT_LINES="android.textLines", EXTRA_TITLE="android.title", EXTRA_TEXT="android.text", EXTRA_BIG_TEXT="android.bigText";
     public Bundle extras=new Bundle();
     public long when=100;
-    public android.widget.RemoteViews contentView,bigContentView;
+    public android.widget.RemoteViews contentView,bigContentView,headsUpContentView;
     public MessagingStyle style;
     public boolean silent;
     public Action[] actions;
@@ -140,6 +161,8 @@ public class Notification implements Cloneable {
         public Builder(Notification value) { n=value; }
         public static Builder recoverBuilder(android.content.Context c,Notification value) { return new Builder(value); }
         public Builder setStyle(Style value) { n.style=(MessagingStyle)value; return this; }
+        public android.widget.RemoteViews createContentView() { return new android.widget.RemoteViews(n.style); }
+        public android.widget.RemoteViews createHeadsUpContentView() { return new android.widget.RemoteViews(n.style); }
         public Style getStyle(){return n.style;}
         public Builder setContentTitle(CharSequence title){n.extras.values.put(EXTRA_TITLE,title);return this;}
         public Builder setLargeIcon(android.graphics.drawable.Icon value){n.icon=value;return this;}
@@ -158,12 +181,16 @@ public class Notification implements Cloneable {
     public static class Style {}
     public static class MessagingStyle extends Style {
         final java.util.List<Message> messages=new java.util.ArrayList<>();
-        public MessagingStyle(Person user) {}
+        Person user;
+        CharSequence title;
+        public MessagingStyle(Person user) { this.user=user; }
+        public Person getUser() { return user; }
+        public CharSequence getConversationTitle() { return title; }
         boolean group;
         public MessagingStyle setGroupConversation(boolean value) { group=value;return this; }
         public boolean isGroupConversation(){return group;}
         public java.util.List<Message> getHistoricMessages(){return java.util.Collections.emptyList();}
-        public MessagingStyle setConversationTitle(CharSequence value) { return this; }
+        public MessagingStyle setConversationTitle(CharSequence value) { title=value; return this; }
         public MessagingStyle addMessage(Message m) { messages.add(m); return this; }
         public MessagingStyle addMessage(CharSequence t,long time,Person p) { return addMessage(new Message(t,time,p)); }
         public java.util.List<Message> getMessages() { return messages; }
@@ -209,6 +236,28 @@ import java.lang.reflect.*;
 import java.util.*;
 
 public class NotificationTemplateChecks {
+    public static class AvatarReader {
+        static android.graphics.Bitmap image;
+        static String lastMember;
+        static int fallbackReads;
+        public AvatarReader(Context context) {}
+        public android.graphics.Bitmap read(Context context,String member,String suffix){lastMember=member; return image;}
+        public static android.graphics.Bitmap fallback(String member){fallbackReads++; return new android.graphics.Bitmap();}
+    }
+    static void avatarReader() throws Exception {
+        reset();
+        set("avatar",AvatarReader.class.getMethod("read",Context.class,String.class,String.class));
+        set("contactAvatar",AvatarReader.class.getMethod("fallback",String.class));
+        Method lookup=type.getDeclaredMethod("memberIcon",String.class,String.class);
+        lookup.setAccessible(true);
+        AvatarReader.image=new android.graphics.Bitmap();
+        var icon=(android.graphics.drawable.Icon)lookup.invoke(instance,"one","wxid_a");
+        check("wxid_a".equals(AvatarReader.lastMember) && AvatarReader.fallbackReads==0,"notification reader first by member ID");
+        AvatarReader.image.recycled=true;
+        check(!icon.bitmap.recycled && lookup.invoke(instance,"one","wxid_a")==icon,"cache survives host eviction");
+        check(lookup.invoke(instance,"one","wxid_b")!=null && AvatarReader.fallbackReads==1,"invalid bitmap falls back to contact reader");
+        check(lookup.invoke(instance,"another","wxid_a")==null,"foreign account cannot reuse old avatar");
+    }
     static class ReusedRow {
         Notification.MessagingStyle.Message model;
         public ReusedRow getState() { return this; }
@@ -472,9 +521,17 @@ public class NotificationTemplateChecks {
         for(int mode:new int[]{2,3}) {
             reset(); context.audio.mode=mode;
             active(first,1);
-            check(count(convert(original("during call",101),"alice"))==2,"private history during call "+mode);
+            var during=convert(original("during call",101),"alice");
+            check(count(during)==2,"private history during call "+mode);
+            check("during call".contentEquals(during.contentView.text) && "during call".contentEquals(during.headsUpContentView.text),"latest private banner "+mode);
             active(convert(original("Alice: one",102),"1@chatroom"),1);
-            check(count(convert(original("Bob: two",103),"1@chatroom"))==2,"group history during call "+mode);
+            var groupCall=convert(original("Bob: two",103),"1@chatroom");
+            check(count(groupCall)==2 && "two".contentEquals(groupCall.headsUpContentView.text),"group history during call "+mode);
+            context.audio.mode=0;
+            var present=instance.getClass().getDeclaredMethod("present",Notification.Builder.class);
+            present.setAccessible(true);
+            var normal=(Notification)present.invoke(null,new Notification.Builder(during.clone()));
+            check(normal.contentView==null && normal.headsUpContentView==null && count(normal)==2,"call template released "+mode);
             Notification prepared=prepared("alice"), custom=original("custom",104);
             custom.bigContentView=new android.widget.RemoteViews();
             check(convert.invoke(instance,prepared,custom,"one","alice","tag",1)==prepared,"native custom view preserved "+mode);
@@ -482,6 +539,7 @@ public class NotificationTemplateChecks {
         avatarBurst();
         privateAvatarAndStickers();
         groupPreviews();
+        avatarReader();
         failedReply();
         System.out.println("PASS notification history and member handoff ("+checks+" assertions)");
     }

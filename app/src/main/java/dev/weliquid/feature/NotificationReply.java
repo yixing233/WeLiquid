@@ -26,6 +26,7 @@ import dev.weliquid.xposed.XposedBridge;
  * Only WeChat 8.0.76. History follows active notifications and native replacement. */
 final class NotificationReply extends XC_MethodHook {
     private static final String ACTION = "dev.weliquid.REPLY", TEXT = ACTION + ".text", TOKEN = ACTION + ".token";
+    private static final String CALL_TEMPLATE = ACTION + ".callTemplate";
     private static Context app;
     private static ClassLoader host;
     private static NotificationReply instance;
@@ -34,6 +35,12 @@ final class NotificationReply extends XC_MethodHook {
     private static volatile boolean bubbles;
     private record Incoming(String talker, String member, String name) {
         Incoming(String talker, String member) { this(talker, member, null); }
+
+        static Incoming nested(Incoming previous, String talker, String member) {
+            if (previous != null && previous.member != null && previous.talker.equals(talker)
+                    && (member == null || previous.member.equals(member))) return previous;
+            return new Incoming(talker, member);
+        }
     }
     private final ThreadLocal<Incoming> incoming = new ThreadLocal<>();
     private static volatile int gestures;
@@ -272,6 +279,47 @@ final class NotificationReply extends XC_MethodHook {
         return fetched != null && android.os.SystemClock.elapsedRealtime() - fetched <= 300_000;
     }
 
+    private android.graphics.Bitmap notificationAvatar(String member) {
+        Method method = avatar;
+        if (method == null) return null;
+        try {
+            if (loader == null) {
+                var ctor = method.getDeclaringClass().getDeclaredConstructor(Context.class);
+                ctor.setAccessible(true);
+                loader = ctor.newInstance(app);
+            }
+            return (android.graphics.Bitmap) method.invoke(loader, app, member, "");
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            loader = null;
+            return null;
+        }
+    }
+
+    private static boolean usable(android.graphics.Bitmap image) {
+        return image != null && !image.isRecycled() && Math.min(image.getWidth(), image.getHeight()) >= 16;
+    }
+
+    private android.graphics.drawable.Icon cacheAvatar(String account, String member, android.graphics.Bitmap bitmap) {
+        if (!usable(bitmap) || !account.equals(SelfProfile.accountFromPreferences())) return null;
+        int side = Math.min(112, Math.min(bitmap.getWidth(), bitmap.getHeight()));
+        android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(bitmap, side, side, true);
+        // createScaledBitmap can return WeChat's own bitmap. It may be recycled on cache eviction.
+        if (scaled == bitmap) scaled = bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+        if (scaled == null) return null;
+        var icon = android.graphics.drawable.Icon.createWithBitmap(scaled);
+        synchronized (this) {
+            if (!account.equals(avatarAccount)) return null;
+            icons.put(member, icon);
+            avatarFetched.put(account + ':' + member, android.os.SystemClock.elapsedRealtime());
+            if (icons.size() > 64) {
+                String oldest = icons.keySet().iterator().next();
+                icons.remove(oldest);
+                avatarFetched.remove(account + ':' + oldest);
+            }
+        }
+        return icon;
+    }
+
     private android.graphics.drawable.Icon memberIcon(String account, String member) {
         synchronized (this) {
             if (!account.equals(avatarAccount)) {
@@ -283,32 +331,10 @@ final class NotificationReply extends XC_MethodHook {
             if (icons.containsKey(member) && freshAvatar(account, member)) return icons.get(member);
         }
         try {
-            android.graphics.Bitmap image = null;
-            if (contactAvatar != null) {
-                try { image = (android.graphics.Bitmap)contactAvatar.invoke(null, member); }
-                catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    android.util.Log.i("WeLiquidReply", "contact avatar deferred");
-                }
-            }
-            Method method = avatar;
-            if (image == null && method != null && loader == null) {
-                var ctor = method.getDeclaringClass().getDeclaredConstructor(Context.class);
-                ctor.setAccessible(true);
-                loader = ctor.newInstance(app);
-            }
-            if (image == null && method != null) image = (android.graphics.Bitmap)method.invoke(loader, app, member, "");
-            if (image != null && !image.isRecycled()) {
-                android.graphics.Bitmap bitmap = image;
-                int side = Math.min(96, Math.min(bitmap.getWidth(), bitmap.getHeight()));
-                var icon = android.graphics.drawable.Icon.createWithBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, side, side, true));
-                synchronized (this) {
-                    icons.put(member, icon);
-                    avatarFetched.put(account + ':' + member, android.os.SystemClock.elapsedRealtime());
-                    if (avatarFetched.size() > 48) avatarFetched.remove(avatarFetched.keySet().iterator().next());
-                    if (icons.size() > 48) icons.remove(icons.keySet().iterator().next());
-                }
-                return icon;
-            }
+            android.graphics.Bitmap image = notificationAvatar(member);
+            if (!usable(image) && contactAvatar != null)
+                image = (android.graphics.Bitmap)contactAvatar.invoke(null, member);
+            return cacheAvatar(account, member, image);
         } catch (ReflectiveOperationException | RuntimeException error) {
             android.util.Log.i("WeLiquidReply", "native member avatar deferred: " + error.getClass().getSimpleName());
         }
@@ -339,21 +365,16 @@ final class NotificationReply extends XC_MethodHook {
                             android.graphics.Bitmap bitmap = null;
                             for (String column : new String[]{"avatarUrl", "bigAvatarUrl"}) {
                                 if (!(rows.get(0).get(column) instanceof String url) || url.isBlank()) continue;
-                                try { bitmap = SelfProfile.download(url); break; }
+                                try {
+                                    bitmap = SelfProfile.download(url);
+                                    if (usable(bitmap)) break;
+                                }
                                 catch (Exception unavailable) { /* Try the host's other avatar resolution. */ }
                             }
                             if (bitmap != null) {
                                 if (!account.equals(SelfProfile.accountFromPreferences())
                                         || version != HostDatabaseBridge.captureVersion()) return;
-                                int side = Math.min(96, Math.min(bitmap.getWidth(), bitmap.getHeight()));
-                                icon = android.graphics.drawable.Icon.createWithBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, side, side, true));
-                                synchronized (this) {
-                                    if (!account.equals(avatarAccount)) { icons.clear(); avatarAccount = account; loader = null; }
-                                    icons.put(member, icon);
-                                    if (icons.size() > 48) icons.remove(icons.keySet().iterator().next());
-                                    avatarFetched.put(account + ':' + member, android.os.SystemClock.elapsedRealtime());
-                                    if (avatarFetched.size() > 48) avatarFetched.remove(avatarFetched.keySet().iterator().next());
-                                }
+                                icon = cacheAvatar(account, member, bitmap);
                             }
                         }
                     } catch (Exception unavailable) {
@@ -438,7 +459,7 @@ final class NotificationReply extends XC_MethodHook {
                 changed |= syncMemberIcons(account, style.getHistoricMessages());
                 if (!changed) continue;
                 if (!group) privateAvatar(builder, style, talker);
-                Notification update = builder.setOnlyAlertOnce(true).build();
+                Notification update = present(builder.setOnlyAlertOnce(true));
                 var currentItem = active(manager, previous.extras.getString(TOKEN));
                 if (currentItem != null && item.getId() == currentItem.getId()
                         && java.util.Objects.equals(item.getTag(), currentItem.getTag())) {
@@ -506,9 +527,8 @@ final class NotificationReply extends XC_MethodHook {
                     p.setObjectExtra(TOKEN, previous);
                     String talker = (String)p.args[6];
                     String member = source.member(p.args[0], talker);
-                    if (member == null && previous != null && java.util.Objects.equals(talker, previous.talker)) member = previous.member;
                     if (member == null) member = NotificationMemberIdentity.resolve(talker, null, (String)p.args[4]);
-                    incoming.set(new Incoming(talker, member));
+                    incoming.set(Incoming.nested(previous, talker, member));
                 }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (p.getObjectExtra(TOKEN) instanceof Incoming previous) incoming.set(previous);
@@ -571,10 +591,7 @@ final class NotificationReply extends XC_MethodHook {
                                     member = NotificationMemberIdentity.resolve(talker, member,
                                             p.args[2] instanceof String body ? body : null);
                                 }
-                                Incoming outer = incoming.get();
-                                if (member == null && outer != null && java.util.Objects.equals(talker, outer.talker))
-                                    member = outer.member;
-                                incoming.set(new Incoming(talker, member));
+                                incoming.set(Incoming.nested(incoming.get(), talker, member));
                             }
                             @Override protected void afterHookedMethod(MethodHookParam p) {
                                 if (p.getObjectExtra(TOKEN) instanceof Incoming old) incoming.set(old);
@@ -591,7 +608,8 @@ final class NotificationReply extends XC_MethodHook {
             if (policy != null && p.args[0] == null) policy.posting(p);
             if ((!enabled && !bubbles) || !(p.args[2] instanceof Notification original)
                     || !"message_channel_new_id".equals(original.getChannelId())
-                    || Notification.CATEGORY_CALL.equals(original.category)
+                    || Notification.CATEGORY_CALL.equals(original.category) || original.fullScreenIntent != null
+                    || Notification.CallStyle.class.getName().equals(original.extras.getString(Notification.EXTRA_TEMPLATE))
                     || (original.flags & Notification.FLAG_GROUP_SUMMARY) != 0
                     || original.extras.containsKey("wekite.notification.CHAT_INTENT")
                     || original.extras.containsKey(TOKEN)) return;
@@ -821,6 +839,7 @@ final class NotificationReply extends XC_MethodHook {
     // Native replacement briefly cancels the old notification before publishing.
     private Notification conversationStyle(Notification copy, Notification original, String account, String talker, String tag, int id) {
         if (original.extras.containsKey(Notification.EXTRA_MESSAGES) || original.contentView != null
+                || original.headsUpContentView != null
                 || original.bigContentView != null
                 || original.extras.containsKey(Notification.EXTRA_TEXT_LINES)) return copy;
         // Audio mode is device-wide. Ordinary messages still need their history during a call.
@@ -904,7 +923,7 @@ final class NotificationReply extends XC_MethodHook {
                 String member = sender.getKey();
                 if (!group && !talker.equals(member)) continue;
                 if (sender.getIcon() != null && freshAvatar(account, member)) continue;
-                avatarHandler.postDelayed(() -> requestMemberIcon(account, talker, member), 100);
+                avatarHandler.postDelayed(() -> requestMemberIcon(account, talker, member), 16);
             }
         }
         var builder = Notification.Builder.recoverBuilder(app, copy.clone()).setStyle(style);
@@ -912,7 +931,41 @@ final class NotificationReply extends XC_MethodHook {
             builder.setContentTitle(preview.sender());
             privateAvatar(builder, style, talker);
         }
-        return builder.build();
+        return present(builder);
+    }
+
+    // ShadeReply's compact presentation, with the native RemoteInput action kept in
+    // the heads-up template. A separate builder lets expansion retain the full history.
+    @SuppressWarnings("deprecation")
+    private static Notification present(Notification.Builder builder) {
+        if (!(builder.getStyle() instanceof Notification.MessagingStyle style)
+                || style.getMessages().isEmpty()) return builder.build();
+        Notification result = builder.build();
+        // A recovered builder's user extras can be empty even when the posted
+        // notification has our marker. Remove only templates we generated.
+        if (result.extras.containsKey(CALL_TEMPLATE)) {
+            result.contentView = null;
+            result.headsUpContentView = null;
+            result.extras.remove(CALL_TEMPLATE);
+        }
+        if (result.contentView != null || result.headsUpContentView != null || result.bigContentView != null) return result;
+        try {
+            android.media.AudioManager audio = app.getSystemService(android.media.AudioManager.class);
+            int mode = audio == null ? 0 : audio.getMode();
+            if (mode != android.media.AudioManager.MODE_IN_CALL && mode != android.media.AudioManager.MODE_IN_COMMUNICATION) return result;
+            var latest = style.getMessages().get(style.getMessages().size() - 1);
+            var single = new Notification.MessagingStyle(style.getUser())
+                    .setGroupConversation(style.isGroupConversation())
+                    .setConversationTitle(style.getConversationTitle()).addMessage(latest);
+            var compact = Notification.Builder.recoverBuilder(app, result.clone()).setStyle(single);
+            compact.build();
+            var collapsed = compact.createContentView();
+            var banner = compact.createHeadsUpContentView();
+            if (collapsed != null || banner != null) result.extras.putString(CALL_TEMPLATE, "1");
+            if (collapsed != null) result.contentView = collapsed;
+            if (banner != null) result.headsUpContentView = banner;
+        } catch (RuntimeException unavailable) { /* Use the system's normal message templates. */ }
+        return result;
     }
 
     private Notification withReply(Notification prepared, String account, String talker) {
@@ -954,8 +1007,8 @@ final class NotificationReply extends XC_MethodHook {
                 RemoteInput[] inputs = actions[i] == null ? null : actions[i].getRemoteInputs();
                 if (inputs == null || inputs.length != 1 || !TEXT.equals(inputs[0].getResultKey())) continue;
                 actions[i] = replyAction(token, route.account(), route.talker());
-                Notification update = Notification.Builder.recoverBuilder(app, previous.clone())
-                        .setActions(actions).setOnlyAlertOnce(true).build();
+                Notification update = present(Notification.Builder.recoverBuilder(app, previous.clone())
+                        .setActions(actions).setOnlyAlertOnce(true));
                 var current = active(manager, token);
                 if (enabled && route.current() && current != null && item.getId() == current.getId()
                         && java.util.Objects.equals(item.getTag(), current.getTag()))

@@ -251,11 +251,15 @@ public final class WallpaperChecks {
         check(homeOverlay.getVisibility() == View.VISIBLE,
                 "closing chat restores home wallpaper overlay");
 
-        // Also test structural ChattingUILayout fallback when LauncherUI.e7() gate is unavailable.
-        launcher.useGate = false;
+        // The launcher can resume with the home flag set before the chat is restored.
         ChattingUILayout chatView = new ChattingUILayout(launcher);
         launcherDecor.addView(chatView);
         XposedBridge.dispatchCtor(chatView);
+        XposedBridge.dispatchAfter(Activity.class, "onResume", launcher);
+        Handler.drain();
+        check(homeOverlay.getVisibility() == View.GONE, "picker return cannot reveal home behind a visible chat");
+        launcher.useGate = false;
+        HomeWallpaperFeature.apply(launcher);
         Handler.drain();
         homeOverlay = (ImageView) launcherDecor.findViewWithTag(HomeWallpaperFeature.OVERLAY_TAG);
         check(homeOverlay != null && homeOverlay.getVisibility() == View.GONE,
@@ -382,6 +386,10 @@ public final class WallpaperChecks {
         GlobalBackgroundFeature.apply(sheet);
         check(sheet.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") == null,
                 "group mention sheet leaves the underlying chat visible");
+        var imageSend = new com.tencent.mm.ui.chatting.SendImgProxyUI();
+        GlobalBackgroundFeature.apply(imageSend);
+        check(imageSend.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") == null,
+                "sending images through the translucent proxy never mounts the global wallpaper");
         var notificationChat = new com.tencent.mm.ui.chatting.variants.ChattingMainUI();
         GlobalBackgroundFeature.apply(notificationChat);
         check(notificationChat.getWindow().getDecorView().findViewWithTag("mdl_global_bg_overlay") != null,

@@ -30,6 +30,17 @@ public final class PopupGlassSurfaceChecks {
         check(failed.renderedNodes.isEmpty() && failed.rectColors.get(0)==0xFFF7F7F7,"capture failure uses readable opaque fallback without stale pixels");
         surface.invalidateBackdrop();surface.draw(new Canvas());
         check(backdrop.hasDisplayList(),"next host frame recovers from capture failure");
+        int captures = source.drawCalls;
+        glass.discardDisplayList();
+        Canvas restoredLens = new Canvas();
+        surface.draw(restoredLens);
+        check(glass.hasDisplayList() && !restoredLens.renderedNodes.isEmpty() && source.drawCalls == captures,
+                "restoring a dropped lens reuses the same sample");
+        backdrop.discardDisplayList();
+        Canvas restoredSource = new Canvas();
+        surface.draw(restoredSource);
+        check(backdrop.hasDisplayList() && !restoredSource.renderedNodes.isEmpty() && source.drawCalls == captures + 1,
+                "restoring a dropped backdrop needs no movement or state change");
         Canvas software=new Canvas();software.hardwareAccelerated=false;surface.draw(software);
         check(software.renderedNodes.isEmpty(),"software canvas does not draw hardware nodes");
         source.attached=false;Canvas detached=new Canvas();surface.draw(detached);

@@ -18,6 +18,21 @@ def main():
         assert old in sources[path], (path, old)
         sources[path] = sources[path].replace(old, new)
 
+    sources["dev/weliquid/feature/SecondaryWallpaper.java"] = """package dev.weliquid.feature;
+class SecondaryWallpaper { static boolean isChatHistory(String page) { return false; } }"""
+    replace("dev/weliquid/feature/SystemBarsCoordinator.java", "public static int forcedTop;",
+            "public static int forcedTop; static Boolean foreground; static Boolean chatForeground(android.app.Activity a){return foreground;}")
+    sources["com/tencent/mm/ui/SingleChatInfoUI.java"] = "package com.tencent.mm.ui; public class SingleChatInfoUI extends android.app.Activity {}"
+    sources["com/tencent/mm/chatroom/ui/ChatroomInfoUI.java"] = "package com.tencent.mm.chatroom.ui; public class ChatroomInfoUI extends android.app.Activity {}"
+    sources["dev/weliquid/feature/GlassAction.java"] = """package dev.weliquid.feature;
+class GlassAction {
+    static android.view.View lastShown;
+    static GlassAction sync(GlassAction old, android.view.View view, boolean dark) {
+        if (view != null && view.isShown()) lastShown = view;
+        return view == null ? null : new GlassAction();
+    }
+    void restore() {}
+}"""
     replace("android/R.java", "content=16908290", "text1=16908308,content=16908290")
     replace("dev/weliquid/WexStore.java", "public class WexStore {", "public class WexStore {public void invalidateCache(){}")
     sources["dev/weliquid/feature/GlassMaterialSettings.java"] = "package dev.weliquid.feature; class GlassMaterialSettings {static void refresh(){}static long revision(){return 0;}}"
@@ -77,6 +92,8 @@ def main():
             public void remove(Drawable d){items.remove(d);}
         }""",
         "com/tencent/mm/ui/chatting/AppAttachNewDownloadUI.java": "package com.tencent.mm.ui.chatting;public class AppAttachNewDownloadUI extends android.app.Activity {}",
+        "com/tencent/mm/plugin/mall/ui/MallIndexUIv2.java": "package com.tencent.mm.plugin.mall.ui;public class MallIndexUIv2 extends android.app.Activity {}",
+        "com/tencent/mm/plugin/sns/ui/SnsUserUI.java": "package com.tencent.mm.plugin.sns.ui;public class SnsUserUI extends android.app.Activity {}",
         "com/tencent/mm/ui/chatting/gallery/ImageGalleryUI.java": "package com.tencent.mm.ui.chatting.gallery; public class ImageGalleryUI extends android.app.Activity {}",
         "com/tencent/mm/pluginsdk/ui/tools/MiniQBReaderUI.java": "package com.tencent.mm.pluginsdk.ui.tools; public class MiniQBReaderUI extends android.app.Activity {}",
         "com/tencent/mm/plugin/lite/ui/WxaLiteAppLiteUI.java": "package com.tencent.mm.plugin.lite.ui;public class WxaLiteAppLiteUI extends android.app.Activity {}",
@@ -197,6 +214,7 @@ public class RecyclerView extends android.view.ViewGroup {
         "dev/weliquid/feature/SidePanelComposeBridge.java": 'package dev.weliquid.feature;public class SidePanelComposeBridge {static final String TAG="mdl_isolated_side_panel";}',
         "dev/weliquid/feature/ProgressiveTopBlur.java": "package dev.weliquid.feature;public class ProgressiveTopBlur {public static final float HEIGHT_FACTOR=1.18f;public int draws,top,bottom,releases;public boolean dark;public void draw(android.graphics.Canvas c,ViewBackdropSampler s,int w,int t,int b,float d,boolean dark,float a){draws++;top=t;bottom=b;this.dark=dark;}public void release(){releases++;}}",
         "com/tencent/mm/plugin/gallery/ui/AlbumPreviewUI.java": "package com.tencent.mm.plugin.gallery.ui;public class AlbumPreviewUI extends android.app.Activity {}",
+        "com/tencent/mm/plugin/subapp/ui/gallery/GestureGalleryUI.java": "package com.tencent.mm.plugin.subapp.ui.gallery;public class GestureGalleryUI extends android.app.Activity {}",
         "dev/weliquid/feature/LiquidGlassDecoration.java": "package dev.weliquid.feature;public class LiquidGlassDecoration {public void dropShadow(android.graphics.Canvas c,android.graphics.RectF r,float radius,float density,boolean dark){}public void release(){}}",
         "com/tencent/mm/plugin/sns/ui/improve/ImproveSnsTimelineUI.java": """package com.tencent.mm.plugin.sns.ui.improve;
 public class ImproveSnsTimelineUI extends android.app.Activity {
@@ -213,7 +231,8 @@ final class HomeWallpaperFeature {
 }"""
     sources["dev/weliquid/feature/FeedCards.java"] = """package dev.weliquid.feature;
 final class FeedCards {
-    static android.view.View wallpaper(android.view.View host) { return null; }
+    static android.view.View image;
+    static android.view.View wallpaper(android.view.View host) { return image; }
     static void drawWallpaper(android.graphics.Canvas canvas, android.view.View host, android.view.View image, boolean bar) {}
 }"""
     runpy.run_path(str(Path(__file__).with_name("file_icon_doubles.py")))["add_file_icons"](sources)

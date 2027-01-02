@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.AbsListView;
 
 import java.lang.ref.WeakReference;
@@ -89,12 +90,7 @@ public final class NavigationBarFeature {
             XposedBridge.hookAllConstructors(nativeBar, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     ViewGroup bar = (ViewGroup) param.thisObject;
-                    bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                        @Override public void onViewAttachedToWindow(View view) { scheduleAttach((ViewGroup) view); }
-                        @Override public void onViewDetachedFromWindow(View view) {
-                            cancelAttach(ChatToolbarLifecycle.findActivity(view.getContext()));
-                        }
-                    });
+                    bar.addOnAttachStateChangeListener(new FirstLayout(bar));
                     scheduleAttach(bar);
                 }
             });
@@ -276,6 +272,47 @@ public final class NavigationBarFeature {
             }
             @Override public void onFailure(Throwable error) { log(id + " 不可用；不伪造对应状态"); }
         });
+    }
+
+    private static final class FirstLayout implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
+        final ViewGroup bar;
+        ViewTreeObserver tree;
+        int frames;
+
+        FirstLayout(ViewGroup bar) { this.bar = bar; }
+
+        @Override public void onViewAttachedToWindow(View view) {
+            scheduleAttach(bar);
+            frames = 0;
+            tree = bar.getViewTreeObserver();
+            tree.addOnPreDrawListener(this);
+        }
+
+        @Override public boolean onPreDraw() {
+            Activity activity = ChatToolbarLifecycle.findActivity(bar.getContext());
+            if (config.enabled && config.floating && isLauncher(activity) && bar.isShown()
+                    && (resumed(activity) || RESUMES.containsKey(activity)) && frames++ < 3) {
+                AttachAttempt attempt = ATTACHES.get(activity);
+                if (attempt != null && attempt.root.get() == bar.getRootView()) {
+                    bar.getRootView().removeCallbacks(attempt);
+                    attempt.run();
+                }
+                bar.postInvalidateOnAnimation();
+                return false;
+            }
+            stop();
+            return true;
+        }
+
+        private void stop() {
+            if (tree != null && tree.isAlive()) tree.removeOnPreDrawListener(this);
+            tree = null;
+        }
+
+        @Override public void onViewDetachedFromWindow(View view) {
+            stop();
+            cancelAttach(ChatToolbarLifecycle.findActivity(view.getContext()));
+        }
     }
 
     private static void postResume(Activity activity) {

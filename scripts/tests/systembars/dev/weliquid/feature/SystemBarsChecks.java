@@ -73,6 +73,13 @@ public final class SystemBarsChecks {
             window.decor.drain();
             eq(surface, wrapper.color, "Moments detail wrapper covers gesture inset");
             eq(surface, window.getNavigationBarColor(), "Moments detail uses the page surface");
+            WallpaperUnderlay.active = new WallpaperUnderlay();
+            window.decor.observer.draw();
+            eq(0, wrapper.color, "Moments wallpaper reaches the gesture strip");
+            eq(0, window.getNavigationBarColor(), "Moments wallpaper under the navigation bar");
+            WallpaperUnderlay.active = null;
+            window.decor.observer.draw();
+            eq(surface, wrapper.color, "Moments detail restores the solid strip after wallpaper removal");
             SystemBarsCoordinator.restore(window);
             eq(0xFF000000, wrapper.color, "restore original detail wrapper");
         }
@@ -118,6 +125,12 @@ public final class SystemBarsChecks {
         ChatWindowInsetsCoordinator.acquire(top.activity,2);top.resume();eq(0,top.wrapper.color,"BOTTOM independent from TOP");checks++;
         ChatWindowInsetsCoordinator.release(top.window,2);eq(0,top.window.getStatusBarColor(),"BOTTOM release does not restore TOP");checks++;
         ChatWindowInsetsCoordinator.release(top.window,1);eq(HOST_STATUS,top.window.getStatusBarColor(),"TOP original restored");checks++;
+        HomeWallpaperFeature.folded=true;
+        Fixture folded=new Fixture();
+        ChatWindowInsetsCoordinator.acquire(folded.activity,1);
+        ChatWindowInsetsCoordinator.release(folded.window,1);
+        eq(0,folded.window.getStatusBarColor(),"folded list with wallpaper retains transparent status after chat");checks++;
+        HomeWallpaperFeature.folded=false;
         Fixture reassert=new Fixture();ChatWindowInsetsCoordinator.acquire(reassert.activity,2);check(!reassert.window.fits,"acquire leaves edge-to-edge");checks++;
         reassert.window.fits=true;ChatWindowInsetsCoordinator.reassertBottom(reassert.activity);check(!reassert.window.fits,"reassert keeps owned edge-to-edge");checks++;
         check(!ChatWindowInsetsCoordinator.needsBottomReassert(reassert.activity),"a fresh reassert leaves no pending demand");checks++;
@@ -515,6 +528,15 @@ public final class SystemBarsChecks {
             eq(8,f.window.controller.getSystemBarsAppearance()&8,"host light surface recovers without Activity resume");f.close();return;
         }
         if(scenario.equals("host-top-release")) {
+            Home returning = hostHome();
+            returning.resume();
+            HomeTopBarCards.overlay = true;
+            ChatWindowInsetsCoordinator.acquire(returning.activity, 1);
+            ChatWindowInsetsCoordinator.release(returning.window, 1, true);
+            returning.window.decor.drain();
+            eq(0, returning.window.getStatusBarColor(), "deferred release keeps the resumed home strip transparent");
+            HomeTopBarCards.overlay = false;
+            returning.close();
             f.resume();ChatWindowInsetsCoordinator.acquire(f.activity,1);
             f.window.setStatusBarColor(0xFF101010);f.window.controller.setSystemBarsAppearance(0,8);
             f.window.decor.ui=(f.window.decor.ui&~8192)|64;

@@ -264,6 +264,7 @@ private fun pageIcon(id: String): ImageVector? = when (id) {
     "notification_replies" -> LucideIcons.MessageCircleCheck
     "conversation_cards" -> LucideIcons.Layers
     "moments" -> LucideIcons.Aperture
+    "contacts_actions" -> LucideIcons.UserPlus
     "menus" -> LucideIcons.SquareMenu
     "top_bar" -> LucideIcons.PanelTop
     "bottom_bar" -> LucideIcons.PanelBottom

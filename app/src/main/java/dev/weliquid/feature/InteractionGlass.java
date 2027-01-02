@@ -96,6 +96,11 @@ final class InteractionGlass {
                 android.view.Window window = dialog.getWindow();
                 if (window == null || window.peekDecorView() == null) return;
                 View decor = window.peekDecorView();
+                if (decor.findViewById(0x7f09182e) != null && chatDateOwner(dialog)
+                        && SecondaryWallpaper.chatDatePanel(decor) != null) {
+                    prepareWindow(window, decor, false);
+                    return;
+                }
                 if (deletion || menus || forwarding) ActionSheet.prepare(window, decor);
             }
         });
@@ -123,11 +128,18 @@ final class InteractionGlass {
                 boolean sns = moments(activity);
                 Dialog dialog = param.thisObject instanceof Dialog owner ? owner : null;
                 if (dialog != null) {
-                    if (!menus && !deletion && !forwarding) return;
+                    View pullDown = content.findViewById(0x7f0935a3);
+                    if (pullDown != null && pullDown.findViewById(SecondaryWallpaper.HALF_SCREEN_PANEL) instanceof ViewGroup panel
+                            && (forwarding || groupPickerEnabled())) {
+                        watchHalfSheet(dialog, content, panel, host);
+                    }
+                    boolean date = SecondaryWallpaper.SELECT_DATE.equals(activity.getClass().getName());
+                    if (!date && !menus && !deletion && !forwarding) return;
                     content.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                         @Override public boolean onPreDraw() {
                             content.getViewTreeObserver().removeOnPreDrawListener(this);
                             if (!source.isAttachedToWindow()) return true;
+                            if (date && installChatDate(dialog, content, host)) return false;
                             ActionSheet sheet = ActionSheet.match(content);
                             if (sheet != null && sheet.install(dialog, host)) return false;
 
@@ -154,6 +166,169 @@ final class InteractionGlass {
         XposedBridge.hookAllMethods(Dialog.class, "show", show);
         XposedBridge.hookAllMethods(PopupWindow.class, "showAtLocation", show);
         XposedBridge.hookAllMethods(PopupWindow.class, "showAsDropDown", show);
+    }
+
+    private static boolean groupPickerEnabled() {
+        return DiscoverPageCards.isContactsEnabled() && DiscoverPageCards.PageCard.START_GROUP.enabled();
+    }
+
+    // The half-screen fragment mounts its content after Dialog.show().
+    private static void watchHalfSheet(Dialog dialog, View decor, ViewGroup panel, android.view.Window host) {
+        ViewTreeObserver.OnGlobalLayoutListener listener = new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() {
+                if (panel.getWidth() == 0 || panel.getHeight() == 0) return;
+                boolean picker = groupPickerEnabled() && SecondaryWallpaper.isGroupPickerPanel(panel);
+                if (!picker && !(forwarding && isForwardPreview(panel))) return;
+                // Attaching the dialog merges the original observer into the window's observer.
+                decor.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                if (dialog.getWindow() == null || !host.getDecorView().isAttachedToWindow()
+                        || panel.getBackground() instanceof PickerGlass) return;
+                boolean hasWallpaper = GlobalBackgroundFeature.isEnabled()
+                        && GlobalWallpaper.drawableFor(decor, GlobalBackgroundFeature.imagePath()) != null;
+                if (picker && !hasWallpaper) {
+                    SecondaryWallpaper.attachPicker(panel, false);
+                    return;
+                }
+                prepareWindow(dialog.getWindow(), decor, false);
+                Card card = new Card(panel, host, "half_sheet");
+                if (picker) {
+                    SecondaryWallpaper.attachPicker(panel, true, rows -> new PickerListFill(panel, rows, card.surface));
+                } else {
+                    if (card.surface instanceof PickerGlass glass) glass.minimumOpacity(68);
+                    clearForwardContainers(panel, card, panel.getWidth());
+                }
+                View navigation = decor.findViewById(0x7f0935a2);
+                if (navigation != null) {
+                    card.navigation = new PickerGlass(navigation, decor, card.dark, panel.getResources().getDisplayMetrics().density);
+                    if (!picker) card.navigation.minimumOpacity(68);
+                    card.save(navigation).setBackground(card.navigation);
+                }
+                panel.getViewTreeObserver().addOnPreDrawListener(card);
+            }
+        };
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(listener);
+        // Other half-screen dialogs share this container.
+        decor.postDelayed(() -> {
+            if (decor.isAttachedToWindow()) decor.getViewTreeObserver().removeOnGlobalLayoutListener(listener);
+        }, 2000);
+    }
+
+    private static boolean isForwardPreview(ViewGroup panel) {
+        ArrayList<View> labels = new ArrayList<>();
+        panel.findViewsWithText(labels, "发送", View.FIND_VIEWS_WITH_TEXT);
+        boolean title = false, send = false;
+        for (View view : labels) {
+            if (!(view instanceof android.widget.TextView text) || view instanceof android.widget.EditText) continue;
+            String label = text.getText().toString().trim();
+            if (label.equals("发送给：") || label.equals("发送给:") || label.equals("发送给")) title = true;
+            if (label.equals("发送")) send = true;
+        }
+        if (!title || !send) return false;
+        labels.clear();
+        panel.findViewsWithText(labels, "取消", View.FIND_VIEWS_WITH_TEXT);
+        return !labels.isEmpty();
+    }
+
+    private static void clearForwardContainers(ViewGroup parent, Card card, int width) {
+        // Only the full-width page wrappers cover the glass. Keep the preview,
+        // editor, emoji and action buttons on their original backgrounds.
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            if (!(parent.getChildAt(i) instanceof ViewGroup child) || child.getWidth() < width * .95f) continue;
+            if (child.getBackground() != null && !child.isClickable()) card.save(child).setBackground(null);
+            clearForwardContainers(child, card, width);
+        }
+    }
+
+    // Reuse the panel's recorded glass on the list itself. A fling may draw an opaque
+    // bounce layer between them. Align the crop to the panel, independent of scrollY.
+    private static final class PickerListFill extends Drawable {
+        private final View panel, rows;
+        private final Drawable glass;
+        private final int[] panelAt = new int[2], rowsAt = new int[2];
+
+        PickerListFill(View panel, View rows, Drawable glass) {
+            this.panel = panel;
+            this.rows = rows;
+            this.glass = glass;
+        }
+
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
+        @Override public void setAlpha(int alpha) { }
+
+        @Override public void draw(android.graphics.Canvas canvas) {
+            if (glass.getBounds().isEmpty()) return;
+            panel.getLocationInWindow(panelAt);
+            rows.getLocationInWindow(rowsAt);
+            int save = canvas.save();
+            canvas.clipRect(getBounds());
+            canvas.translate(panelAt[0] - rowsAt[0], panelAt[1] - rowsAt[1]);
+            glass.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+    }
+
+    // HalfScreenTransparentActivity has no opaque content to sample. Its PixelCopy
+    // frame let the previous page's text through and painted dark margins at the edges.
+    private static final class PickerGlass extends PopupGlassSurface {
+        private final int baseColor;
+        private Drawable wallpaper;
+        private int width, height;
+        private final android.graphics.Rect extended = new android.graphics.Rect();
+        private final int bottomExtension;
+
+        PickerGlass(View panel, View source, boolean dark, float density) {
+            super(panel, source);
+            baseColor = dark ? 0xff15191f : 0xffe4eef8;
+            bottomExtension = Math.round(20 * density);
+            material("message_menu");
+            configure(dark, density, true);
+            if (panel.getId() == 0x7f0935a2) shape(dark ? 0xff191919 : 0xfff7f7f7, 0);
+            minimumOpacity(42);
+        }
+
+        // Both pieces sample the image in dialog coordinates. The transparent host
+        // activity may be hidden while the sheet is still on screen.
+        @Override boolean sourceAvailable(View root, View view) { return root.isAttachedToWindow(); }
+
+        @Override android.graphics.Rect surfaceBounds() {
+            extended.set(getBounds());
+            if (!extended.isEmpty()) extended.bottom += bottomExtension;
+            return extended;
+        }
+
+        @Override boolean record(View root, android.graphics.RecordingCanvas canvas) {
+            canvas.drawColor(baseColor);
+            if (width != root.getWidth() || height != root.getHeight()) {
+                width = root.getWidth();
+                height = root.getHeight();
+                wallpaper = GlobalBackgroundFeature.isEnabled()
+                        ? GlobalWallpaper.drawableFor(root, GlobalBackgroundFeature.imagePath()) : null;
+            }
+            if (wallpaper != null) wallpaper.draw(canvas);
+            return true;
+        }
+    }
+
+    private static boolean chatDateOwner(Dialog dialog) {
+        Activity owner = dialog.getOwnerActivity();
+        if (owner == null) owner = ChatToolbarLifecycle.findActivity(dialog.getContext());
+        return owner != null && SecondaryWallpaper.SELECT_DATE.equals(owner.getClass().getName());
+    }
+
+    private static boolean installChatDate(Dialog dialog, View decor, android.view.Window host) {
+        ViewGroup panel = SecondaryWallpaper.chatDatePanel(decor);
+        if (panel == null || panel.getBackground() instanceof SheetGlassSurface
+                || dialog.getWindow() == null || panel.getWidth() <= 0 || panel.getHeight() <= 0) return false;
+        prepareWindow(dialog.getWindow(), decor, false);
+        Card card = new Card(panel, host);
+        if (card.surface instanceof SheetGlassSurface sheet) sheet.minimumOpacity(62);
+        SecondaryWallpaper.chatDateBackgrounds(panel, view -> card.save(view).setBackground(null));
+        // The Material bottom sheet also paints a shape behind the picker corners.
+        for (View v = panel; v.getParent() instanceof View parent && parent != decor; v = parent) {
+            if (parent.getBackground() != null) card.save(parent).setBackground(null);
+        }
+        return true;
     }
 
     static boolean moments(Activity activity) {
@@ -204,11 +379,12 @@ final class InteractionGlass {
         new Card(menu, source, "message_menu").styleChildren(menu, true);
     }
 
-    static final class Card implements View.OnAttachStateChangeListener {
+    static final class Card implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         final ArrayList<MessageMenuCard.Saved> saved = new ArrayList<>();
         final ViewOutlineProvider outline;
         final boolean clip, dark;
         final Drawable surface;
+        PickerGlass navigation;
 
         Card(View body, View source, String material) { this(body, source, material, null); }
 
@@ -226,7 +402,9 @@ final class InteractionGlass {
             outline = body.getOutlineProvider();
             clip = body.getClipToOutline();
             if (source != null && source.getRootView() != body.getRootView()) {
-                if (host != null) {
+                if ("half_sheet".equals(material)) {
+                    surface = new PickerGlass(body, body.getRootView(), dark, density);
+                } else if (host != null) {
                     surface = new SheetGlassSurface(body, host, material, dark, density);
                 } else {
                     PopupGlassSurface popup = new PopupGlassSurface(body, source).material(material);
@@ -266,10 +444,22 @@ final class InteractionGlass {
             }
         }
 
+        // Pull-down and nested scroll both let the host reset the panel fill.
+        @Override public boolean onPreDraw() {
+            for (MessageMenuCard.Saved state : saved) {
+                if (state.view.getBackground() != state.writtenBackground) {
+                    state.original = state.view.getBackground();
+                    state.setBackground(state.writtenBackground);
+                }
+            }
+            return true;
+        }
+
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) {
             view.removeOnAttachStateChangeListener(this);
-
+            if (surface instanceof PickerGlass) view.getViewTreeObserver().removeOnPreDrawListener(this);
+            if (navigation != null) navigation.dispose();
             if (surface instanceof PopupGlassSurface popup) popup.dispose();
             if (surface instanceof ChatGlassSurface glass) glass.stop();
             if (view.getBackground() == surface) {
@@ -285,6 +475,12 @@ final class InteractionGlass {
         final View decor;
         final boolean detail;
         final ColorDrawable gap = new ColorDrawable();
+        private MomentsDetailGlass material;
+        private MomentsActions.Button more;
+        private final MomentsActions.InlineMotion menuMotion = new MomentsActions.InlineMotion();
+        private View inlineMenu, menuWallpaper;
+        private Card inlineCard;
+        private boolean menuVisible;
         View bar;
         boolean filling;
 
@@ -306,6 +502,11 @@ final class InteractionGlass {
                 return;
             }
             bar = footer.findViewById(BAR);
+            if (detail && (material != null || WallpaperUnderlay.find(decor) != null)) return;
+            styleBar();
+        }
+
+        private void styleBar() {
             if (bar == null || !bar.isShown() || bar.getBackground() instanceof ChatGlassSurface) return;
             View editor = bar.findViewById(EDITOR);
             if (editor == null || !(editor.getParent() instanceof View field)) return;
@@ -318,6 +519,24 @@ final class InteractionGlass {
         }
 
         private void findMenus(View view) {
+            if (detail && view.getId() == MomentsActions.MORE && view instanceof android.widget.ImageView button) {
+                if (button.getWidth() == 0 || button.getHeight() == 0) return;
+                if (more == null || more.view != button) {
+                    if (more != null) more.restore();
+                    more = new MomentsActions.Button(button, SettingsTheme.isDark(button.getContext()));
+                }
+                more.apply();
+                return;
+            }
+            if (detail && view.getId() == MENU && view.findViewById(LIKE) != null && view.findViewById(COMMENT) != null) {
+                if (inlineMenu != view) {
+                    inlineMenu = view;
+                    inlineCard = null;
+                    menuVisible = false;
+                    menuMotion.sync(null);
+                }
+                return;
+            }
             if (!(view instanceof ViewGroup group) || view.getVisibility() != View.VISIBLE) return;
             if (!detail && (view.getId() == TIMELINE_LIST || view instanceof android.widget.ListView
                     && view.getWidth() >= decor.getWidth() * .9f && view.getHeight() >= decor.getHeight() * .5f))
@@ -327,6 +546,30 @@ final class InteractionGlass {
                 return;
             }
             for (int i = 0; i < group.getChildCount(); i++) findMenus(group.getChildAt(i));
+        }
+
+        private void syncMenu(View wallpaper) {
+            menuMotion.sync(inlineMenu);
+            if (inlineMenu == null || !inlineMenu.isShown()) {
+                if (menuVisible && inlineCard.surface instanceof ChatGlassSurface glass) glass.stop();
+                menuVisible = false;
+                return;
+            }
+            if (inlineCard == null || inlineMenu.getBackground() != inlineCard.surface) {
+                if (inlineCard != null) inlineCard.onViewDetachedFromWindow(inlineMenu);
+                inlineCard = new Card(inlineMenu, (View) null, "message_menu");
+                inlineCard.styleChildren(inlineMenu, true);
+                menuVisible = false;
+            }
+            if (!menuVisible || menuWallpaper != wallpaper) {
+                menuWallpaper = wallpaper;
+                ChatGlassSurface glass = (ChatGlassSurface) inlineCard.surface;
+                glass.backdrop(wallpaper, wallpaper);
+                glass.invalidateSelf();
+                int ink = inlineCard.dark ? 0xffeeeeee : 0xff191919;
+                for (MessageMenuCard.Saved state : inlineCard.saved) state.tint(ink);
+            }
+            menuVisible = true;
         }
 
         // The detail scroller moves the composer, but its clipped viewport and the
@@ -351,6 +594,19 @@ final class InteractionGlass {
         }
 
         @Override public boolean onPreDraw() {
+            View wallpaper = WallpaperUnderlay.find(decor);
+            syncMenu(wallpaper);
+            if (wallpaper != null) {
+                clearGap();
+                if (material == null) material = new MomentsDetailGlass(decor);
+                material.sync(bar, EDITOR, FOOTER);
+                return true;
+            }
+            if (material != null) {
+                material.release();
+                material = null;
+                styleBar();
+            }
             WindowInsets insets = decor.getRootWindowInsets();
             if (bar == null || !bar.isShown() || !bar.isAttachedToWindow() || insets == null
                     || insets.isVisible(WindowInsets.Type.ime())) {
@@ -385,6 +641,10 @@ final class InteractionGlass {
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) {
             clearGap();
+            if (more != null) more.restore();
+            more = null;
+            if (material != null) material.release();
+            material = null;
             watched.remove(view);
             view.removeOnAttachStateChangeListener(this);
             ViewTreeObserver tree = view.getViewTreeObserver();

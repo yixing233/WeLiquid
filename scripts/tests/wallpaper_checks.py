@@ -7,6 +7,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 SOURCES = {
+    "dev/weliquid/feature/FacingGroupGlass.java": "package dev.weliquid.feature; class FacingGroupGlass { void sync(android.view.View root) {} void restore() {} }",
     "android/graphics/drawable/GradientDrawable.java": "package android.graphics.drawable; public class GradientDrawable extends Drawable {}",
     "dev/weliquid/feature/SettingsTheme.java": "package dev.weliquid.feature; class SettingsTheme { static boolean isDark(android.content.Context c) { return false; } }",
     "dev/weliquid/feature/NavigationBarFeature.java": "package dev.weliquid.feature; class NavigationBarFeature { static class Config { boolean enabled=true, floating=true; } static Config config(){ return new Config(); } }",
@@ -471,6 +472,8 @@ public class BaseScanUI extends android.app.Activity { }""",
 public class ChattingMainUI extends android.app.Activity { }""",
     "com/tencent/mm/ui/halfscreen/HalfScreenTransparentActivity.java": """package com.tencent.mm.ui.halfscreen;
 public class HalfScreenTransparentActivity extends android.app.Activity { }""",
+    "com/tencent/mm/ui/chatting/SendImgProxyUI.java": """package com.tencent.mm.ui.chatting;
+public class SendImgProxyUI extends android.app.Activity { }""",
 }
 
 

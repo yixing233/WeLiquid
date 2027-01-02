@@ -58,6 +58,12 @@ final class SettingsPanelModel {
         flag("message_keep_recalled", false, MessageRecall::refresh);
         flag(ChatJumpToBottom.KEY, false, ChatJumpToBottom::refresh);
         flag("chat_swipe_quote", false, SwipeQuote::refresh);
+        flag("contacts_search_only", false);
+        flag("profile_quick_remark", false);
+        flag("chat_album_sheet", false);
+        flag("moments_direct_album", false);
+        flag("moments_like_egg", false);
+        flag("moments_like_confetti", false);
         flag("notification_quick_reply", false, NotificationReply::refresh);
         flag("notification_delay", false, NotificationReply::refresh);
         flag("notification_pull", false, NotificationReply::refresh);
@@ -93,6 +99,7 @@ final class SettingsPanelModel {
         flag(DiscoverPageCards.KEY_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_ME_ENABLED, true, DiscoverPageCards::refresh);
         flag(DiscoverPageCards.KEY_SETTINGS_ENABLED, true, DiscoverPageCards::refresh);
+        flag(FriendAddedTime.KEY, true);
         for (DiscoverPageCards.PageCard page : DiscoverPageCards.PageCard.values()) {
             SettingsChanges.registerPageCard(page.key);
             flag(page.key, true, DiscoverPageCards::refresh);

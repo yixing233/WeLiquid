@@ -341,9 +341,8 @@ final class NavigationBarViews {
         /** Constant-size page probe each pre-draw also catches lazy attach and host LP changes. */
         boolean updateContactViewport() {
             View pager = pagerRef.get();
-            Activity activity = ChatToolbarLifecycle.findActivity(bar.getContext());
             if (!config.enabled || !config.floating || !nativeOwned || pager == null
-                    || !bar.lifecycleStarted || !NavigationBarFeature.homeVisible(activity, pager)) {
+                    || !bar.lifecycleStarted || bar.suspended) {
                 if (bar.selected == 1) contactViewport.diagnose("session-gate", pager, pager, nativeReserveHeight);
                 releaseContacts();
                 return false;

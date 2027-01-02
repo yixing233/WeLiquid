@@ -1769,6 +1769,9 @@ final class FloatingHeaderStyle {
 
     static WindowHeaderState applyWindowHeader(View layout, View header, Activity activity, WindowHeaderState state) {
         if (header == null || header.getParent() == layout) return state;
+        // ConvBox hosts its chat in a sibling pane. The Activity overlay and content
+        // padding belong to the conversation list, even while that pane is hidden.
+        if (HomeWallpaperFeature.isFolded(activity)) return state;
         View overlay=findAncestor(header,"androidx.appcompat.widget.ActionBarOverlayLayout");
         View body=activity.findViewById(android.R.id.content);
         if(state==null||state.overlay.get()!=overlay||state.body.get()!=body){restoreWindowHeader(state);Boolean mode=readOverlayMode(overlay);state=new WindowHeaderState(activity,overlay,mode,body);}
@@ -1787,6 +1790,7 @@ final class FloatingHeaderStyle {
     private static void invokeOverlayMode(View overlay,boolean enabled){if(overlay==null)return;try{java.lang.reflect.Method m=overlay.getClass().getMethod("setOverlayMode",boolean.class);m.invoke(overlay,enabled);}catch(Throwable ignored){}}
 
     static final class TopEdgeState {
+        final FeedCards.GestureStrip gestureGap = new FeedCards.GestureStrip();
         final WeakReference<Activity> activity;
         final WeakReference<View> layout, wrapper; final int layoutTop, wrapperTop; final Window window; final Object wrapperStrategy;
         final java.util.Map<View, Integer> ancestorPaddingTops = new java.util.WeakHashMap<>();
@@ -1801,9 +1805,11 @@ final class FloatingHeaderStyle {
         Window window = activity.getWindow(); if (window == null) return state;
         View wrapper=findAncestor(layout,"com.tencent.mm.ui.widget.EdgeToEdgeWrapperLayout");
         if(state==null||state.layout.get()!=layout||state.window!=window){
+            if (state != null) state.gestureGap.clear();
             ChatWindowInsetsCoordinator.acquire(activity,ChatWindowInsetsCoordinator.TOP);
             state=new TopEdgeState(activity,layout,wrapper,window);
         }
+        state.gestureGap.updateChatGap(layout);
         if (window.getStatusBarColor() != Color.TRANSPARENT) window.setStatusBarColor(Color.TRANSPARENT);
         WindowInsetsController controller=window.getInsetsController();
         if (controller != null) {
@@ -1856,6 +1862,7 @@ final class FloatingHeaderStyle {
 
     static void restoreTopEdge(TopEdgeState state, boolean detaching) {
         if(state==null)return;
+        state.gestureGap.clear();
         Activity owner=state.activity.get();
         boolean tearingDown=owner!=null&&(owner.isFinishing()||owner.isDestroyed());
         if(detaching&&tearingDown){

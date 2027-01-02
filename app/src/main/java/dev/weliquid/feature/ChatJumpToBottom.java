@@ -26,6 +26,8 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
     private final Rect visible = new Rect();
     private final int[] pos = new int[2];
     private boolean movedAway;
+    private boolean showRequested;
+    private final LayoutSafeUpdate layoutUpdate = new LayoutSafeUpdate(this::syncButton);
 
     static void init(ClassLoader loader) throws ReflectiveOperationException {
         refresh();
@@ -98,6 +100,24 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
         if (!list.canScrollVertically(1)) { movedAway = false; hide(); }
         else if (dy < 0) { movedAway = true; hide(); }
         else if (dy > 0 && movedAway && button.getParent() == null) {
+            showRequested = true;
+            syncButton();
+        }
+    }
+
+    // RecyclerView can report a scroll or detach during DecorView.layoutChildren().
+    // Mutating the decor there invalidates FrameLayout's cached child count.
+    private void syncButton() {
+        if (layoutUpdate.defer(host)) return;
+        if (!showRequested || !enabled || !list.isAttachedToWindow() || !list.isShown()
+                || !list.canScrollVertically(1) || ChatMediaOverlay.visible(host)) {
+            if (button.getParent() == host) {
+                var observer = host.getViewTreeObserver();
+                if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                host.removeView(button);
+                glass.stop();
+            }
+        } else if (button.getParent() == null) {
             // Capture the chat subtree containing both wallpaper and native messages.
             // The decor-hosted button is outside it and cannot capture itself.
             for (View source = list; source != null;
@@ -142,10 +162,8 @@ final class ChatJumpToBottom implements View.OnAttachStateChangeListener, ViewTr
     }
 
     private void hide() {
-        if (button.getParent() != host) return;
-        if (host.getViewTreeObserver().isAlive()) host.getViewTreeObserver().removeOnPreDrawListener(this);
-        host.removeView(button);
-        glass.stop();
+        showRequested = false;
+        if (button.getParent() == host) syncButton();
     }
 
     private void remove() {

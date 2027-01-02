@@ -279,9 +279,9 @@ public final class HomeWallpaperFeature {
 
     private static boolean isHomeForeground(Activity activity, ViewGroup decor) {
         Boolean foreground = chatForeground(activity);
-        if (foreground != null) {
-            return !foreground;
-        }
+        // Returning from photo selection can resume LauncherUI before the chat flag
+        // is restored. A visible chat still owns this frame.
+        if (Boolean.TRUE.equals(foreground)) return false;
         return !containsVisibleChat(activity, decor);
     }
 

@@ -479,6 +479,9 @@ public class ListView extends AbsListView {
     private int dividerHeight;
     private ListAdapter adapter;
     public int firstVisiblePosition;
+    public int headers, footers;
+    public int getHeaderViewsCount() { return headers; }
+    public int getFooterViewsCount() { return footers; }
     public ListView(Context c) { super(c); }
     public void setAdapter(ListAdapter a) { adapter = a; }
     public ListAdapter getAdapter() { return adapter; }
@@ -587,7 +590,7 @@ public final class NavigationBarFeature {
 "dev/weliquid/feature/WallpaperGlass.java": """package dev.weliquid.feature;
 import android.graphics.*;
 import android.view.View;
-class SecondaryWallpaper { static void attach(android.app.Activity activity) {} static void attachEmbedded(View view) {} }
+class SecondaryWallpaper { static void attach(android.app.Activity activity) {} static void attachEmbedded(View view, DiscoverPageCards.PageCard page) {} }
 class WallpaperUnderlay { static View find(View v) { return HomeWallpaperFeature.enabled ? v : null; } }
 class FeedCards { static void drawWallpaper(Canvas c, View v, View image, boolean toolbar) {} }
 class WallpaperGlass extends android.graphics.drawable.Drawable {

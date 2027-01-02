@@ -18,19 +18,39 @@ public class Rect {
 import android.graphics.Rect;
 public class Drawable {
     public Rect bounds;
+    public Rect getBounds() { return bounds; }
+    protected void invalidateSelf() {}
     public void setBounds(int l,int t,int r,int b) { bounds=new Rect(l,t,r,b); onBoundsChange(bounds); }
     protected void onBoundsChange(Rect bounds) {}
 }""",
-    "android/graphics/drawable/GradientDrawable.java": """package android.graphics.drawable;
-public class GradientDrawable extends Drawable {
-    public void setColor(int color) {}
-    public void setCornerRadius(float radius) {}
+    "android/graphics/Paint.java": """package android.graphics;
+public class Paint {
+    public int color;
+    public Paint(int flags) {}
+    public void setColor(int value) { color = value; }
+    public int getAlpha() { return color >>> 24; }
 }""",
-    "android/graphics/drawable/InsetDrawable.java": """package android.graphics.drawable;
-public class InsetDrawable extends Drawable {
-    private final Drawable child;
-    public InsetDrawable(Drawable child,int inset) { this.child=child; }
-    public Drawable getDrawable() { return child; }
+    "android/graphics/Outline.java": """package android.graphics;
+public class Outline {
+    public Rect bounds;
+    public float corner;
+    public void setRoundRect(int l,int t,int r,int b,float radius) {
+        bounds = new Rect(l,t,r,b);
+        corner = radius;
+    }
+    public void setAlpha(float alpha) {}
+}""",
+    "android/graphics/Canvas.java": """package android.graphics;
+public class Canvas {
+    public Rect bounds;
+    public float corner;
+    public int color;
+    public void drawRoundRect(float l,float t,float r,float b,float rx,float ry,Paint paint) {
+        if (rx != ry) throw new AssertionError("unequal capsule radii");
+        bounds = new Rect((int)l,(int)t,(int)r,(int)b);
+        corner = rx;
+        color = paint.color;
+    }
 }""",
     "android/os/Bundle.java": """package android.os;
 public class Bundle {
@@ -99,17 +119,46 @@ public class NotificationTemplateChecks {
         return n;
     }
     public static void main(String[] args) throws Throwable {
-        var pill = new ReplyMotion.Capsule(2f,4,9,0,56,30);
-        pill.setBounds(0,0,128,96);
-        check(pill.dx==8 && pill.dy==18,"normal button keeps its original insets");
+        var fill = new android.graphics.Canvas();
+        var pill = ReplyMotion.Capsule.button(2f,0x14000000,56,36);
+        pill.setBounds(0,0,144,104);
+        check(pill.dx==12 && pill.dy==24,"normal button centers its label");
+        pill.draw(fill);
+        check(fill.color==0x14000000 && fill.bounds.left==12 && fill.bounds.top==24,"reply draws only its inset surface");
+        check(fill.corner == fill.bounds.height()/2f,"reply capsule has semicircular ends");
         pill.setBounds(0,0,116,64);
-        check(pill.getDrawable().bounds.width()==112 && pill.getDrawable().bounds.height()==60,
-                "compact action keeps a 56 by 30 dp capsule");
-        check(pill.dx==2 && pill.dy==2,"animation uses actual compact insets");
+        pill.draw(fill);
+        check(fill.bounds.width()==116 && fill.bounds.height()==56,
+                "compact action uses available width at 28 dp height");
+        check(pill.dx==0 && pill.dy==4,"animation uses actual compact insets");
         pill.setBounds(0,0,84,48);
+        pill.draw(fill);
         check(pill.dx==0 && pill.dy==0,"tiny template uses all available space");
-        pill.setBounds(0,0,128,96);
-        check(pill.dx==8 && pill.dy==18,"returning from call restores normal geometry");
+        check(fill.corner == 24f,"short call banner updates radius");
+        pill.setBounds(0,0,144,104);
+        check(pill.dx==12 && pill.dy==24,"returning from call restores normal geometry");
+        pill.setBounds(0,0,560,110);
+        pill.draw(fill);
+        check(fill.bounds.width()==120,"wide action does not stretch capsule");
+        var sample = ReplyMotion.Capsule.button(2f,0x14ffffff,112,36);
+        sample.setBounds(3,5,199,94);
+        sample.draw(fill);
+        var outline = new android.graphics.Outline();
+        sample.getOutline(outline);
+        check(fill.bounds.width()==168 && fill.bounds.height()==57 && fill.corner==28.5f,
+                "four-character simulated reply paints semicircular ends on odd heights");
+        check(outline.corner==fill.corner && outline.bounds.left==fill.bounds.left && outline.bounds.top==fill.bounds.top,
+                "action outline matches the painted capsule");
+        var editor = new ReplyMotion.Capsule(2f,0,7,0x14ffffff);
+        editor.setBounds(0,0,560,110);
+        editor.draw(fill);
+        check(fill.bounds.width()==560 && fill.bounds.height()==82 && fill.corner==41f,"expanded editor preserves vertical insets");
+        var large = ReplyMotion.Capsule.button(2f,0,88,54);
+        large.setBounds(0,0,560,110);
+        large.draw(fill);
+        check(fill.bounds.width()==144 && fill.bounds.height()==72,"scaled font fits capsule");
+        check(fill.corner==36f,"larger font keeps full rounding");
+        check(ReplyMotion.Capsule.radius(170f,61f)==30.5f,"animation preserves half-pixel radii");
         Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         field.setAccessible(true);
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe)field.get(null);

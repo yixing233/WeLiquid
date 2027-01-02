@@ -12,7 +12,7 @@ import dev.weliquid.xposed.XC_MethodHook;
 import dev.weliquid.xposed.XposedBridge;
 
 final class SheetMotion implements ViewTreeObserver.OnPreDrawListener {
-    private record Touch(float x, float y, long time) {}
+    record Touch(float x, float y, long time) {}
     private static final WeakHashMap<View, Touch> touches = new WeakHashMap<>();
     private static final WeakHashMap<Dialog, WeakReference<SheetMotion>> sessions = new WeakHashMap<>();
     private final View panel, decor;
@@ -25,10 +25,15 @@ final class SheetMotion implements ViewTreeObserver.OnPreDrawListener {
     static void hook() {
         XposedBridge.hookAllMethods(Activity.class, "dispatchTouchEvent", new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
-                if (!InteractionGlass.menus || !(param.args[0] instanceof MotionEvent e)) return;
+                if (!(param.args[0] instanceof MotionEvent e)) return;
                 int action = e.getActionMasked();
                 if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return;
                 Activity a = (Activity) param.thisObject;
+                if (action == MotionEvent.ACTION_DOWN && a.getClass().getName().equals("com.tencent.mm.plugin.gallery.ui.ImagePreviewUI"))
+                    ChatAlbumSheet.endHeaderEntry(a);
+                if (action == MotionEvent.ACTION_UP && a.getClass().getName().equals("com.tencent.mm.ui.LauncherUI"))
+                    MiniSearchPage.trackEntry(a, e);
+                if (!InteractionGlass.menus && !a.getClass().getName().equals("com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI")) return;
                 View root = a.getWindow() == null ? null : a.getWindow().peekDecorView();
                 if (root != null) touches.put(root, new Touch(e.getX(), e.getY(), e.getEventTime()));
             }
@@ -47,11 +52,13 @@ final class SheetMotion implements ViewTreeObserver.OnPreDrawListener {
         });
     }
 
+    static Touch takeTouch(View source) { return touches.remove(source); }
+
     SheetMotion(Dialog dialog, View source, View panel, int gap, int width) {
         this.panel = panel;
         this.gap = gap;
         decor = panel.getRootView();
-        Touch t = touches.remove(source);
+        Touch t = takeTouch(source);
         boolean recent = t != null && android.os.SystemClock.uptimeMillis() - t.time() < 1500;
         ax = recent ? t.x() : source.getWidth() - gap * 2;
         ay = recent ? t.y() : gap * 4;

@@ -7,6 +7,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -14,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayDeque;
+import java.util.IdentityHashMap;
 
 /** Native menus and confirmation dialogs. */
 final class ActionSheet {
@@ -22,6 +24,8 @@ final class ActionSheet {
     private TextView cancel, positive, prompt, service, scope, pin, forward, share;
     private TextView sendToFriend, mediaAction;
     private TextView riskTitle, riskMessage, receive;
+    private TextView pasteTitle, pasteSummary, send;
+    private ViewGroup openWithList;
     private int labels;
     private boolean shortPrompt;
     private final java.util.ArrayList<TextView> rows = new java.util.ArrayList<>();
@@ -30,6 +34,10 @@ final class ActionSheet {
 
     static void prepare(Window window, View decor) {
         ActionSheet sheet = match(decor);
+        if (sheet != null && (sheet.openWithList != null || sheet.pasteTitle != null)) {
+            InteractionGlass.prepareWindow(window, decor, false);
+            return;
+        }
         if (sheet != null && sheet.forward == null && ((sheet.prompt != null && !sheet.shortPrompt) || sheet.service != null || sheet.scope != null))
             InteractionGlass.prepareWindow(window, decor);
     }
@@ -43,12 +51,24 @@ final class ActionSheet {
             View v = queue.removeFirst();
             if (v.getVisibility() != View.VISIBLE) continue;
             if (v instanceof EditText) return null;
+            if (InteractionGlass.menus && v instanceof ViewGroup list
+                    && v.getClass().getName().equals("com.tencent.mm.view.recyclerview.MaxHeightWxRecyclerView")) {
+                View panel = root.findViewById(HOST_ACTION_PANEL);
+                View header = panel == null ? null : panel.findViewById(0x7f090a66);
+                if (header != null && header.findViewById(0x7f09696c) instanceof TextView
+                        && header.findViewById(0x7f093d99) != null && contains(panel.findViewById(0x7f090a59), list)) {
+                    sheet.openWithList = list;
+                    return sheet;
+                }
+            }
             if (v instanceof TextView t && t.getText() != null) {
                 String s = t.getText().toString().trim();
                 if (!s.isEmpty()) { sheet.labels++; sheet.rows.add(t); }
                 switch (s) {
                     case "取消" -> sheet.cancel = t;
                     case "接收" -> sheet.receive = t;
+                    case "发送到当前聊天" -> sheet.pasteTitle = t;
+                    case "发送" -> sheet.send = t;
                     case "安全风险提示" -> sheet.riskTitle = t;
                     case "确定", "删除", "确认删除", "确定删除" -> sheet.positive = t;
                     case "确认删除？", "确认删除?" -> { sheet.prompt = t; sheet.shortPrompt = true; }
@@ -70,6 +90,14 @@ final class ActionSheet {
                 for (int i = 0; i < group.getChildCount(); i++) queue.addLast(group.getChildAt(i));
         }
         if (sheet.cancel == null) return null;
+        if (sheet.pasteTitle != null) {
+            if ((!InteractionGlass.menus && !InteractionGlass.forwarding) || sheet.send == null || sheet.labels != 4)
+                return null;
+            for (TextView row : sheet.rows) {
+                if (row != sheet.pasteTitle && row != sheet.cancel && row != sheet.send) sheet.pasteSummary = row;
+            }
+            return sheet.pasteSummary == null ? null : sheet;
+        }
         // Never anchor a file warning to the last touch or draw menu dividers over its buttons.
         if (sheet.riskTitle != null || sheet.riskMessage != null) {
             return InteractionGlass.menus && sheet.labels == 4 && sheet.riskTitle != null
@@ -94,6 +122,8 @@ final class ActionSheet {
         Window window = dialog.getWindow();
         if (window == null || source.getRootView() == content.getRootView()) return false;
         View decor = window.getDecorView();
+        if (openWithList != null) return installOpenWith(window, host);
+        if (pasteTitle != null) return pasteConfirmation(dialog, window, host);
         if (riskTitle != null) return fileWarning(window, host);
         if (forward != null) return installForward(window, host);
         if (prompt != null) return confirmation(dialog, window, host);
@@ -113,6 +143,52 @@ final class ActionSheet {
             if (parent.getBackground() != null) card.save(parent).setBackground(null);
         int width = Math.min(source.getWidth() - dp(28), dp(scope != null || labels > 3 ? 264 : 204));
         new SheetMotion(dialog, source, panel, dp(14), width);
+        return true;
+    }
+
+    private boolean installOpenWith(Window window, Window host) {
+        View panel = content.findViewById(HOST_ACTION_PANEL);
+        InteractionGlass.prepareWindow(window, window.getDecorView(), false);
+        InteractionGlass.Card card = new InteractionGlass.Card(panel, host);
+        if (card.surface instanceof PopupGlassSurface surface) surface.minimumOpacity(60);
+        for (View v = openWithList; v != panel && v.getParent() instanceof View parent; v = parent) {
+            if (v.getBackground() != null) card.save(v).setBackground(null);
+        }
+        for (View v = panel; v.getParent() instanceof View parent && parent != window.getDecorView(); v = parent) {
+            if (parent.getBackground() != null) card.save(parent).setBackground(null);
+        }
+
+        // WeChat rebinds the app rows after resolving available handlers. Keep its icons,
+        // separators, click targets and layout, replacing just the opaque row surfaces.
+        IdentityHashMap<View, MessageMenuCard.Saved> rows = new IdentityHashMap<>();
+        ColorStateList press = ColorStateList.valueOf(card.dark ? 0x24ffffff : 0x18000000);
+        ViewTreeObserver.OnPreDrawListener refresh = () -> {
+            for (int i = 0; i < openWithList.getChildCount(); i++) {
+                View row = openWithList.getChildAt(i);
+                if (!(row instanceof ViewGroup group) || group.getChildCount() == 0) continue;
+                View body = row.getId() == 0x7f092101 ? row : group.getChildAt(0);
+                if (!(body instanceof ViewGroup) || body.getWidth() < openWithList.getWidth() / 2) continue;
+                MessageMenuCard.Saved state = rows.get(body);
+                if (state != null && body.getBackground() == state.writtenBackground) continue;
+                if (state == null) {
+                    state = new MessageMenuCard.Saved(body);
+                    rows.put(body, state);
+                    onDetach(body, () -> rows.remove(body).restore());
+                } else state.original = body.getBackground();
+                GradientDrawable fill = new GradientDrawable();
+                fill.setColor(card.dark ? 0x14ffffff : 0x38ffffff);
+                if (body != row) fill.setCornerRadius(dp(12));
+                state.setBackground(new RippleDrawable(press, fill, null));
+            }
+            return true;
+        };
+        ViewTreeObserver observer = openWithList.getViewTreeObserver();
+        observer.addOnPreDrawListener(refresh);
+        refresh.onPreDraw();
+        panel.invalidate();
+        onDetach(panel, () -> {
+            if (observer.isAlive()) observer.removeOnPreDrawListener(refresh);
+        });
         return true;
     }
 
@@ -315,6 +391,55 @@ final class ActionSheet {
         });
     }
 
+    private boolean pasteConfirmation(Dialog dialog, Window window, Window host) {
+        View panel = pasteTitle;
+        while (panel.getParent() instanceof View parent && parent != content) panel = parent;
+        if (!contains(panel, pasteSummary) || !contains(panel, cancel) || !contains(panel, send)) return false;
+        View yes = clickable(send), no = clickable(cancel);
+        if (yes == null || no == null || yes == no) return false;
+        boolean dark = SettingsTheme.isDark(content.getContext());
+        LinearLayout card = new LinearLayout(content.getContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(21), dp(18), dp(16));
+        ArrayDeque<Runnable> restore = new ArrayDeque<>();
+        moveLabel(pasteTitle, card, new LinearLayout.LayoutParams(-1, -2), 18, Gravity.CENTER, restore);
+        LinearLayout.LayoutParams summary = new LinearLayout.LayoutParams(-1, -2);
+        summary.setMargins(0, dp(12), 0, dp(13));
+        moveLabel(pasteSummary, card, summary, 15, Gravity.CENTER, restore);
+        LinearLayout actions = new LinearLayout(content.getContext());
+        actions.setBaselineAligned(false);
+        card.addView(actions, -1, -2);
+        button(actions, dialog, no, "取消", dark ? 0x42ffffff : 0x99e9eaec, dark ? 0xffffffff : 0xff151515);
+        button(actions, dialog, yes, "发送", 0xff07c160, 0xffffffff);
+        int width = Math.min(dp(316), host.getDecorView().getWidth() - dp(44));
+        int oldWidth = window.getAttributes().width, oldHeight = window.getAttributes().height;
+        int oldGravity = window.getAttributes().gravity, oldY = window.getAttributes().y;
+        View nativePanel = panel;
+        nativePanel.setVisibility(View.GONE);
+        content.addView(card, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        InteractionGlass.prepareWindow(window, window.getDecorView(), false);
+        window.setGravity(Gravity.CENTER);
+        window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+        attrs.y = 0;
+        window.setAttributes(attrs);
+        InteractionGlass.Card glass = new InteractionGlass.Card(card, host);
+        if (glass.surface instanceof PopupGlassSurface surface) surface.minimumOpacity(72);
+        for (View v = content; v != window.getDecorView() && v.getParent() instanceof View parent; v = parent)
+            if (v.getBackground() != null) glass.save(v).setBackground(null);
+        onDetach(content, () -> {
+            content.removeView(card);
+            while (!restore.isEmpty()) restore.pop().run();
+            nativePanel.setVisibility(View.VISIBLE);
+            window.setGravity(oldGravity);
+            window.setLayout(oldWidth, oldHeight);
+            android.view.WindowManager.LayoutParams original = window.getAttributes();
+            original.y = oldY;
+            window.setAttributes(original);
+        });
+        return true;
+    }
+
     private boolean confirmation(Dialog dialog, Window window, Window host) {
         View source = host.getDecorView();
         View nativeView = prompt;
@@ -379,6 +504,11 @@ final class ActionSheet {
             if (dialog.isShowing() && original.isAttachedToWindow() && original.isEnabled()) original.performClick();
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(44));
+        if (card.getOrientation() == LinearLayout.HORIZONTAL) {
+            params.width = 0;
+            params.weight = 1;
+            if (card.getChildCount() > 0) params.setMarginStart(dp(12));
+        }
         params.topMargin = dp(8);
         card.addView(button, params);
     }

@@ -149,6 +149,7 @@ final class BannerReplyMotion {
         int tint = fillColor(field.view, DEFAULT_FIELD_COLOR);
         int color = (int) COLORS.evaluate(fieldProgress, origin.color(), tint);
         float labelOpacity = origin.labelOpacity() * (1f - smooth(phase(progress, 0f, 0.42f)));
+        pill.radius = ReplyMotion.Capsule.radius(pill.rect.width(), pill.rect.height());
         pill.render(color, origin.label(), labelOpacity, 1f - handoff);
         if (!pillAttached) {
             pill.setBounds(0, 0, card.getWidth(), card.getHeight());
@@ -175,6 +176,7 @@ final class BannerReplyMotion {
     }
 
     private static Integer drawableColor(Drawable background, int[] state) {
+        if (background instanceof ReplyMotion.Capsule capsule) return capsule.color;
         if (background instanceof GradientDrawable gradient && gradient.getColor() != null)
             return gradient.getColor().getColorForState(state, gradient.getColor().getDefaultColor());
         if (background instanceof ColorDrawable color) return color.getColor();
@@ -214,6 +216,7 @@ final class BannerReplyMotion {
         private Label label;
         int color;
         float labelOpacity;
+        float radius;
         private float opacity;
 
         void render(int color, Label label, float labelOpacity, float opacity) {
@@ -224,7 +227,6 @@ final class BannerReplyMotion {
         }
 
         @Override public void draw(Canvas canvas) {
-            float radius = rect.height() * 0.5f;
             paint.setColor(color);
             paint.setAlpha(Math.round(Color.alpha(color) * opacity));
             canvas.drawRoundRect(rect, radius, radius, paint);

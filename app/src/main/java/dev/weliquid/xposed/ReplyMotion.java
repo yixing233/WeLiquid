@@ -3,7 +3,6 @@ package dev.weliquid.xposed;
 import android.animation.ValueAnimator;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -33,29 +32,61 @@ final class ReplyMotion implements View.OnAttachStateChangeListener {
     private float appliedY;
 
     // Inset only the paint, not the native touch area or multi-line text layout.
-    static final class Capsule extends android.graphics.drawable.InsetDrawable {
+    static final class Capsule extends Drawable {
+        final int color;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int alpha = 255;
+        static float radius(float width, float height) {
+            return Math.max(0f, Math.min(width, height) * .5f);
+        }
+        static Capsule button(float density, int color, float textWidth, int lineHeight) {
+            int width = Math.max(Math.round(60 * density), Math.round(textWidth + 28 * density));
+            int height = Math.max(Math.round(28 * density), lineHeight + Math.round(9 * density));
+            return new Capsule(density, 0, 0, color, width, height);
+        }
         int dx, dy;
         private final int maxX, maxY, minWidth, minHeight;
         Capsule(float density, int horizontal, int vertical, int color) {
             this(density, horizontal, vertical, color, 0, 0);
         }
-        Capsule(float density, int horizontal, int vertical, int color, int widthDp, int heightDp) {
-            super(new GradientDrawable(), 0);
-            maxX = dx = Math.round(horizontal * density);
-            maxY = dy = Math.round(vertical * density);
-            minWidth = Math.round(widthDp * density);
-            minHeight = Math.round(heightDp * density);
-            GradientDrawable fill = (GradientDrawable) getDrawable();
+        private Capsule(float density, int horizontal, int vertical, int color, int width, int height) {
+            maxX = width > 0 ? Integer.MAX_VALUE : Math.round(horizontal * density);
+            maxY = height > 0 ? Integer.MAX_VALUE : Math.round(vertical * density);
+            minWidth = width;
+            minHeight = height;
+            this.color = color;
             fill.setColor(color);
-            fill.setCornerRadius(1000f);
         }
         @Override protected void onBoundsChange(Rect bounds) {
             // Compact templates can shrink after binding. Keep the animation origin in sync.
             dx = Math.min(maxX, Math.max(0, (bounds.width() - minWidth) / 2));
             dy = Math.min(maxY, Math.max(0, (bounds.height() - minHeight) / 2));
-            getDrawable().setBounds(bounds.left + dx, bounds.top + dy, bounds.right - dx, bounds.bottom - dy);
         }
-        @Override public boolean getPadding(Rect out) { out.setEmpty(); return false; }
+        private float corner(Rect bounds) {
+            return radius(bounds.width() - 2 * dx, bounds.height() - 2 * dy);
+        }
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float r = corner(b);
+            canvas.drawRoundRect(b.left + dx, b.top + dy, b.right - dx, b.bottom - dy, r, r, fill);
+        }
+        @Override public void getOutline(Outline outline) {
+            Rect b = getBounds();
+            outline.setRoundRect(b.left + dx, b.top + dy, b.right - dx, b.bottom - dy, corner(b));
+            outline.setAlpha(fill.getAlpha() / 255f);
+        }
+        @Override public int getAlpha() { return alpha; }
+        @Override public void setAlpha(int value) {
+            if (alpha == value) return;
+            alpha = value;
+            fill.setAlpha((Color.alpha(color) * value + 127) / 255);
+            invalidateSelf();
+        }
+        @Override public void setColorFilter(ColorFilter filter) {
+            fill.setColorFilter(filter);
+            invalidateSelf();
+        }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
     private View owner;
     private boolean awaitingLayout;

@@ -208,7 +208,7 @@ private fun settingsGroups(state: SettingsState): List<PageGroup> = listOf(
     )),
     PageGroup("首页与导航", listOf(topBarPage(), bottomBarPage(), sidePanelPage())),
     PageGroup("会话列表", listOf(groupingPage(), conversationCardsPage(), conversationMenuPage(), markReadPage())),
-    PageGroup("页面与外观", listOf(momentsPage(), discoverCardsPage(), backgroundPage(state), avatarCornerPage())),
+    PageGroup("页面与外观", listOf(momentsPage(), contactsPage(), discoverCardsPage(), backgroundPage(state), avatarCornerPage())),
     PageGroup("材质与弹窗", listOf(materialPage(state), componentMaterialsPage(), menuPage())),
     PageGroup("隐私与诊断", listOf(networkPage(), diagnosticsPage())),
 )
@@ -292,7 +292,7 @@ private fun topBarPage() = SettingsPage(
             master = Setting.Flag("top_scan_enabled", "启用快捷入口"),
         ),
         Section("下拉小程序", rows = listOf(
-            Setting.Flag("mini_search_enabled", "小程序搜索框液态玻璃"),
+            Setting.Flag("mini_search_enabled", "小程序搜索框液态玻璃", "适用于首页下拉入口和小程序搜索页，开启全局背景后列表可透出壁纸。"),
         )),
     ),
 )
@@ -345,7 +345,7 @@ private fun conversationCardsPage() = SettingsPage(
             componentMaterialLink("conversation_cards", "会话卡片材质"),
         ), master = Setting.Flag("conversation_cards_enabled", "独立会话卡片")),
         Section("会话转场", rows = listOf(
-            Setting.Flag("conversation_open_motion", "卡片展开与收起", "从首页会话卡片展开聊天页，返回时收回对应卡片。"),
+            Setting.Flag("conversation_open_motion", "卡片展开与收起", "从首页卡片展开聊天、公众号、服务号或折叠的聊天，返回时收回对应卡片。"),
         )),
         Section("列表顶部", rows = listOf(
             Setting.Flag("device_card_enabled", "已登录设备卡片"),
@@ -354,11 +354,31 @@ private fun conversationCardsPage() = SettingsPage(
     ),
 )
 
+private fun contactsPage() = SettingsPage(
+    id = "contacts_actions",
+    title = "通讯录与朋友资料",
+    summary = "联系人独立搜索、合并入口与快速备注",
+    sections = listOf(
+        Section("通讯录", rows = listOf(
+            Setting.Flag("contacts_search_only", "通讯录独立搜索", "合并群聊、标签、公众号和服务号入口，点通讯录右上角的放大镜只查找联系人。"),
+        )),
+        Section("朋友资料", rows = listOf(
+            Setting.Flag("profile_quick_remark", "个人主页快速备注", "点朋友资料右上角的「备注」编辑备注和标签。"),
+        )),
+    ),
+)
+
 private fun momentsPage() = SettingsPage(
     id = "moments",
     title = "朋友圈",
-    summary = "悬浮按钮、顶部渐进模糊与动态卡片",
+    summary = "发布、点赞彩蛋、悬浮按钮与动态卡片",
     sections = listOf(
+        Section("发布", rows = listOf(
+            Setting.Flag("moments_direct_album", "发朋友圈直接进相册", "轻点右上角相机直接选照片或视频，也可以在相册里拍摄。"),
+        )),
+        Section("点赞动效", rows = listOf(
+            Setting.Flag("moments_like_confetti", "点赞彩蛋撒花", "播放彩蛋时同时飘出彩纸，全年可用。"),
+        ), master = Setting.Flag("moments_like_egg", "朋友圈点赞彩蛋", "点赞、自己的动态收到赞或打开个人相册时播放爱心动效。")),
         Section("顶栏", rows = listOf(
             Setting.Flag("top_moments_progressive_blur", "顶部渐进模糊", "从状态栏到按钮下方逐渐变清晰"),
             componentMaterialLink("moments_top", "朋友圈顶栏材质"),
@@ -368,6 +388,12 @@ private fun momentsPage() = SettingsPage(
             Setting.Range("moments_cards_corner_dp", "动态卡片圆角", 0, 40, dp()),
             componentMaterialLink("moments_cards", "动态卡片材质"),
         ), master = Setting.Flag("moments_cards_enabled", "朋友圈动态卡片")),
+        Section("互动消息", rows = listOf(
+            Setting.Flag("moments_interaction_cards_enabled", "朋友的互动消息卡片", "同时应用于全部互动消息"),
+        )),
+        Section("个人主页", rows = listOf(
+            Setting.Flag("moments_personal_cards_enabled", "我的朋友圈卡片"),
+        )),
     ),
 )
 
@@ -385,7 +411,7 @@ private fun discoverCardsPage() = SettingsPage(
                 Setting.Link("me_cards", "「我」页卡片"),
                 Setting.Link("settings_cards", "设置与功能列表卡片"),
                 Setting.Flag("search_cards_enabled", "搜索", "搜索框、最近搜索与关键词结果卡片"),
-                Setting.Flag("chat_search_cards_enabled", "查找聊天记录", "聊天记录搜索框卡片"),
+                Setting.Flag("chat_search_cards_enabled", "查找聊天记录", "搜索框、图片标签、搜索结果卡片和聊天日期选择器"),
                 componentMaterialLink("page_cards", "页面卡片材质"),
             ),
         ),
@@ -416,10 +442,12 @@ private fun contactsCardsPage() = SettingsPage(
 private fun meCardsPage() = SettingsPage(
     id = "me_cards",
     title = "「我」页卡片",
-    summary = "「我」页与服务页面的卡片样式",
+    summary = "「我」、服务、收藏与相册页面的卡片样式",
     master = Setting.Flag("me_cards_enabled", "启用「我」页卡片"),
     sections = listOf(Section(null, rows = listOf(
         Setting.Flag("me_services_cards_enabled", "服务"),
+        Setting.Flag("me_favorites_cards_enabled", "收藏"),
+        Setting.Flag("me_album_cards_enabled", "相册顶部标签栏"),
     ))),
 )
 
@@ -430,7 +458,9 @@ private fun settingsCardsPage() = SettingsPage(
     master = Setting.Flag("settings_cards_enabled", "启用设置与功能列表卡片"),
     sections = listOf(Section(null, rows = listOf(
                 Setting.Flag("add_friend_cards_enabled", "添加朋友"),
-                Setting.Flag("contact_profile_cards_enabled", "联系人详情"),
+                Setting.Flag("settings_search_glass_enabled", "设置搜索页输入框"),
+                Setting.Flag("contact_profile_cards_enabled", "联系人详情与朋友资料"),
+                Setting.Flag("contact_added_time", "显示添加时间", "在朋友信息卡片末行显示添加日期，微信有记录时可见。"),
                 Setting.Flag("friend_settings_cards_enabled", "朋友设置"),
                 Setting.Flag("friend_permissions_cards_enabled", "朋友权限"),
                 Setting.Flag("chat_info_cards_enabled", "聊天信息"),
@@ -460,8 +490,11 @@ private fun markReadPage() = SettingsPage(
 private fun messageActionsPage() = SettingsPage(
     id = "message_actions",
     title = "消息操作",
-    summary = "左滑引用、回到最新消息与防撤回",
+    summary = "半屏相册、左滑引用与防撤回",
     sections = listOf(
+        Section("相册与复制", rows = listOf(
+            Setting.Flag("chat_album_sheet", "聊天窗半屏相册", "从聊天窗口打开相册时，选择器从底部展开。"),
+        )),
         Section("聊天手势与快捷按钮", rows = listOf(
             Setting.Flag("chat_swipe_quote", "左滑引用消息", "向左滑动聊天气泡，松手后引用这条消息。"),
             Setting.Flag("chat_jump_to_bottom", "回到最新消息", "上翻聊天记录后，向下浏览时在右下角显示快捷按钮。"),
@@ -697,7 +730,7 @@ private fun menuPage() = SettingsPage(
         )),
         Section("其他菜单", rows = listOf(
             Setting.Flag("sheet_motion_enabled", "从入口展开和收回"),
-        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "服务管理、朋友圈详情菜单和接收文件安全提示")),
+        ), master = Setting.Flag("sheet_glass_enabled", "独立菜单玻璃", "更多打开方式、服务管理、朋友圈详情菜单和接收文件安全提示")),
     ),
 )
 
@@ -816,12 +849,12 @@ private fun materialPage(state: SettingsState): SettingsPage {
 private fun backgroundPage(state: SettingsState) = SettingsPage(
     id = "background",
     title = "背景与壁纸",
-    summary = "全局背景作用于所有页面，首页壁纸只作用于首页四页",
+    summary = "为微信设置通用背景，也可以单独设置首页壁纸",
     status = { "全局背景 ${onOff(it, "global_bg_enabled")} · 首页壁纸 ${onOff(it, "tab_bg_enabled")}" },
     sections = listOf(
         Section(
             "全局背景",
-            "在所有页面（黑名单除外）叠加一张全屏背景图",
+            "图片铺在首页、聊天和其他适配页面的内容下方。选图、图片预览、扫一扫和通话等页面使用微信原生背景。",
             listOf(
                 Setting.Photo("global_bg_path", "背景图"),
                 Setting.Range("global_bg_opacity", "不透明度", 1, 100, percent()),
@@ -835,7 +868,7 @@ private fun backgroundPage(state: SettingsState) = SettingsPage(
         ),
         Section(
             "首页壁纸",
-            "首页四页共用同一张图与不透明度；扫一扫、拍摄与聊天页不显示",
+            "微信、通讯录、发现和我优先使用这张壁纸。开启对应卡片后，折叠的聊天和已登录设备页也会使用它。聊天页使用各自的背景设置。",
             buildList {
                 add(Setting.Photo("tab_bg_global", "壁纸"))
                 add(Setting.Flag("tab_bg_original", "原图显示", "保留壁纸亮度和清晰度"))

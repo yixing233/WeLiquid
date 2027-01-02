@@ -120,8 +120,14 @@ final class ChatGlassSurface extends Drawable {
 
     /** A detached decoration can own a distant chat layout; source == content captures that layout directly. */
     void backdrop(View source, View content) {
-        backdropSource = source == null ? null : new WeakReference<>(source);
-        backdropContent = source == null || content == null ? null : new WeakReference<>(content);
+        if (source == null) {
+            backdropSource = backdropContent = null;
+            return;
+        }
+        if (backdropSource == null || backdropSource.get() != source) backdropSource = new WeakReference<>(source);
+        if (content == source) backdropContent = backdropSource;
+        else if (content == null) backdropContent = null;
+        else if (backdropContent == null || backdropContent.get() != content) backdropContent = new WeakReference<>(content);
     }
 
     private int opacityFloor;
@@ -229,10 +235,15 @@ final class ChatGlassSurface extends Drawable {
     }
 
     private void drawLayer(Canvas canvas, LiquidGlassLayer layer, ViewBackdropSampler input, LiquidGlassSettings optics) {
-        boolean sampled = layer.drawBase(canvas, input, rect, radius, blur, mode == LIQUID, dark, density, true,
+        boolean sampled = layer.prepareBase(canvas, input, rect, radius, blur, mode == LIQUID, dark, density, true,
                 opacityFloor > 0 ? Math.max(opacity, opacityFloor) : opacity, optics,
                 materialComponent != null && materialComponent.startsWith("chat_"));
-        if (mode == LIQUID && sampled) {
+        // Video covers may live on a separate surface. Composite the requested translucent
+        // control over the live cover while the normal backdrop is unavailable.
+        boolean liveCover = !sampled && "native_top".equals(materialComponent) && (color >>> 24) < 255;
+        if (liveCover) plain(canvas);
+        else layer.drawSnapshot(canvas);
+        if (mode == LIQUID && (sampled || liveCover)) {
             decoration.highlight(canvas, rect, radius, density, 0.75f, 0f, -1f, -45f, optics);
         }
     }

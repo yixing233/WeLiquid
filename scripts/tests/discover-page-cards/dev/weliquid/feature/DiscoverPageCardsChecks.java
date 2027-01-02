@@ -861,8 +861,10 @@ public final class DiscoverPageCardsChecks {
         footer.addView(legal);list.addView(logout);list.addView(footer);
         DiscoverPageCards.applyToList(list,null,4);
         check(!(searchHeader.getBackground() instanceof DiscoverPageCards.CardRippleDrawable)
-                        && search.getBackground()==searchBg && plugin.getBackground() instanceof DiscoverPageCards.CardRippleDrawable,
-                "search keeps native surface while appended plugin entry gets a separate card");
+                        && search.getBackground() == searchBg
+                        && search.getMinimumHeight()==0 && search.isClickable()
+                        && plugin.getBackground() instanceof DiscoverPageCards.CardRippleDrawable,
+                "settings retains the native search surface and styles the appended entry without wallpaper");
         for(int i=0;i<3;i++) {
             check(rows[i].getBackground() instanceof DiscoverPageCards.CardRippleDrawable
                             && !(wrappers[i].getBackground() instanceof DiscoverPageCards.CardRippleDrawable) && rows[i].isClickable(),
@@ -1126,7 +1128,10 @@ public final class DiscoverPageCardsChecks {
     private static void permissionSectionCards() {
         Activity activity=new Activity();activity.getResources().metrics.density=2f;
         check(DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.ProfileSettingUI",true)
-                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.PermissionSettingUI",false),
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.PermissionSettingUI",false)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.PermissionSettingUI2",false)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.ContactMoreInfoUI",false)
+                        && DiscoverPageCards.isSettingsActivityName("com.tencent.mm.plugin.profile.ui.ContactMoreInfoUIWxContact",false),
                 "verified friend settings and static permissions pages are eligible");
         android.widget.ScrollView scroll=new android.widget.ScrollView(activity);scroll.layout(0,0,800,1600);
         LinearLayout column=new LinearLayout(activity);column.setOrientation(LinearLayout.VERTICAL);column.layout(0,0,800,700);scroll.addView(column);
